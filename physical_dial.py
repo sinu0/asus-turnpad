@@ -5,6 +5,8 @@ The device and its reports follow openwheel / asus-dial-driver (MIT,
 https://github.com/FrancisChung/asus-dial-driver), checked on the H7604JI:
 an I2C HID device named ASUS2020 (0018:0B05:0220) sending 4-byte reports
 ``report id, button (1 down / 0 up), rotation (0x01 = +1, 0xff = -1), 0``.
+The H5600 sends the same reports with the rotation's sign in byte 3 too
+(``01 00 ff ff`` = -1), so only byte 2 is read.
 """
 
 import glob

@@ -43,6 +43,13 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(physical_dial.parse_report(bytes([1, 1, 0, 0])), (0, True))
         self.assertIsNone(physical_dial.parse_report(bytes([1, 0, 1])))
 
+    def test_h5600_reports(self):
+        # From the H5600 in sinu0/asus-turnpad#5: the rotation fills bytes 2-3 (ff ff = -1)
+        self.assertEqual(physical_dial.parse_report(bytes.fromhex("01000100")), (1, False))
+        self.assertEqual(physical_dial.parse_report(bytes.fromhex("0100ffff")), (-1, False))
+        self.assertEqual(physical_dial.parse_report(bytes.fromhex("01010000")), (0, True))
+        self.assertEqual(physical_dial.parse_report(bytes.fromhex("01000000")), (0, False))
+
 
 class ButtonTest(unittest.TestCase):
     def test_short_press_is_a_tap(self):
