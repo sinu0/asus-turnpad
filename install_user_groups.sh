@@ -116,12 +116,14 @@ printf 'uinput\ni2c-dev\n' | sudo tee "$MODULES_LOAD_FILE_PATH" >/dev/null
 # the rule has to be processed before 73-seat-late.rules so that the tag uaccess has an effect
 TOUCHPAD_PHYS=$(grep -A5 -i touchpad /proc/bus/input/devices | grep -o 'Phys=i2c-[^[:space:]]*' | cut -d= -f2 | sort -u | head -n 1)
 
+# the physical ASUS Dial (ProArt StudioBook knob, ASUS2020) is read from its hidraw node
+HIDRAW_RULES='ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="0018:0B05:0220.*", TAG+="uaccess", GROUP="i2c", MODE="0660"'
 if [ -n "$TOUCHPAD_PHYS" ]; then
-    echo 'ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="'"$TOUCHPAD_PHYS"'", TAG+="uaccess", GROUP="i2c", MODE="0660"' \
-      | sudo tee "$UDEV_RULE_HIDRAW" >/dev/null
+    HIDRAW_RULES="$HIDRAW_RULES"$'\n''ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="'"$TOUCHPAD_PHYS"'", TAG+="uaccess", GROUP="i2c", MODE="0660"'
 else
     echo "Touchpad Phys not detected, skipping adding hidraw udev rule"
 fi
+echo "$HIDRAW_RULES" | sudo tee "$UDEV_RULE_HIDRAW" >/dev/null
 
 if [[ $? != 0 ]]; then
     echo "Something went wrong during adding uinput, i2c-dev modules to auto loaded modules or during adding associated udev rules"

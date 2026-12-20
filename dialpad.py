@@ -41,10 +41,12 @@ import glob
 import socket
 import json
 import queue
+import select
 import hashlib
 
 import launch
 import layout_detect
+import physical_dial
 from dir_watch import DirectoryWatcher
 from desktop import keyboard_layout
 from backlight import KeyboardBacklight, commands_for_level
@@ -182,8 +184,8 @@ def process_pending_driver_updates(gesture_idle=True):
 def on_dbus_start_calibration():
     global pending_calibration
 
-    # An emulated dial has no printed ring to trace.
-    if emulation:
+    # An emulated dial has no printed ring to trace, a knob neither.
+    if emulation or physical_dial_path:
         return False
     with driver_state_lock:
         pending_calibration = "start"
@@ -714,8 +716,27 @@ while try_times > 0:
 
     sleep(try_sleep)
 
+# The physical ASUS Dial (StudioBook knob) is the dial instead of the
+# touchpad, whose touchpad has no DialPad: nothing is sent to it then.
+# shortcut: the driver still needs a recognised touchpad to start (all known
+# Dial models have an ASUE/ELAN one); make it optional if a model has not.
+physical_dial_path = None
+if not emulation:
+    physical_dial_path = physical_dial.find_hidraw()
+    # dial-debug: every hidraw node and input device, to see how the knob shows up
+    for node, hid_name, hid_id in physical_dial.hidraw_nodes():
+        log.info("dial-debug: hidraw %s name=%r id=%s", node, hid_name, hid_id)
+    with open('/proc/bus/input/devices', 'r') as f:
+        for line in f:
+            if line.startswith("N: Name=") and ("ASUS2020" in line or "0B05:0220" in line.upper()):
+                log.info("dial-debug: input device of the knob: %s", line.strip())
+    if physical_dial_path:
+        log.info("Physical ASUS Dial found at %s: the knob is the dial, the touchpad stays a touchpad", physical_dial_path)
+    else:
+        log.info("dial-debug: no physical ASUS Dial (%s) found", physical_dial.HID_NAME)
+
 # The emulation sends nothing to the touchpad: no hidraw, no I2C bus.
-if emulation:
+if emulation or physical_dial_path:
     hidraw_path = None
 else:
     # Is the hidraw node of the touchpad usable? (preferred, I2C is a fallback)
@@ -1043,7 +1064,7 @@ def send_value_to_touchpad_via_hidraw(value):
 
 def send_value_to_touchpad(value):
     # A touchpad without a DialPad gets no DialPad commands.
-    if emulation:
+    if emulation or physical_dial_path:
         return True
     if send_value_to_touchpad_via_hidraw(value):
         return True
@@ -2276,6 +2297,58 @@ def leave_function():
     else:
         return_to_multifunction_menu()
 
+def move_menu_highlight(direction):
+    """The knob has no absolute angle: a step highlights the next sector."""
+    global title
+
+    titles = multi_app_mode_titles or []
+    sectors = [index for index, menu_title in enumerate(titles) if menu_title]
+    if not sectors:
+        return False
+    if title and title in titles:
+        step = 1 if direction == "clockwise" else -1
+        index = sectors[(sectors.index(titles.index(title)) + step) % len(sectors)]
+    else:
+        index = sectors[0] if direction == "clockwise" else sectors[-1]
+    title = titles[index]
+    if overlay_enabled():
+        send_to_socket({"titles": titles, "icons": multi_app_mode_icons, "title": title})
+    return True
+
+def physical_dial_rotate(steps):
+    """Turn of the knob (positive = clockwise): one step per detent."""
+    direction = "clockwise" if steps > 0 else "counterclockwise"
+    for _ in range(abs(steps)):
+        if multi_app_mode and submenu and not center_activated:
+            move_submenu_highlight(direction)
+        elif multi_app_mode and not center_activated:
+            move_menu_highlight(direction)
+        else:
+            shortcuts = function_entry(title) if center_activated else {}
+            if not shortcuts:
+                shortcuts = app_specific_shortcuts
+            multiplier = profile_float("scroll_speed") if shortcut_has_scroll_action(shortcuts, direction) else 1
+            run_rotation_action(
+                shortcuts, direction, set(active_modifiers), multiplier, title, True,
+                function_settings(title) or shortcuts,
+            )
+
+def physical_dial_tap():
+    """A short press: what a tap on the DialPad's centre does."""
+    if not multi_app_mode:
+        run_center_action(app_specific_shortcuts, set(active_modifiers), 0, title)
+    elif not center_activated:
+        select_multifunction_segment()
+    elif function_has_center_action(title):
+        run_function_center_action(function_entry(title), set(active_modifiers), title)
+    else:
+        leave_function()
+
+def physical_dial_hold():
+    """Holding the knob: one level back, like holding the centre."""
+    if multi_app_mode and (center_activated or submenu):
+        leave_function()
+
 window_binary = None
 
 def update_touch_slots(slots, current_slot, event):
@@ -2298,6 +2371,84 @@ def update_touch_slots(slots, current_slot, event):
             slots.setdefault(current_slot, {})[key] = event.value
             break
     return current_slot
+
+def physical_dial_state():
+    return "mode=%s submenu=%r function=%r title=%r enabled=%s" % (
+        "multi" if multi_app_mode else "single", submenu,
+        title if center_activated else None, title, bool(dialpad),
+    )
+
+def physical_dial_event(steps, gesture):
+    """One knob report, on the action thread, so state changes keep their order."""
+    global last_event_time
+
+    last_event_time = time()
+    # The touch loop does not apply them while a knob is the dial.
+    process_pending_driver_updates()
+    if not dialpad:
+        # The knob is always there, as on Windows: using it switches the dial on.
+        log.info("dial-debug: knob used while the dial was off, switching it on")
+        activate_dialpad()
+    if overlay_enabled():
+        send_to_socket({"touching": True})
+    log.info("dial-debug: steps=%d gesture=%s before: %s", steps, gesture, physical_dial_state())
+    if steps:
+        physical_dial_rotate(steps)
+    if gesture == "tap":
+        physical_dial_tap()
+    elif gesture == "hold":
+        physical_dial_hold()
+    log.info("dial-debug: after: %s", physical_dial_state())
+
+def physical_dial_rested():
+    if overlay_enabled():
+        send_to_socket({"touching": False})
+    log.info("dial-debug: knob rests, overlay may hide")
+
+def listen_physical_dial_events():
+    """Read the knob's hidraw node; its gestures run on the action thread."""
+    # The knob counts as touched until it rests this long.
+    REST_SECONDS = 0.4
+
+    try:
+        fd = os.open(physical_dial_path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError as error:
+        log.error(
+            "Cannot open the ASUS Dial at %s: %s; run install.sh again (udev rule), then log out and in",
+            physical_dial_path, error,
+        )
+        return
+    log.info("Listening to the ASUS Dial at %s", physical_dial_path)
+
+    button = physical_dial.DialButton()
+    last_activity = None
+    try:
+        while not stop_threads:
+            readable, _, _ = select.select([fd], [], [], 0.05)
+            now = time()
+            if readable:
+                try:
+                    data = os.read(fd, 64)
+                except BlockingIOError:
+                    continue
+                log.info("dial-debug: report %s", data.hex(" "))
+                parsed = physical_dial.parse_report(data)
+                if parsed is None:
+                    log.info("dial-debug: not a %d-byte knob report, ignored", physical_dial.REPORT_SIZE)
+                    continue
+                steps, down = parsed
+                gesture = button.update(down, now)
+                last_activity = now
+                enqueue_action(lambda steps=steps, gesture=gesture: physical_dial_event(steps, gesture))
+            if button.poll(now, center_hold_time):
+                enqueue_action(lambda: physical_dial_event(0, "hold"))
+            if last_activity is not None and button.down_since is None and now - last_activity >= REST_SECONDS:
+                last_activity = None
+                enqueue_action(physical_dial_rested)
+    except OSError as error:
+        log.error("Reading the ASUS Dial at %s failed: %s", physical_dial_path, error)
+    finally:
+        os.close(fd)
 
 def listen_touchpad_events():
     global slices_minimum_count, activation_time, last_event_time, dialpad, active_modifiers, coactivator_keys, title, center_activated, treshold, multi_app_mode_titles, app_specific_shortcuts, window_binary
@@ -2349,7 +2500,9 @@ def listen_touchpad_events():
                 last_event_time = time()
 
                 if event.matches(EV_SYN.SYN_REPORT):
-                    process_pending_driver_updates(gesture_idle=not prev_finger_down)
+                    # With a knob its thread applies them, never two threads at once.
+                    if not physical_dial_path:
+                        process_pending_driver_updates(gesture_idle=not prev_finger_down)
                     rotation.hysteresis = angle_hysteresis
                     circle_radius = circle_diameter / 2
                     center_button_radius = center_button_diameter / 2
@@ -2363,7 +2516,7 @@ def listen_touchpad_events():
 
                     # The emulated dial can do without the corner (a shortcut
                     # switches it); it then owns the whole touchpad while on.
-                    corner_enabled = emulation_corner or not emulation
+                    corner_enabled = (emulation_corner or not emulation) and not physical_dial_path
 
                     def on_corner(x, y):
                         return corner_enabled and (
@@ -2376,6 +2529,8 @@ def listen_touchpad_events():
                             return True
                         if on_corner(x, y):
                             return True
+                        if physical_dial_path:
+                            return False
                         if emulation:
                             return bool(dialpad)
                         return bool(dialpad) and math.hypot(x - circle_center_x, y - circle_center_y) <= circle_radius
@@ -2447,7 +2602,9 @@ def listen_touchpad_events():
 
                         # The emulated dial has no ring edge: the whole
                         # touchpad is the ring, except a touch on the corner.
-                        if emulation:
+                        if physical_dial_path:
+                            on_dial = False
+                        elif emulation:
                             on_dial = dialpad and not corner_touch
                         else:
                             on_dial = distance <= circle_radius and dialpad
@@ -3648,6 +3805,12 @@ try:
     t.daemon = True
     threads.append(t)
     t.start()
+
+    if physical_dial_path:
+        t = threading.Thread(target=listen_physical_dial_events, name="dialpad-knob")
+        t.daemon = True
+        threads.append(t)
+        t.start()
 
     # The touchpad listener runs on the main thread
     listen_touchpad_events()

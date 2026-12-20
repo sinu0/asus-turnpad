@@ -50,6 +50,10 @@ STATE_FUNCTIONS = {
     "window_was_changed",
     "get_appropriate_app_name_and_shortcuts",
     "overlay_enabled",
+    "move_menu_highlight",
+    "physical_dial_rotate",
+    "physical_dial_tap",
+    "physical_dial_hold",
 }
 
 
@@ -312,6 +316,64 @@ class SubmenuTest(unittest.TestCase):
         self.focus("org.gnome.Nautilus.desktop", force=True)
         self.assertEqual(self.driver["submenu"], "Display")
         self.assertEqual(self.driver["title"], "Mute")
+
+
+class PhysicalDialTest(unittest.TestCase):
+    """The knob of the StudioBook: no absolute angle, steps and presses."""
+
+    setUp_state = DriverStateTest.setUp
+    focus = DriverStateTest.focus
+
+    def setUp(self):
+        self.setUp_state()
+        self.rotations, self.centre_actions = [], []
+        self.driver["run_rotation_action"] = lambda *args: self.rotations.append(args)
+        self.driver["run_function_center_action"] = lambda *args: self.centre_actions.append(args)
+        self.driver["shortcut_has_scroll_action"] = lambda *_args: False
+
+    def test_steps_walk_the_menu_and_skip_empty_sectors(self):
+        self.focus("org.kde.krita.desktop")
+        rotate = self.driver["physical_dial_rotate"]
+        rotate(1)
+        self.assertEqual(self.driver["title"], "Zoom")
+        self.assertEqual(last_state(self.sent)["title"], "Zoom")
+        rotate(1)
+        self.assertEqual(self.driver["title"], "Volume")
+        rotate(1)
+        self.assertEqual(self.driver["title"], "Zoom")
+        rotate(-2)
+        self.assertEqual(self.driver["title"], "Zoom")
+
+    def test_press_enters_turn_runs_hold_returns(self):
+        self.focus("org.kde.krita.desktop")
+        self.driver["physical_dial_rotate"](1)
+        self.driver["physical_dial_tap"]()
+        self.assertTrue(self.driver["center_activated"])
+        self.driver["physical_dial_rotate"](-2)
+        self.assertEqual([args[1] for args in self.rotations], ["counterclockwise"] * 2)
+        self.assertEqual(self.rotations[0][4], "Zoom")
+        self.driver["physical_dial_tap"]()
+        self.assertEqual(len(self.centre_actions), 1)
+        self.driver["physical_dial_hold"]()
+        self.assertFalse(self.driver["center_activated"])
+        self.assertEqual(last_state(self.sent)["title"], "Menu")
+
+    def test_group_list_with_the_knob(self):
+        self.focus("org.gnome.Nautilus.desktop")
+        self.driver["physical_dial_rotate"](2)
+        self.assertEqual(self.driver["title"], "Display")
+        self.driver["physical_dial_tap"]()
+        self.assertEqual(self.driver["submenu"], "Display")
+        self.driver["physical_dial_rotate"](1)
+        self.assertEqual(self.driver["title"], "Mute")
+        self.driver["physical_dial_hold"]()
+        self.assertIsNone(self.driver["submenu"])
+
+    def test_single_function_profile_turns_at_once(self):
+        self.focus("mpv.desktop")
+        self.driver["physical_dial_rotate"](1)
+        self.assertEqual(self.rotations[0][1], "clockwise")
+        self.assertEqual(self.rotations[0][4], "Volume")
 
 
 if __name__ == "__main__":
