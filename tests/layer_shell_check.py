@@ -4,7 +4,7 @@
 Run by tests/layer_shell_in_container.sh inside its own D-Bus session
 (dbus-run-session), with HOME and XDG_RUNTIME_DIR in a scratch directory:
 
-    python3 tests/layer_shell_check.py sway|kwin OUTPUT_DIR [OUTPUT_SCALE]
+    python3 tests/layer_shell_check.py sway|kwin|cosmic OUTPUT_DIR [OUTPUT_SCALE]
 
 It starts the compositor without a screen, a window below the dial that
 records clicks, keys and focus, a fake driver on the session bus and the
@@ -323,7 +323,68 @@ class KWin:
         self.process.wait(10)
 
 
-COMPOSITORS = {"sway": Sway, "kwin": KWin}
+class Cosmic:
+    """cosmic-comp, the compositor of COSMIC (Pop!_OS), nested in headless sway.
+
+    cosmic-comp has no headless backend; its winit backend runs as a window
+    of another Wayland compositor. sway gives that window the whole output
+    (no borders, one tile), so cosmic-comp's output is the same size and
+    place as sway's: screenshots (grim), clicks (virtual pointer) and keys
+    (wtype) go through sway and reach cosmic-comp's window."""
+
+    name = "cosmic"
+
+    def __init__(self, runtime: Path, output: Path):
+        self.host = Sway(runtime, output)
+        before = set(self._sockets(runtime))
+        environment = {**os.environ, "WAYLAND_DISPLAY": self.host.display, "COSMIC_BACKEND": "winit",
+                       "RUST_LOG": "warn"}
+        environment.pop("DISPLAY", None)
+        self.log = open(output / "cosmic-comp.log", "w")
+        binary = runtime / "cosmic-comp"
+        shutil.copyfile(shutil.which("cosmic-comp"), binary)
+        binary.chmod(0o755)
+        self.process = subprocess.Popen([str(binary)], env=environment, stdout=self.log, stderr=subprocess.STDOUT)
+
+        def started():
+            if self.process.poll() is not None:
+                raise SystemExit(f"cosmic-comp exited with status {self.process.returncode}, see cosmic-comp.log")
+            new = sorted(set(self._sockets(runtime)) - before)
+            return new[0] if new else None
+
+        if not wait_for(started, 30, "cosmic-comp"):
+            raise SystemExit("cosmic-comp did not start, see cosmic-comp.log")
+        self.display = started()
+        # Its window fills sway's output once sway has tiled it.
+        pump(2)
+
+    @staticmethod
+    def _sockets(runtime: Path) -> list[str]:
+        return [p for p in os.listdir(runtime) if p.startswith("wayland-") and not p.endswith(".lock")]
+
+    def click(self, x: int, y: int) -> None:
+        self.host.click(x, y)
+
+    def type(self, text: str) -> None:
+        self.host.type(text)
+
+    def has_window(self, title: str) -> bool:
+        # The target window is the only window and fills the screen.
+        image = self.host.screenshot(Path(os.environ["XDG_RUNTIME_DIR"]) / "has-window.png")
+        return image.getpixel((image.width // 2, image.height // 2)) == BACKGROUND
+
+    def screenshot(self, path: Path) -> Image.Image:
+        return self.host.screenshot(path)
+
+    def stop(self) -> None:
+        self.process.terminate()
+        try:
+            self.process.wait(10)
+        finally:
+            self.host.stop()
+
+
+COMPOSITORS = {"sway": Sway, "kwin": KWin, "cosmic": Cosmic}
 
 
 class FakeHyprland:
