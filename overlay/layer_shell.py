@@ -52,6 +52,18 @@ def log(message: str) -> None:
 
 # --- loading gtk4-layer-shell first ----------------------------------------------
 
+# install_bundled_layer_shell.sh unpacks gtk4-layer-shell here on releases
+# that do not package it (Ubuntu 24.04, Pop!_OS 24.04 with COSMIC).
+BUNDLE_DIR = PROJECT_ROOT / "lib" / "gtk4-layer-shell"
+BUNDLED_LIBRARY = "libgtk4-layer-shell.so.0"
+BUNDLED_TYPELIB = "Gtk4LayerShell-1.0.typelib"
+
+
+def bundled_library(bundle_dir: Path = BUNDLE_DIR) -> str | None:
+    library = bundle_dir / BUNDLED_LIBRARY
+    return str(library) if library.is_file() else None
+
+
 def find_library() -> str | None:
     """gtk4-layer-shell's shared library, as LD_PRELOAD takes it."""
     name = ctypes.util.find_library("gtk4-layer-shell")
@@ -75,11 +87,17 @@ def preload_command(environ, library: str | None, argv: list[str]):
     environment = dict(environ)
     environment["LD_PRELOAD"] = f"{library} {preload}".strip()
     environment[PRELOADED] = "1"
+    # The bundled library's typelib lies next to it.
+    if (Path(library).parent / BUNDLED_TYPELIB).is_file():
+        typelibs = str(Path(library).parent)
+        current = environ.get("GI_TYPELIB_PATH", "")
+        if typelibs not in current.split(":"):
+            environment["GI_TYPELIB_PATH"] = f"{typelibs}:{current}" if current else typelibs
     return argv, environment
 
 
 def ensure_preloaded() -> None:
-    command = preload_command(os.environ, find_library(), list(sys.orig_argv))
+    command = preload_command(os.environ, find_library() or bundled_library(), list(sys.orig_argv))
     if command:
         argv, environment = command
         os.execve(sys.executable, argv, environment)
@@ -124,8 +142,10 @@ def main(argv: list[str] | None = None) -> int:
         from gi.repository import GLibUnix
 
         signal_add = GLibUnix.signal_add
-    except (ImportError, ValueError):
-        signal_add = GLib.unix_signal_add  # GLib before 2.80
+    except (ImportError, ValueError, AttributeError):
+        # GLib before 2.80, and 2.80 itself (Ubuntu 24.04), whose GLibUnix
+        # typelib has no signal_add yet.
+        signal_add = GLib.unix_signal_add
     for number in (signal.SIGINT, signal.SIGTERM):
         signal_add(GLib.PRIORITY_DEFAULT, number, lambda: (loop.quit(), GLib.SOURCE_REMOVE)[1])
     frontend.start()

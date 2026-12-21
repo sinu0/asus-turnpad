@@ -31,6 +31,11 @@ OVERLAY_SERVICE="$SLUG-overlay.service"
 : "${INSTALL_UDEV_DIR_PATH:=/etc/udev}"
 : "${MODULES_LOAD_FILE_PATH:=/etc/modules-load.d/$SLUG.conf}"
 
+# gtk4-layer-shell unpacked by install_bundled_layer_shell.sh on releases
+# that do not package it; overlay/layer_shell.py looks for lib/gtk4-layer-shell
+# next to itself.
+LAYER_SHELL_BUNDLE_DIR="$INSTALL_DIR_PATH/lib/gtk4-layer-shell"
+
 GNOME_EXTENSION_DIR="$HOME/.local/share/gnome-shell/extensions/$GNOME_EXTENSION_UUID"
 LAUNCHER_PATH="$HOME/.local/share/applications/$APP_ID.desktop"
 ICON_PATH="$HOME/.local/share/icons/hicolor/scalable/apps/$APP_ID.svg"
