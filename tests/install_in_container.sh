@@ -13,7 +13,8 @@
 # file running the system Python, and the libraries the driver and the
 # settings app import with /usr/bin/python3. It installs for a GNOME session
 # first, then for sway: there the layer-shell dial's service replaces the
-# legacy window (where the distribution packages gtk4-layer-shell).
+# legacy window (where the distribution packages gtk4-layer-shell, or on
+# Ubuntu 24.04 with the one install.sh bundles).
 
 set -euo pipefail
 
@@ -157,7 +158,17 @@ chown -R "$TESTER:" "$HOME_DIR/.config"
 as_tester "bash install.sh" > /tmp/install-sway.log 2>&1 || { tail -40 /tmp/install-sway.log; echo "install.sh failed"; exit 1; }
 grep -q "Installation finished successfully" /tmp/install-sway.log || { tail -40 /tmp/install-sway.log; exit 1; }
 test ! -e "$UNITS/asus-turnpad-ui.service" || { echo "the legacy window's service is installed on Wayland"; exit 1; }
-if "$PY" -c 'import gi; gi.require_version("Gtk4LayerShell", "1.0")' 2>/dev/null; then
+# Ubuntu 24.04 does not package gtk4-layer-shell: install.sh unpacks Ubuntu's
+# newer one into the program directory (install_bundled_layer_shell.sh).
+BUNDLE="$APP/lib/gtk4-layer-shell"
+BUNDLE_ENV=()
+if [ -f "$BUNDLE/libgtk4-layer-shell.so.0" ]; then
+    grep -q "gtk4-layer-shell installed for the on-screen dial" /tmp/install-sway.log \
+        || { tail -40 /tmp/install-sway.log; echo "bundled gtk4-layer-shell without its install message"; exit 1; }
+    BUNDLE_ENV=(GI_TYPELIB_PATH="$BUNDLE" LD_PRELOAD="$BUNDLE/libgtk4-layer-shell.so.0")
+    echo "gtk4-layer-shell is not packaged here: the bundled one is used"
+fi
+if env "${BUNDLE_ENV[@]}" "$PY" -c 'import gi; gi.require_version("Gtk4LayerShell", "1.0")' 2>/dev/null; then
     grep -qx "ExecStart=$PY $APP/overlay/layer_shell.py" "$UNITS/asus-turnpad-overlay.service" \
         || { cat "$UNITS/asus-turnpad-overlay.service" 2>/dev/null; echo "the dial's service is missing or wrong"; exit 1; }
     grep -qx "RestartPreventExitStatus=3" "$UNITS/asus-turnpad-overlay.service"
@@ -166,7 +177,7 @@ if "$PY" -c 'import gi; gi.require_version("Gtk4LayerShell", "1.0")' 2>/dev/null
     status=0
     sudo -u "$TESTER" -H env -u WAYLAND_DISPLAY "$PY" "$APP/overlay/layer_shell.py" 2>/tmp/dial.err || status=$?
     test "$status" = 3 && grep -q "layer-shell" /tmp/dial.err || { cat /tmp/dial.err; echo "dial exit $status"; exit 1; }
-    "$PY" -c 'import sys; sys.path.insert(0, "/opt/asus-turnpad"); import overlay.frontend' \
+    env "${BUNDLE_ENV[@]}" "$PY" -c 'import sys; sys.path.insert(0, "/opt/asus-turnpad"); import overlay.frontend' \
         || { echo "the dial's modules do not import"; exit 1; }
     echo "layer-shell dial: service placed, modules import"
 else

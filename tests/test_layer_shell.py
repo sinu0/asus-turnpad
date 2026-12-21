@@ -6,6 +6,7 @@ needed here)."""
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -35,6 +36,24 @@ class PreloadTest(unittest.TestCase):
 
     def test_without_the_library_it_does_not_restart(self):
         self.assertIsNone(layer_shell.preload_command({}, None, ARGV))
+
+    def test_bundled_library_brings_its_typelib(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = Path(folder)
+            self.assertIsNone(layer_shell.bundled_library(bundle))
+            (bundle / layer_shell.BUNDLED_LIBRARY).write_bytes(b"")
+            (bundle / layer_shell.BUNDLED_TYPELIB).write_bytes(b"")
+            library = layer_shell.bundled_library(bundle)
+            self.assertEqual(library, str(bundle / layer_shell.BUNDLED_LIBRARY))
+            _argv, environment = layer_shell.preload_command({}, library, ARGV)
+            self.assertEqual(environment["LD_PRELOAD"], library)
+            self.assertEqual(environment["GI_TYPELIB_PATH"], folder)
+            _argv, environment = layer_shell.preload_command({"GI_TYPELIB_PATH": "/x"}, library, ARGV)
+            self.assertEqual(environment["GI_TYPELIB_PATH"], f"{folder}:/x")
+
+    def test_system_library_leaves_the_typelib_path(self):
+        _argv, environment = layer_shell.preload_command({}, "libgtk4-layer-shell.so.0", ARGV)
+        self.assertNotIn("GI_TYPELIB_PATH", environment)
 
 
 class StartTest(unittest.TestCase):
