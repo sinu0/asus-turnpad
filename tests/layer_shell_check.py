@@ -366,7 +366,13 @@ class Cosmic:
         self.host.click(x, y)
 
     def type(self, text: str) -> None:
-        self.host.type(text)
+        # wtype's own key codes would arrive as other keys in the nested
+        # compositor (tests/virtual_keyboard.py); evdev codes of the US layout.
+        codes = {"q": 16}
+        environment = {**os.environ, "WAYLAND_DISPLAY": self.host.display}
+        subprocess.run([sys.executable, str(ROOT / "tests" / "virtual_keyboard.py"),
+                        *(str(codes[letter]) for letter in text)], env=environment, check=True, timeout=30)
+        pump(0.3)
 
     def has_window(self, title: str) -> bool:
         # The target window is the only window and fills the screen.
@@ -495,6 +501,8 @@ def main() -> int:
         wait_for(lambda: "running on" in (output / "dial.log").read_text(), 15, "the dial")
         pump(0.5)
         check(dial.poll() is None, "the dial runs")
+        check(f"running on {compositor.display}" in (output / "dial.log").read_text(),
+              f"the dial runs on {compositor.name}'s display {compositor.display}")
         environ = Path(f"/proc/{dial.pid}/environ").read_bytes().split(b"\0")
         check(any(item.startswith(b"LD_PRELOAD=") and b"gtk4-layer-shell" in item for item in environ),
               "the dial restarted itself with gtk4-layer-shell preloaded")
@@ -564,7 +572,7 @@ def main() -> int:
         compositor.type("q")
         pump(0.5)
         typed = target_log.read_text()[len(before):]
-        check("key q" in typed, "keys typed while the dial shows reach the window below")
+        check("key q" in typed, f"keys typed while the dial shows reach the window below {typed.split()}")
         # sway focuses the window when the virtual keyboard appears, KWin
         # when the window opens: either way it is active when the key comes.
         focus = [line for line in target_log.read_text().split("key q")[0].splitlines() if line.startswith("active")]
