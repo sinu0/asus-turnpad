@@ -7,13 +7,18 @@ extracted from its syntax tree and executed against recorded side effects.
 import ast
 import dataclasses
 import os
+import json
 import sys
+import threading
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from config.legacy_adapter import META_KEY, shortcuts_from_config  # noqa: E402
+import app_link  # noqa: E402
+import launch  # noqa: E402
+from config.legacy_adapter import META_KEY, shortcuts_for_context, shortcuts_from_config  # noqa: E402
 from config.presets import brightness, mute, tracks, vertical_scroll, volume, zoom_wheel  # noqa: E402
 from config.schema import DialPadConfig, Profile, Segment  # noqa: E402
 
@@ -43,17 +48,55 @@ STATE_FUNCTIONS = {
     "return_to_multifunction_menu",
     "select_multifunction_segment",
     "function_has_center_action",
+    "release_center",
+    "show_menu_after_gesture",
+    "queue_rotation_action",
+    "rotate_selected_function",
+    "rotate_menu_highlight",
+    "highlight_menu_slice",
+    "go_back",
+    "tap_center",
+    "open_group_list",
+    "enter_named_function",
+    "spacemouse_binding",
+    "run_spacemouse_action",
+    "spacemouse_effective_buttons",
+    "spacemouse_layer_maps",
+    "spacemouse_bound_buttons",
+    "spacemouse_source",
+    "control_button_action",
+    "apply_control",
+    "on_dbus_control",
+    "driver_state",
+    "publish_driver_state",
+    "process_pending_driver_updates",
+    "spacemouse_action_keys",
+    "turn_selected_function",
+    "rotate_dial",
     "shortcuts_for_modifiers",
     "modifier_names",
     "is_multifunction",
     "pad_to_minimum",
     "window_was_changed",
+    "select_profile_context",
+    "function_memory_key",
+    "app_notice_state",
+    "set_app_notice",
+    "suggest_profile",
+    "on_dbus_active_window",
+    "on_dbus_active_application",
+    "on_dbus_app_commands",
+    "on_app_link_change",
+    "on_app_link_result",
+    "run_app_command",
+    "send_profile_offer",
+    "open_add_profile",
     "get_appropriate_app_name_and_shortcuts",
+    "profile_matches_window",
+    "profile_exists_for_window",
     "overlay_enabled",
-    "move_menu_highlight",
-    "physical_dial_rotate",
-    "physical_dial_tap",
-    "physical_dial_hold",
+    "physical_dial_event",
+    "physical_dial_state",
 }
 
 
@@ -72,6 +115,28 @@ def load_driver_state(shortcuts):
         "app_shortcuts": shortcuts,
         "app_specific_shortcuts": {},
         "app_name": None,
+        "context_name": "",
+        "SENT": app_link.SENT,
+        "NO_CLIENT": app_link.NO_CLIENT,
+        "UNKNOWN_COMMAND": app_link.UNKNOWN_COMMAND,
+        "BUSY": app_link.BUSY,
+        "APP_ID": "io.github.sinu0.AsusTurnpad",
+        "__file__": os.path.join(ROOT, "dialpad.py"),
+        "launch": launch,
+        "json": json,
+        "os": os,
+        "sys": sys,
+        "threading": threading,
+        "pushed_window_title": None,
+        "app_link": None,
+        "app_notice": {"id": 0, "text": "", "until": 0.0},
+        "APP_NOTICE_SECONDS": 6,
+        "SUGGESTION_SECONDS": 20,
+        "suggestion_shown": ("", 0.0),
+        "suggester": None,
+        "gui_config": None,
+        "monotonic": time.monotonic,
+        "shortcuts_for_context": shortcuts_for_context,
         "window_binary": None,
         "window_title": None,
         "xdg_session_type": "wayland",
@@ -94,6 +159,7 @@ def load_driver_state(shortcuts):
         "get_current_value": lambda _entry: None,
         "stop_threads": False,
         "log": type("Log", (), {"info": staticmethod(lambda *a, **k: None),
+                                "exception": staticmethod(lambda *a, **k: None),
                                 "debug": staticmethod(lambda *a, **k: None)})(),
     }
     exec(compile(module, "dialpad.py", "exec"), namespace)
@@ -329,11 +395,20 @@ class PhysicalDialTest(unittest.TestCase):
         self.rotations, self.centre_actions = [], []
         self.driver["run_rotation_action"] = lambda *args: self.rotations.append(args)
         self.driver["run_function_center_action"] = lambda *args: self.centre_actions.append(args)
-        self.driver["shortcut_has_scroll_action"] = lambda *_args: False
+        self.driver.update(
+            shortcut_has_scroll_action=lambda *_args: False, time=time.time, center_hold_time=0.5,
+            process_pending_driver_updates=lambda: None,
+        )
+
+    def knob(self, steps=0, gesture=None):
+        """One report of the knob, with the actions it queues."""
+        self.driver["physical_dial_event"](steps, gesture)
+        while self.queued:
+            self.queued.pop(0)()
 
     def test_steps_walk_the_menu_and_skip_empty_sectors(self):
         self.focus("org.kde.krita.desktop")
-        rotate = self.driver["physical_dial_rotate"]
+        rotate = self.knob
         rotate(1)
         self.assertEqual(self.driver["title"], "Zoom")
         self.assertEqual(last_state(self.sent)["title"], "Zoom")
@@ -346,32 +421,32 @@ class PhysicalDialTest(unittest.TestCase):
 
     def test_press_enters_turn_runs_hold_returns(self):
         self.focus("org.kde.krita.desktop")
-        self.driver["physical_dial_rotate"](1)
-        self.driver["physical_dial_tap"]()
+        self.knob(1)
+        self.knob(gesture="tap")
         self.assertTrue(self.driver["center_activated"])
-        self.driver["physical_dial_rotate"](-2)
+        self.knob(-2)
         self.assertEqual([args[1] for args in self.rotations], ["counterclockwise"] * 2)
         self.assertEqual(self.rotations[0][4], "Zoom")
-        self.driver["physical_dial_tap"]()
+        self.knob(gesture="tap")
         self.assertEqual(len(self.centre_actions), 1)
-        self.driver["physical_dial_hold"]()
+        self.knob(gesture="hold")
         self.assertFalse(self.driver["center_activated"])
         self.assertEqual(last_state(self.sent)["title"], "Menu")
 
     def test_group_list_with_the_knob(self):
         self.focus("org.gnome.Nautilus.desktop")
-        self.driver["physical_dial_rotate"](2)
+        self.knob(2)
         self.assertEqual(self.driver["title"], "Display")
-        self.driver["physical_dial_tap"]()
+        self.knob(gesture="tap")
         self.assertEqual(self.driver["submenu"], "Display")
-        self.driver["physical_dial_rotate"](1)
+        self.knob(1)
         self.assertEqual(self.driver["title"], "Mute")
-        self.driver["physical_dial_hold"]()
+        self.knob(gesture="hold")
         self.assertIsNone(self.driver["submenu"])
 
     def test_single_function_profile_turns_at_once(self):
         self.focus("mpv.desktop")
-        self.driver["physical_dial_rotate"](1)
+        self.knob(1)
         self.assertEqual(self.rotations[0][1], "clockwise")
         self.assertEqual(self.rotations[0][4], "Volume")
 

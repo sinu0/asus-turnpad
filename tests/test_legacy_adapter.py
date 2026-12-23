@@ -57,6 +57,18 @@ class LegacyAdapterTest(unittest.TestCase):
         self.assertNotIn("firefox.desktop", shortcuts)
         self.assertIn("Volume", shortcuts["none"])
 
+    def test_profile_with_only_screen_overrides_stays_active(self):
+        config = DialPadConfig(profiles=[
+            Profile(name="Default", segments=[volume_segment()]),
+            Profile(name="Blender", app_id="blender.desktop", screen={"pages": ["keys", "clock"]}),
+            Profile(name="Empty", app_id="empty.desktop"),
+        ])
+        shortcuts = shortcuts_from_config(config)
+        self.assertEqual(shortcuts["blender.desktop"]["_meta"]["name"], "Blender")
+        self.assertIn("Volume", shortcuts["blender.desktop"])  # the dial keeps the default menu
+        self.assertEqual(shortcuts["none"]["_meta"]["name"], "Default")
+        self.assertNotIn("empty.desktop", shortcuts)
+
     def test_default_config(self):
         shortcuts = shortcuts_from_config(_default_config())
         self.assertIn("none", shortcuts)
@@ -290,6 +302,19 @@ class ModifierVariantTest(unittest.TestCase):
     def test_imported_commands_include_variants(self):
         commands = shell_commands([Profile(name="Default", segments=[self.segment()])])
         self.assertIn(("Default", "Volume", "pavucontrol"), commands)
+
+    def test_a_held_key_can_have_only_a_rotation_step(self):
+        segment = Segment(title="Zoom", treshold=30, with_modifier={"Ctrl": ModifierActions(treshold=90)})
+        loaded = _decoder(_encoder(segment), Segment)
+        self.assertEqual(loaded.with_modifier, {"Ctrl": ModifierActions(treshold=90)})
+        self.assertFalse(loaded.turns())
+        steps = [{"treshold": 90, "modifier": ["KEY_LEFTCTRL", "KEY_RIGHTCTRL"]}]
+        profile = Profile(name="Default", segments=[loaded])
+        shortcuts = shortcuts_from_config(DialPadConfig(profiles=[profile]))["none"]
+        self.assertEqual(shortcuts["Zoom"]["held_tresholds"], steps)
+        profile.mode, profile.single_function = "single", "Zoom"
+        shortcuts = shortcuts_from_config(DialPadConfig(profiles=[profile]))["none"]
+        self.assertEqual(shortcuts["_meta"]["single"]["held_tresholds"], steps)
 
     def test_a_function_turning_only_with_a_key_is_no_launcher(self):
         segment = Segment(title="Brush", with_modifier={

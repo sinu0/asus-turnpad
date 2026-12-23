@@ -7,6 +7,10 @@ an I2C HID device named ASUS2020 (0018:0B05:0220) sending 4-byte reports
 ``report id, button (1 down / 0 up), rotation (0x01 = +1, 0xff = -1), 0``.
 The H5600 sends the same reports with the rotation's sign in byte 3 too
 (``01 00 ff ff`` = -1), so only byte 2 is read.
+
+The device alone does not mean a knob: the ProArt PX13, whose dial is the
+DialPad on the touchpad, has the same ASUS2020 (0018:0B05:0220). Every known
+laptop with the knob is a StudioBook, so the product name decides.
 """
 
 import glob
@@ -15,6 +19,8 @@ import os
 HID_NAME = "ASUS2020"
 HID_ID = "0018:00000B05:00000220"
 SYSFS_HIDRAW = "/sys/class/hidraw"
+PRODUCT_NAME = "/sys/devices/virtual/dmi/id/product_name"
+KNOB_LAPTOPS = "studiobook"
 REPORT_SIZE = 4
 
 
@@ -34,8 +40,17 @@ def hidraw_nodes(sysfs=SYSFS_HIDRAW):
     return nodes
 
 
-def find_hidraw(sysfs=SYSFS_HIDRAW):
-    """/dev/hidrawN of the dial, or None (hidraw numbers change between boots)."""
+def find_hidraw(sysfs=SYSFS_HIDRAW, product=None):
+    """/dev/hidrawN of the dial, or None (hidraw numbers change between boots).
+    ``product`` is the laptop's name, this computer's by default."""
+    if product is None:
+        try:
+            with open(PRODUCT_NAME, encoding="utf-8", errors="replace") as file:
+                product = file.read()
+        except OSError:
+            product = ""
+    if KNOB_LAPTOPS not in product.lower():
+        return None
     for node, name, hid_id in hidraw_nodes(sysfs):
         if HID_NAME in name or hid_id.upper() == HID_ID:
             return node

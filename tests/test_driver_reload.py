@@ -104,6 +104,42 @@ class HeldKeyTest(unittest.TestCase):
         self.driver["emulate_shortcuts"](self.volume, "clockwise", 1, {key("KEY_LEFTCTRL")})
         self.assertEqual(self.ran, ["Mute", "Louder"])
 
+    def test_held_key_uses_its_own_rotation_step(self):
+        thresholds = []
+
+        class Rotation:
+            start_angle = 0.0
+
+            def progress(self, _threshold):
+                return 0
+
+            def update(self, _angle, _now, threshold):
+                thresholds.append(threshold)
+
+        scroll = Segment(
+            title="Scroll", treshold=30,
+            macro_cw=[MacroStep(type=StepType.SCROLL, direction="clockwise", value=120)],
+            with_modifier={"Ctrl": ModifierActions(treshold=90)},
+        )
+        profile = Profile(name="Default", sensitivity=2.0, segments=[scroll, volume_with_ctrl()])
+        shortcuts = shortcuts_from_config(DialPadConfig(profiles=[profile]))["none"]
+        driver = driver_functions(
+            {"modifier_names", "shortcuts_for_modifiers", "function_entry", "group_settings", "function_settings",
+             "profile_meta", "profile_float", "shortcut_has_scroll_action", "turn_selected_function"},
+            {
+                "StepType": StepType, "MacroStep": MacroStep, "META_KEY": "_meta", "submenu": None, "multi_app_mode": True,
+                "center_activated": True, "app_specific_shortcuts": shortcuts, "default_treshold": 60,
+                "SCROLL_TRIGGER_DEGREES": 15, "socket_send_progress_above_treshold": 999,
+                "overlay_enabled": lambda: False, "time": lambda: 0.0,
+            },
+        )
+        for title, held in (("Scroll", None), ("Scroll", "KEY_RIGHTCTRL"), ("Scroll", "KEY_LEFTSHIFT"),
+                            ("Volume", "KEY_LEFTCTRL")):
+            driver.update(title=title, active_modifiers={key(held)} if held else set())
+            driver["turn_selected_function"](Rotation(), 0.0)
+        # A scroll's usual step is at most 15°; the sensitivity divides every step.
+        self.assertEqual(thresholds, [7.5, 45, 7.5, 30])
+
     def test_layout_files_name_one_evdev_code(self):
         # Python layouts give "modifier" as a single libevdev code.
         layout = {"center": [
@@ -141,7 +177,14 @@ class ReloadTest(unittest.TestCase):
                 "pending_active_application": None,
                 "pending_config_reload": False,
                 "pending_gui_config": None,
+                "pending_window_title": None,
+                "pending_window_title_set": False,
+                "pushed_window_title": None,
+                "pending_context_refresh": False,
                 "pending_calibration": None,
+                "pending_controls": [],
+                "apply_control": lambda command: None,
+                "publish_driver_state": lambda: None,
                 "config_status": {"revision": "", "error": "", "pending": False},
                 "CONFIG_APP_AVAILABLE": True,
                 "CONFIG_FILE": self.file,
@@ -274,6 +317,7 @@ class VirtualDeviceTest(unittest.TestCase):
                 "uinput_rebuild_lock": threading.Lock(),
                 "scroll_modifier_lock": threading.Lock(),
                 "scroll_modifiers_held": ["KEY_LEFTCTRL"],
+                "spacemouse_applied_keys": [],
                 "InputEvent": lambda code, value: (code, value),
                 "EV_SYN": SimpleNamespace(SYN_REPORT="SYN"),
                 "EV_KEY": KeyCodes(),
@@ -291,6 +335,12 @@ class VirtualDeviceTest(unittest.TestCase):
         self.assertEqual(self.old.events, [("KEY_LEFTCTRL", 0), ("SYN", 0)])
         self.assertIs(self.driver["udev"], self.new)
         self.assertEqual(self.driver["scroll_modifiers_held"], [])
+
+    def test_keys_held_by_spacemouse_buttons_go_down_on_the_new_device(self):
+        self.driver["spacemouse_applied_keys"].extend(["KEY_Z"])
+        self.driver["reset_udev_device"]()
+        self.assertIn(("KEY_Z", 1), self.new.events)
+        self.assertNotIn(("KEY_Z", 1), self.old.events)
 
     def test_old_device_is_removed_at_once(self):
         uinput = self.old._uinput

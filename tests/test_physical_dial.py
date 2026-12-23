@@ -9,6 +9,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import physical_dial  # noqa: E402
 
+STUDIOBOOK = "ProArt StudioBook H5600QM_H5600QM"
+
 
 def fake_hidraw(sysfs, node, uevent):
     os.makedirs(os.path.join(sysfs, node, "device"))
@@ -21,18 +23,25 @@ class FindTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as sysfs:
             fake_hidraw(sysfs, "hidraw0", "DRIVER=hid-multitouch\nHID_ID=0018:000004F3:000031AF\nHID_NAME=ASUE1900:00 04F3:31AF\n")
             fake_hidraw(sysfs, "hidraw3", "DRIVER=hid-generic\nHID_ID=0018:00000B05:00000220\nHID_NAME=ASUS2020:00 0B05:0220\n")
-            self.assertEqual(physical_dial.find_hidraw(sysfs), "/dev/hidraw3")
+            self.assertEqual(physical_dial.find_hidraw(sysfs, STUDIOBOOK), "/dev/hidraw3")
             self.assertEqual(physical_dial.hidraw_nodes(sysfs)[0][1], "ASUE1900:00 04F3:31AF")
 
     def test_finds_the_knob_by_id_when_named_otherwise(self):
         with tempfile.TemporaryDirectory() as sysfs:
             fake_hidraw(sysfs, "hidraw1", "HID_ID=0018:00000B05:00000220\nHID_NAME=Other\n")
-            self.assertEqual(physical_dial.find_hidraw(sysfs), "/dev/hidraw1")
+            self.assertEqual(physical_dial.find_hidraw(sysfs, STUDIOBOOK), "/dev/hidraw1")
+
+    def test_a_dialpad_laptop_with_the_same_device_has_no_knob(self):
+        # Seen on the PX13: taking it for a knob would switch its DialPad off.
+        with tempfile.TemporaryDirectory() as sysfs:
+            fake_hidraw(sysfs, "hidraw5", "HID_ID=0018:00000B05:00000220\nHID_NAME=ASUS2020:00 0B05:0220\n")
+            self.assertIsNone(physical_dial.find_hidraw(sysfs, "ProArt PX13 HN7306WV_HN7306WV"))
+            self.assertEqual(physical_dial.find_hidraw(sysfs, "ProArt Studiobook H7604JI_H7604JI"), "/dev/hidraw5")
 
     def test_no_knob(self):
         with tempfile.TemporaryDirectory() as sysfs:
             fake_hidraw(sysfs, "hidraw0", "HID_NAME=ASUE1900:00 04F3:31AF\n")
-            self.assertIsNone(physical_dial.find_hidraw(sysfs))
+            self.assertIsNone(physical_dial.find_hidraw(sysfs, STUDIOBOOK))
 
 
 class ReportTest(unittest.TestCase):

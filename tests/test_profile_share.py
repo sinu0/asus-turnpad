@@ -175,6 +175,16 @@ class ProfileShareTest(unittest.TestCase):
         variant = profile.segments[0].with_modifier["Shift"]
         self.assertEqual(variant.macro_cw[0].keys, ["KEY_LEFTCTRL", "KEY_RIGHTBRACE"])
 
+    def test_reads_the_rotation_step_of_a_held_key(self):
+        for given, kept in ((90, 90), (2, None), ("fine", None)):
+            with self.subTest(given=given):
+                text = json.dumps({"name": "P", "segments": [{
+                    "title": "Zoom", "macro_cw": [{"type": "scroll", "direction": "clockwise", "value": 120}],
+                    "with_modifier": {"Ctrl": {"treshold": given}},
+                }]})
+                (profile,) = profiles_from_text(text)
+                self.assertEqual(profile.segments[0].with_modifier["Ctrl"].treshold, kept)
+
     def test_format_describes_held_keys(self):
         self.assertIn('"with_modifier"', ai_prompt(Profile(name="P")))
 

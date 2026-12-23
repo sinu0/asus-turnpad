@@ -119,6 +119,7 @@ def load_switching(emulation):
     namespace = {
         "emulation": emulation,
         "physical_dial_path": None,
+        "touchpad_free": False,
         "dialpad": False,
         "pending_calibration": None,
         "driver_state_lock": __import__("threading").RLock(),
