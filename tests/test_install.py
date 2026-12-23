@@ -274,6 +274,19 @@ class InstallHelpersTest(unittest.TestCase):
             with self.subTest(interactive=interactive, answer=answer):
                 self.assertEqual(self.run_bash(script % answer, INTERACTIVE=interactive), status)
 
+    def test_layer_shell_falls_back_to_launchpad(self):
+        # The Ubuntu pool drops a version when a newer one is published.
+        output = self.run_bash("""
+            . ./install_bundled_layer_shell.sh
+            dpkg() { echo amd64; }
+            sha256sum() { cat >/dev/null; }
+            dpkg-deb() { return 1; }  # stop before anything is installed
+            download_file() { echo "$1"; [[ $1 == https://launchpad.net/* ]]; }
+            install_bundled_layer_shell""")
+        deb = "libgtk4-layer-shell0_1.3.0-1_amd64.deb"
+        self.assertEqual(output.splitlines()[1:], [f"http://archive.ubuntu.com/ubuntu/pool/universe/g/gtk4-layer-shell/{deb}",
+                                                   f"https://launchpad.net/ubuntu/+archive/primary/+files/{deb}"])
+
 
 class DistributionPackagesTest(unittest.TestCase):
     def test_no_python_environment_or_pip(self):
