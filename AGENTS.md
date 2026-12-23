@@ -135,3 +135,7 @@
 
 - `dialpad.py` uses CRLF line endings (DOS format). Adding code with LF endings triggers `git diff --check` whitespace warnings. Use `unix2dos dialpad.py` after editing if needed.
 - Other files use standard LF.
+
+## Task lists
+
+Open and finished work is tracked in `TODO.md` as markdown task lists (`- [ ]` open, `- [x]` done), so progress can be read and counted by tools. Use checkboxes only for tasks.
