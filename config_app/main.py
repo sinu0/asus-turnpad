@@ -431,6 +431,10 @@ class Application(SpaceMouseExtras, Adw.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.config: DialPadConfig | None = None
         self._save_source = 0
+        # A save that failed: the next one or closing the window tries again,
+        # and restarts the driver when the change needed that.
+        self._unsaved = False
+        self._restart_due = False
         self._window = None
         self._toasts = None
         # The dialog about a config.json that cannot be read, while it is open.
@@ -674,8 +678,9 @@ class Application(SpaceMouseExtras, Adw.Application):
             GLib.source_remove(self._sm_restart_source)
             self._sm_restart_source = 0
             self._restart_driver()
-        if self._save_source:
-            GLib.source_remove(self._save_source)
+        if self._save_source or self._unsaved:
+            if self._save_source:
+                GLib.source_remove(self._save_source)
             self._save_config()
             # Send the reload before the process ends.
             if self._session_bus is not None:
@@ -696,20 +701,28 @@ class Application(SpaceMouseExtras, Adw.Application):
 
     def _save_config(self):
         self._save_source = 0
-        if self.config is not None:
-            self._store_config()
+        if self._restart_due:
+            self._restart_driver()
+        elif self.config is not None and self._store_config():
             self._call_driver("ReloadConfig", callback=self._on_reload_reply)
         return GLib.SOURCE_REMOVE
 
     def _store_config(self):
-        """Write config.json now, instead of a save that waits."""
+        """Write config.json now, instead of a save that waits; returns whether it was written."""
         if self._save_source:
             GLib.source_remove(self._save_source)
             self._save_source = 0
         # The screen service may have saved its settings since this window read them.
         self._adopt_screen_from_disk()
-        save_config(self.config)
+        try:
+            save_config(self.config)
+        except OSError as error:
+            self._unsaved = True
+            self._toast(f"The settings could not be saved: {error.strerror or error}")
+            return False
+        self._unsaved = False
         self._screen_sync.clear()
+        return True
 
     def _on_reload_reply(self, connection, result, *_user_data, success=None, unreachable=None):
         """Tell why when the driver refused the saved file (it keeps its settings)."""
@@ -5667,7 +5680,9 @@ class Application(SpaceMouseExtras, Adw.Application):
         process.wait_check_async(None, done)
 
     def _restart_driver(self):
-        self._store_config()
+        self._restart_due = not self._store_config()
+        if self._restart_due:
+            return
 
         def finished(ok):
             if not ok:
@@ -5685,7 +5700,8 @@ class Application(SpaceMouseExtras, Adw.Application):
         )
 
     def _reload_driver(self):
-        self._store_config()
+        if not self._store_config():
+            return
 
         def done(connection, result):
             self._on_reload_reply(
