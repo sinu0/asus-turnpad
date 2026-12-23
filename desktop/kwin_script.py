@@ -147,6 +147,22 @@ class KWinScript:
             pass
 
 
+def watch_kwin(on_appeared) -> None:
+    """Call ``on_appeared`` when KWin is on the session bus: now or once it starts, and
+    again after a restart, which loses the script. Each call has a thread of its own,
+    the name is watched by the driver's D-Bus loop."""
+    import threading
+
+    from gi.repository import Gio
+
+    from desktop.active_window import _session_connection
+
+    Gio.bus_watch_name_on_connection(
+        _session_connection(), KWIN, Gio.BusNameWatcherFlags.NONE,
+        lambda *_: threading.Thread(target=on_appeared, name="dialpad-kwin", daemon=True).start(), None,
+    )
+
+
 class GioBus:
     """The session bus for ``KWinScript``, on a connection of its own."""
 

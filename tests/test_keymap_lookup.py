@@ -6,6 +6,7 @@ keymaps compiled from layout names (what the driver does without pywayland).
 """
 
 import ast
+import mmap
 import os
 import sys
 import unittest
@@ -51,6 +52,26 @@ def lookup(xkb_module, layout, layout_index=None):
     }
     exec(compile(ast.Module(body=functions, type_ignores=[]), "dialpad.py", "exec"), namespace)
     return lambda name: namespace["load_evdev_key_for_wayland"](name, namespace["keyboard_state"])
+
+
+class KeymapEventTest(unittest.TestCase):
+    def test_the_compositors_descriptor_is_closed(self):
+        # One arrives with every keymap event; they added up until the driver had none left.
+        with open(os.path.join(ROOT, "dialpad.py"), encoding="utf-8") as source:
+            tree = ast.parse(source.read())
+        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "wl_keyboard_keymap_handler"]
+        seen = []
+        context = SimpleNamespace(keymap_new_from_buffer=lambda data, length: seen.append(data[:length]) or SimpleNamespace(state_new=lambda: "state"))
+        namespace = {
+            "mmap": mmap, "os": os, "xkb": SimpleNamespace(Context=lambda: context), "wl_load_keymap_state": lambda: None,
+        }
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "dialpad.py", "exec"), namespace)
+        fd = os.memfd_create("keymap")
+        os.write(fd, b"keymap\0")
+        namespace["wl_keyboard_keymap_handler"](None, 1, fd, 7)
+        self.assertEqual((seen, namespace["keyboard_state"]), ([b"keymap"], "state"))
+        with self.assertRaises(OSError):
+            os.fstat(fd)
 
 
 @unittest.skipIf(xkb is None, "libxkbcommon is not installed")

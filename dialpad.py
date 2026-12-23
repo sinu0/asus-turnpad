@@ -161,6 +161,12 @@ PENDING_CONTROLS_MAX = 32
 pending_window_title = None
 pending_window_title_set = False
 pushed_window_title = None
+# The Shell, KWin's script or a desktop backend named the focused application:
+# AT-SPI, which spells the names in its own way, is not asked any more.
+focus_known = False
+# A finger, a button or the knob is in the middle of a gesture
+# (process_pending_driver_updates() was last called with gesture_idle False).
+gesture_running = False
 # The app link's context changed (its thread asks the input loop to look again).
 pending_context_refresh = False
 # The profile context in force ("" = the plain profile).
@@ -194,8 +200,9 @@ def init_socket():
         sock = None
 
 def on_dbus_active_application(app_id):
-    global pending_active_application, pending_window_title, pending_window_title_set
+    global pending_active_application, pending_window_title, pending_window_title_set, focus_known
 
+    focus_known = True
     normalized_app_id = str(app_id).strip().lower() if app_id is not None else None
     with driver_state_lock:
         pending_active_application = normalized_app_id or None
@@ -207,8 +214,9 @@ def on_dbus_active_application(app_id):
 def on_dbus_active_window(app_id, window_title_text):
     """SetActiveWindow: the focused application and the window's title (a KWin
     script that follows caption changes, the Shell extension)."""
-    global pending_active_application, pending_window_title, pending_window_title_set
+    global pending_active_application, pending_window_title, pending_window_title_set, focus_known
 
+    focus_known = True
     normalized_app_id = str(app_id).strip().lower() if app_id is not None else None
     with driver_state_lock:
         pending_active_application = normalized_app_id or None
@@ -244,6 +252,12 @@ def on_dbus_reload_config():
         config_status.update(error="", pending=True)
     return True
 
+def driver_updates_pending():
+    """Whether process_pending_driver_updates() has something to do."""
+    with driver_state_lock:
+        return bool(gesture_running or pending_active_application or pending_config_reload
+                    or pending_controls or pending_context_refresh)
+
 def process_pending_driver_updates(gesture_idle=True):
     """Apply what the D-Bus thread requested.
 
@@ -253,7 +267,9 @@ def process_pending_driver_updates(gesture_idle=True):
     """
     global pending_active_application, pending_config_reload, pending_calibration, pending_gui_config
     global pending_window_title, pending_window_title_set, pushed_window_title, pending_context_refresh
+    global gesture_running
 
+    gesture_running = not gesture_idle
     with driver_state_lock:
         calibration_request = pending_calibration
         pending_calibration = None
@@ -670,7 +686,8 @@ def init_dbus():
             log.exception("Failed to start the DialPad D-Bus service")
             return
         # The service owns its name now: KWin's script can report to it.
-        start_kwin_script()
+        if kwin_script.is_kde():
+            kwin_script.watch_kwin(start_kwin_script)
 
     try:
         threading.Thread(
@@ -3125,6 +3142,7 @@ def apply_control(command):
                 run_spacemouse_action(action)
 
 window_binary = None
+window_title = None
 
 def update_touch_slots(slots, current_slot, event):
     """Apply one multi-touch event to ``slots``; return the current slot."""
@@ -3153,13 +3171,14 @@ def physical_dial_state():
         title if center_activated else None, title, bool(dialpad),
     )
 
-def physical_dial_event(steps, gesture):
+def physical_dial_event(steps, gesture, down=False):
     """One knob report, on the action thread, so state changes keep their order."""
     global last_event_time
 
     last_event_time = time()
-    # The touch loop does not apply them while a knob is the dial.
-    process_pending_driver_updates()
+    # The touch loop does not apply them while a knob is the dial. A press acts
+    # on the application it began in: they wait until it is handled.
+    process_pending_driver_updates(gesture_idle=gesture is None and not down)
     if not dialpad:
         # The knob is always there, as on Windows: using it switches the dial on.
         log.info("dial-debug: knob used while the dial was off, switching it on")
@@ -3182,31 +3201,48 @@ def physical_dial_rested():
     log.info("dial-debug: knob rests, overlay may hide")
 
 def listen_physical_dial_events():
-    """Read the knob's hidraw node; its gestures run on the action thread."""
+    """Read the knob's hidraw node; its gestures run on the action thread, and so
+    do updates from D-Bus while it rests. A node that is gone is looked for again."""
     # The knob counts as touched until it rests this long.
     REST_SECONDS = 0.4
+    RETRY_SECONDS = 2
 
-    try:
-        fd = os.open(physical_dial_path, os.O_RDONLY | os.O_NONBLOCK)
-    except OSError as error:
-        log.error(
-            "Cannot open the ASUS Dial at %s: %s; run install.sh again (udev rule), then log out and in",
-            physical_dial_path, error,
-        )
-        return
-    log.info("Listening to the ASUS Dial at %s", physical_dial_path)
-
+    fd = None
+    search_at = 0
+    last_problem = None
     button = physical_dial.DialButton()
     last_activity = None
     try:
         while not stop_threads:
-            readable, _, _ = select.select([fd], [], [], 0.05)
-            now = time()
-            if readable:
-                try:
+            data = None
+            try:
+                if fd is None and time() >= search_at:
+                    search_at = time() + RETRY_SECONDS
+                    path = physical_dial.find_hidraw()
+                    if path:
+                        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                        log.info("Listening to the ASUS Dial at %s", path)
+                readable, _, _ = select.select([fd] if fd is not None else [], [], [], 0.05)
+                if readable:
                     data = os.read(fd, 64)
-                except BlockingIOError:
-                    continue
+                    last_problem = None
+            except BlockingIOError:
+                continue
+            except OSError as error:
+                if str(error) != last_problem:
+                    last_problem = str(error)
+                    log.error(
+                        "Cannot read the ASUS Dial: %s; trying again every %d s. Without permission: "
+                        "run install.sh again (udev rule), then log out and in", error, RETRY_SECONDS,
+                    )
+                if fd is not None:
+                    os.close(fd)
+                    fd = None
+                button = physical_dial.DialButton()
+                continue
+
+            now = time()
+            if data is not None:
                 log.info("dial-debug: report %s", data.hex(" "))
                 parsed = physical_dial.parse_report(data)
                 if parsed is None:
@@ -3215,19 +3251,23 @@ def listen_physical_dial_events():
                 steps, down = parsed
                 gesture = button.update(down, now)
                 last_activity = now
-                enqueue_action(lambda steps=steps, gesture=gesture: physical_dial_event(steps, gesture))
+                enqueue_action(lambda steps=steps, gesture=gesture, down=down: physical_dial_event(steps, gesture, down))
             if button.poll(now, center_hold_time):
-                enqueue_action(lambda: physical_dial_event(0, "hold"))
-            if last_activity is not None and button.down_since is None and now - last_activity >= REST_SECONDS:
-                last_activity = None
-                enqueue_action(physical_dial_rested)
-    except OSError as error:
-        log.error("Reading the ASUS Dial at %s failed: %s", physical_dial_path, error)
+                enqueue_action(lambda: physical_dial_event(0, "hold", True))
+            # Once the actions are done: the queue has room, and nothing after
+            # this shows the dial again.
+            if button.down_since is None and action_queue.empty():
+                if last_activity is not None and now - last_activity >= REST_SECONDS:
+                    last_activity = None
+                    enqueue_action(physical_dial_rested)
+                if driver_updates_pending():
+                    enqueue_action(process_pending_driver_updates)
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
 
 def listen_touchpad_events():
-    global slices_minimum_count, activation_time, last_event_time, dialpad, active_modifiers, coactivator_keys, title, center_activated, treshold, multi_app_mode_titles, app_specific_shortcuts, window_binary
+    global slices_minimum_count, activation_time, last_event_time, dialpad, active_modifiers, coactivator_keys, title, center_activated, treshold, multi_app_mode_titles, app_specific_shortcuts, window_binary, gesture_running
 
     DEBOUNCE_MS = 30
     SETTLE_FRAMES = 3
@@ -3530,6 +3570,9 @@ def listen_touchpad_events():
                         process_pending_driver_updates()
 
                     prev_finger_down = finger_down
+                    if finger_down:
+                        # A finger lying still sends no next frame that would say so.
+                        gesture_running = True
 
                 elif event.matches(EV_ABS):
                     current_slot = update_touch_slots(slots, current_slot, event)
@@ -5020,13 +5063,31 @@ def window_was_changed(window_binary_local, force=False):
     show_initial_function_state()
 
 
+def apply_polled_window(window_binary_local):
+    """The poll's answer (check_window thread). During a gesture it waits like the
+    pushes from D-Bus, so lifting the finger acts on the application it began in."""
+    global pending_active_application
+
+    # These loops look for updates every 50 ms; the touch loop only when the
+    # touchpad is touched, so an idle one gets the change from here.
+    loop_applies = gesture_running or mouse_mode or spacemouse_mode or physical_dial_path
+    if window_binary_local and loop_applies:
+        with driver_state_lock:
+            pending_active_application = window_binary_local
+    elif not gesture_running:
+        window_was_changed(window_binary_local)
+
 def check_window():
-    global stop_threads, window_binary, window_title, app_name, app_specific_shortcuts, multi_app_mode, multi_app_mode_titles, multi_app_mode_icons,\
-        center_activated, title
+    global window_title, focus_known
 
     while not stop_threads:
-        window_binary_local, window_title = get_active_window_title()
-        window_was_changed(window_binary_local)
+        window_binary_local, window_title_local = get_active_window_title()
+        if window_binary_local:
+            focus_known = True
+        # Where nothing here names the application, the one from AT-SPI stays.
+        if focus_known or last_app is None:
+            window_title = window_title_local
+            apply_polled_window(window_binary_local)
         sleep(0.5)
 
 
@@ -5348,9 +5409,13 @@ def load_evdev_keys_for_x11():
 def wl_keyboard_keymap_handler(keyboard, format_, fd, size):
     global keyboard_state
 
-    keymap_data = mmap.mmap(
-       fd, size, prot=mmap.PROT_READ, flags=mmap.MAP_PRIVATE
-    )
+    try:
+        keymap_data = mmap.mmap(
+           fd, size, prot=mmap.PROT_READ, flags=mmap.MAP_PRIVATE
+        )
+    finally:
+        # The compositor's descriptor is ours to close; the mapping stays.
+        os.close(fd)
     xkb_context = xkb.Context()
     keymap = xkb_context.keymap_new_from_buffer(keymap_data, length=size - 1)
     keymap_data.close()
@@ -5443,8 +5508,12 @@ def _extract_app_info(acc):
         return None, None
 
 def on_window_activated(event):
-    global window_title, last_app
+    """AT-SPI: the fallback where neither a push nor a desktop backend names the
+    focused application."""
+    global window_title, last_app, pending_active_application
 
+    if focus_known:
+        return
     try:
         # only activation event
         if event.detail1 != 1:
@@ -5462,7 +5531,8 @@ def on_window_activated(event):
 
         last_app = app_name_local
 
-        on_dbus_active_application(app_name_local)
+        with driver_state_lock:
+            pending_active_application = app_name_local.strip().lower()
     except Exception:
         pass
         
@@ -5596,18 +5666,16 @@ try:
     except:
         pass
 
-    if PYATSPI_AVAILABLE and desktop_by_pyatspi:
-        # for current window
-        window_binary_local, window_title = get_active_window_title()
-        window_was_changed(window_binary_local)
+    # The default menu is there at once; the first answer may take a while.
+    window_was_changed(None)
 
-        # then listen for window change event
+    t = threading.Thread(target=check_window)
+    t.daemon = True
+    threads.append(t)
+    t.start()
+
+    if PYATSPI_AVAILABLE and desktop_by_pyatspi:
         t = threading.Thread(target=check_window_pyatspi)
-        t.daemon = True
-        threads.append(t)
-        t.start()
-    else:
-        t = threading.Thread(target=check_window)
         t.daemon = True
         threads.append(t)
         t.start()
