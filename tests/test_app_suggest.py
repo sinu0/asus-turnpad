@@ -68,6 +68,15 @@ class SuggesterTest(unittest.TestCase):
         self.assertTrue(again.offered("org.blender.Blender.desktop"))
         self.assertIsNone(again.consider("org.blender.Blender.desktop", False))
 
+    def test_an_offer_nobody_saw_is_made_again_in_the_next_run_only(self):
+        suggester = Suggester(self.path)
+        suggester.unsent(suggester.consider("org.blender.Blender.desktop", False))
+        self.assertIsNone(suggester.consider("org.blender.Blender.desktop", False))
+        suggester.consider("org.freecad.FreeCAD.desktop", False)  # writes the file again
+        again = Suggester(self.path)
+        self.assertIsNotNone(again.consider("org.blender.Blender.desktop", False))
+        self.assertIsNone(again.consider("org.freecad.FreeCAD.desktop", False))
+
     def test_an_unusable_file_means_nothing_was_offered(self):
         self.path.parent.mkdir(parents=True)
         for text in ("not json", "[]", '{"offered": "x"}', '{"offered": [1, null, ""]}'):
