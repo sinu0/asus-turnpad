@@ -1,5 +1,5 @@
 name: 🖥️ Desktop support request
-description: Ask for Turnpad on a desktop other than GNOME (KDE Plasma, Hyprland, sway, COSMIC…)
+description: Ask for Turnpad on a desktop where the dial does not show yet
 title: '[Desktop] Name and version'
 labels: ['desktop-support']
 assignees:
@@ -8,35 +8,25 @@ body:
   - type: markdown
     attributes:
       value: |
-        Turnpad currently supports **GNOME** (Shell 45–51). The driver itself runs on any desktop; what each desktop needs is an on-screen dial and focused-window detection. [ARCHITECTURE.md](https://github.com/sinu0/asus-turnpad/blob/master/ARCHITECTURE.md#adding-a-desktop-environment) explains what that takes.
+        Turnpad supports **GNOME** (Shell 45–51) and, through gtk4-layer-shell, **KDE Plasma 6, Hyprland, sway, niri and COSMIC**; if the dial does not work there, file a bug report. [ARCHITECTURE.md](https://github.com/sinu0/asus-turnpad/blob/master/ARCHITECTURE.md#adding-a-desktop-environment) explains what another desktop needs.
 
   - type: input
     attributes:
       label: Desktop and version
-      placeholder: e.g. KDE Plasma 6.4, Hyprland 0.50
+      placeholder: e.g. Cinnamon 6.4
     validations:
       required: true
 
-  - type: dropdown
+  - type: textarea
+    id: report
     attributes:
-      label: Session
-      options:
-        - Wayland
-        - X11
+      label: Diagnostic report
+      description: |
+        In the Turnpad app: *Driver → Copy diagnostic report*. Or in a terminal: `python3 /usr/share/asus-turnpad/config_app/diagnostics_report.py` (package) or `python3 /opt/asus-turnpad/config_app/diagnostics_report.py` (`install.sh`).
+        It leaves out your name, addresses and applications, but please read it before you submit.
+      render: text
     validations:
       required: true
-
-  - type: input
-    attributes:
-      label: Distribution
-      placeholder: e.g. Fedora 43, Arch Linux
-    validations:
-      required: true
-
-  - type: input
-    attributes:
-      label: Laptop model
-      placeholder: e.g. ProArt PX13 HN7306WV
 
   - type: checkboxes
     attributes:
@@ -46,4 +36,4 @@ body:
 
   - type: textarea
     attributes:
-      label: Additional Info
+      label: Additional info
