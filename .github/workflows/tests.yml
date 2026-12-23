@@ -151,3 +151,27 @@ jobs:
           name: layer-shell-dial
           path: /tmp/ls/
           if-no-files-found: ignore
+
+  # Static checks (settings: pyproject.toml, .shellcheckrc).
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: archlinux:latest
+    steps:
+      - name: Install packages
+        run: pacman -Syu --noconfirm --needed git ruff mypy shellcheck
+
+      - uses: actions/checkout@v7
+
+      - name: ruff
+        run: ruff check --output-format github .
+
+      - name: mypy
+        if: success() || failure()
+        run: mypy
+
+      - name: shellcheck
+        if: success() || failure()
+        run: |
+          shellcheck *.sh tests/*.sh packaging/*.sh packaging/*/*.sh packaging/asus-turnpad-setup \
+            packaging/deb/debian/postinst packaging/deb/debian/prerm packaging/deb/debian/postrm

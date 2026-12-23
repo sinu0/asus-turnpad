@@ -1,0 +1,23 @@
+# Settings of the checkers only (job "lint" in .github/workflows/tests.yml):
+# Turnpad is installed by install.sh or as a distribution package.
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+# Real mistakes only, no style: pyflakes, syntax errors, bugbear, invalid escapes.
+select = ["F", "E9", "B", "W605"]
+# zip() of unequal lists and loop variables left unused are written on purpose.
+ignore = ["B905", "B007"]
+
+[tool.ruff.lint.per-file-ignores]
+"packaging/check-imports.py" = ["F401"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["config", "overlay", "desktop"]
+ignore_missing_imports = true
+# Attributes start as None and are set later, and dicts mix value types: what
+# is left are wrong names, arguments and operations.
+strict_optional = false
+disable_error_code = ["var-annotated", "assignment"]
