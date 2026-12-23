@@ -19,12 +19,31 @@ Use one of them, not both: `install.sh` refuses to run while a package is instal
 | Arch Linux (package) | CI, every push | Package builds, installs, imports, removes |
 | Ubuntu 26.04 and 24.04 LTS, Debian 13 (.deb) | CI, every push | Package builds, installs, imports, removes |
 | Fedora 44 (.rpm) | CI, every push | Package builds, installs, imports, removes |
-| Fedora 44 (`install.sh`) | CI, every push | Installs, imports, uninstalls |
-| Ubuntu 26.04 LTS (`install.sh`) | CI, every push | Installs, imports, uninstalls |
-| Ubuntu 24.04 LTS (`install.sh`) | CI, every push | Installs, imports, uninstalls |
+| Fedora 44 (`install.sh`) | CI, every push | Installs, imports, opens the settings app, uninstalls |
+| Ubuntu 26.04 LTS (`install.sh`) | CI, every push | Installs, imports, opens the settings app, uninstalls |
+| Ubuntu 24.04 LTS (`install.sh`) | CI, every push | Installs, imports, opens the settings app, uninstalls |
 | Debian, openSUSE, Void, Gentoo, Solus, immutable Fedora | No | The installer has their package names from the original project |
 
-The CI tests run in containers without a DialPad, so they cover packages, the libraries the driver and the settings app import, files and the uninstaller, not the touchpad itself. The settings app needs Libadwaita 1.5 (GNOME 46, Ubuntu 24.04, Debian 13 or newer); the installer warns when it is older.
+The CI tests run in containers without a DialPad, so they cover packages, the libraries the driver and the settings app import, the settings app's first start (`install.sh`), files and the uninstaller, not the touchpad itself. The settings app needs Libadwaita 1.5 (GNOME 46, Ubuntu 24.04, Debian 13 or newer); the installer warns when it is older.
+
+### Versions of the libraries
+
+Ubuntu 24.04 LTS is the oldest system Turnpad is tested on, so its versions are the minimum. Older ones may work but nobody checks them.
+
+| Library | Minimum | Needed for |
+| --- | --- | --- |
+| Python | 3.12 (`install.sh` refuses below 3.10) | everything |
+| python-libevdev | 0.5 | driver, first start of the settings app |
+| PyGObject | 3.48 | everything |
+| GLib | 2.80 | everything |
+| pycairo | 1.25 | settings app, layer-shell dial |
+| libxkbcommon | 1.6 | driver |
+| systemd | 255 | user services |
+| GTK | 4.14 | settings app, layer-shell dial |
+| Libadwaita | 1.5 (required, the app does not start below it) | settings app |
+| librsvg | 2.58 | icons in the settings app and the layer-shell dial |
+| gtk4-layer-shell | 1.3.0 (Debian 13 has 1.0.4, not tested) | on-screen dial outside GNOME |
+| GNOME Shell | 45 (tested on 51) | on-screen dial on GNOME |
 
 ### The on-screen dial on your desktop
 
@@ -38,7 +57,7 @@ The driver works on every desktop. The dial on the screen comes from a different
 | Hyprland, niri, COSMIC | Layer-shell dial, as for sway | as for sway | Not tested |
 | X11 sessions | The legacy window (`dialpad_ui.py`, PySide6) | PySide6 | Not tested |
 
-Ubuntu 24.04 does not package gtk4-layer-shell: there the installer leaves the dial out on non-GNOME desktops and the driver works without it. The layer-shell dial starts with the graphical session (`graphical-session.target`), which Plasma, COSMIC, niri (`niri-session`) and Hyprland with uwsm start for you. When sway or Hyprland is started without such a session, start the dial from its config instead:
+Ubuntu 24.04 does not package gtk4-layer-shell: there `install.sh` adds Ubuntu's newer 1.3.0 to the program directory; with the .deb package the dial is left out on non-GNOME desktops and the driver works without it. The layer-shell dial starts with the graphical session (`graphical-session.target`), which Plasma, COSMIC, niri (`niri-session`) and Hyprland with uwsm start for you. When sway or Hyprland is started without such a session, start the dial from its config instead:
 
 ```
 exec systemctl --user import-environment WAYLAND_DISPLAY && systemctl --user start asus-turnpad-overlay
@@ -220,4 +239,4 @@ Install with `bash install.sh --interactive` and answer no to the question about
 
 Turnpad runs with the distribution's Python, `/usr/bin/python3` (3.10 or newer), and the Python libraries from its packages; `install_packages.sh` lists them per package manager. Nothing is downloaded with pip and nothing is compiled. A Python from conda or pyenv in your `PATH` is not used. Installs from before kept a Python environment in `/opt/asus-turnpad/.env`; `install.sh` and `uninstall.sh` remove it.
 
-Some libraries are optional: when your release does not package one, the installer says so and the feature it serves stays off (for example `python3-pywayland` on Ubuntu 24.04; on Ubuntu 26.04 it is installed but does not load with Python 3.14; `python3-periphery` outside Debian and Ubuntu, PySide6 for the legacy on-screen dial window on X11, and gtk4-layer-shell for the dial on other Wayland desktops on Ubuntu 24.04).
+Some libraries are optional: when your release does not package one, the installer says so and the feature it serves stays off (for example `python3-pywayland` on Ubuntu 24.04; on Ubuntu 26.04 it is installed but does not load with Python 3.14; `python3-periphery` outside Debian and Ubuntu, and PySide6 for the legacy on-screen dial window on X11).

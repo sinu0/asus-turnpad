@@ -50,7 +50,7 @@ for path in \
     /usr/bin/asus-turnpad-setup; do
     test -e "$path" || { echo "missing: $path"; exit 1; }
 done
-grep -q "Exec=python3 $APP/config_app/main.py" /usr/share/applications/io.github.sinu0.AsusTurnpad.desktop
+grep -q "Exec=/usr/bin/python3 $APP/config_app/main.py" /usr/share/applications/io.github.sinu0.AsusTurnpad.desktop
 grep -qx "ExecStart=/usr/bin/python3 $APP/overlay/layer_shell.py" /usr/lib/systemd/user/asus-turnpad-overlay.service
 getent group i2c >/dev/null && getent group uinput >/dev/null
 test -x "$APP/dialpad.py" && test -x /usr/bin/asus-turnpad-setup

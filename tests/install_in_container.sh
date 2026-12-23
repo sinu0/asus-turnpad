@@ -11,7 +11,8 @@
 # distribution packages are used (no compiler installed, no Python
 # environment; an old one is removed), the installed files, the user service
 # file running the system Python, and the libraries the driver and the
-# settings app import with /usr/bin/python3. It installs for a GNOME session
+# settings app import with /usr/bin/python3, and that the settings app opens
+# its window on a clean account. It installs for a GNOME session
 # first, then for sway: there the layer-shell dial's service replaces the
 # legacy window (where the distribution packages gtk4-layer-shell, or on
 # Ubuntu 24.04 with the one install.sh bundles).
@@ -138,6 +139,34 @@ import config_app.main, overlay.painter, config.skins
 assert config.skins.load_skins()
 print("settings app imports ok")
 EOF
+
+echo "== first start of the settings app"
+# From its launcher entry, without a config.json (it migrates the layout's
+# shortcuts then), in a headless mutter. Importing the app is not enough: it
+# once crashed here on python-libevdev 0.5 (sinu0/asus-turnpad#5).
+if command -v apt-get >/dev/null; then
+    apt-get install -y -qq --no-install-recommends mutter dbus dbus-daemon >/dev/null
+elif command -v dnf >/dev/null; then
+    dnf -y -q install mutter dbus-daemon >/dev/null
+elif command -v pacman >/dev/null; then
+    pacman -S --noconfirm --needed mutter dbus >/dev/null
+fi
+test ! -e "$HOME_DIR/.config/asus-turnpad/config.json" || { echo "config.json exists before the first start"; exit 1; }
+cat > /tmp/first-start.sh <<'EOF'
+XDG_RUNTIME_DIR=$(mktemp -d)
+export XDG_RUNTIME_DIR
+EXEC=$(sed -n 's/^Exec=//p' ~/.local/share/applications/io.github.sinu0.AsusTurnpad.desktop)
+timeout 40 dbus-run-session -- mutter --headless --wayland --no-x11 --virtual-monitor 1920x1200 -- \
+    env WAYLAND_DEBUG=1 timeout 10 $EXEC
+EOF
+sudo -u "$TESTER" -H bash /tmp/first-start.sh > /tmp/first-start.log 2>&1 || true
+# The compositor configures the window only when the app has opened it.
+if ! grep -q "xdg_surface.*ack_configure" /tmp/first-start.log || ! test -s "$HOME_DIR/.config/asus-turnpad/config.json"; then
+    grep -v "^ *\[" /tmp/first-start.log | tail -40
+    echo "the settings app did not open"
+    exit 1
+fi
+echo "settings app opened its window and wrote config.json"
 
 echo "== uninstall.sh"
 as_tester "bash uninstall.sh" > /tmp/uninstall.log 2>&1 || { tail -30 /tmp/uninstall.log; echo "uninstall.sh failed"; exit 1; }

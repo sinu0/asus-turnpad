@@ -6,8 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config.migrate import layout_geometry  # noqa: E402
-from config.schema import TouchGeometry  # noqa: E402
+from config.migrate import _parse_old_app_config, layout_geometry  # noqa: E402
+from config.schema import StepType, TouchGeometry  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,6 +41,21 @@ class LayoutGeometryTest(unittest.TestCase):
             self.assertIsNone(layout_geometry("absent", directory))
             self.assertIsNone(layout_geometry("../partial", directory))
             self.assertIsNone(layout_geometry("", directory))
+
+
+class LayoutShortcutsTest(unittest.TestCase):
+    def test_event_codes_of_old_python_libevdev(self):
+        """python-libevdev 0.5 (Ubuntu 24.04): codes have .value but no __int__."""
+        def code(value):
+            return type("CODE", (), {"value": value})
+
+        profile = _parse_old_app_config({
+            "Volume": {"clockwise": [{"key": code(115)}]},
+            "Scroll": {"clockwise": [{"key": [code(8), code(11)], "value": [1, 120]}]},
+        }, None)
+        volume, scroll = (segment.macro_cw[0] for segment in profile.segments)
+        self.assertEqual((volume.type, volume.keys), (StepType.VOLUME, ["115"]))
+        self.assertEqual((scroll.type, scroll.keys), (StepType.SCROLL, ["8", "11"]))
 
 
 if __name__ == "__main__":

@@ -60,15 +60,12 @@ def _resolve_app_id(key: str) -> str | None:
 
 
 def _to_key_str(k) -> str:
-    if isinstance(k, int):
-        return str(k)
-    return str(int(k))
+    return str(_to_key_int(k))
 
 
 def _to_key_int(k) -> int:
-    if isinstance(k, int):
-        return k
-    return int(k)
+    # python-libevdev 0.5 (Ubuntu 24.04) has event codes without __int__.
+    return int(getattr(k, "value", k))
 
 
 def _key_is_rel(k) -> bool:
