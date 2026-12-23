@@ -205,7 +205,7 @@ class ContextEditor:
         self.live_row.set_subtitle("Not connected: the modes are known once the application's add-on is running.")
         self.modes_group.add(self.live_row)
 
-        self.modes_expander = Adw.ExpanderRow(title="Modes this context is for")
+        self.modes_expander = Adw.ExpanderRow(use_markup=False, title="Modes this context is for")
         self.modes_expander.set_expanded(True)
         self.modes_group.add(self.modes_expander)
         self.other_mode = Adw.EntryRow(title="Another mode (the application's own name for it)")

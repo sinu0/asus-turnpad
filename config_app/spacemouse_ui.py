@@ -27,7 +27,8 @@ def _clear(widget):
 
 
 def _switch_row(title, subtitle, active, changed):
-    row = Adw.SwitchRow(title=title)
+    row = Adw.SwitchRow(use_markup=False)
+    row.set_title(title)
     if subtitle:
         row.set_subtitle(subtitle)
     row.set_active(active)
@@ -37,9 +38,11 @@ def _switch_row(title, subtitle, active, changed):
 
 def _button_row(title, icon_name):
     if hasattr(Adw, "ButtonRow"):
-        return Adw.ButtonRow(title=title, start_icon_name=icon_name)
-    row = Adw.ActionRow(title=title, activatable=True)
-    row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
+        row = Adw.ButtonRow(use_markup=False, start_icon_name=icon_name)
+    else:
+        row = Adw.ActionRow(use_markup=False, activatable=True)
+        row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
+    row.set_title(title)
     return row
 
 
@@ -69,7 +72,7 @@ class ActionExtras:
             title="Cap motion", subtitle="For other programs, until you reset it or leave the application",
             model=Gtk.StringList.new([label for _key, label in sm.MOTION_CHOICES]),
         )
-        self.command_row = Adw.ActionRow(title="Command", activatable=False)
+        self.command_row = Adw.ActionRow(use_markup=False, title="Command", activatable=False)
         self.command_row.set_subtitle_lines(0)
         self.pick_button = Gtk.Button(label="Choose…", valign=Gtk.Align.CENTER)
         self.command_row.add_suffix(self.pick_button)
@@ -532,7 +535,8 @@ class SpaceMouseExtras:
             # A context of a profile (contexts.ContextScope) shares its cap motion.
             self._sm_motion_status_row = None
             note = Adw.PreferencesGroup(title="Cap motion")
-            row = Adw.ActionRow(title=f"Set per application: choose “{profile.parent.name}” under Applies to")
+            row = Adw.ActionRow(use_markup=False)
+            row.set_title(f"Set per application: choose “{profile.parent.name}” under Applies to")
             row.set_title_lines(0)
             row.add_prefix(Gtk.Image.new_from_icon_name("input-gaming-symbolic"))
             note.add(row)
@@ -626,7 +630,7 @@ class SpaceMouseExtras:
                 "and tells Turnpad which mode Blender is in. Restart Blender after installing it."
             ),
         )
-        self._sm_blender_status = Adw.ActionRow(title="Add-on", subtitle="Not asked yet")
+        self._sm_blender_status = Adw.ActionRow(use_markup=False, title="Add-on", subtitle="Not asked yet")
         self._sm_blender_status.set_subtitle_lines(0)
         group.add(self._sm_blender_status)
         self._sm_blender_button = _button_row("Install the Blender add-on", "system-software-install-symbolic")

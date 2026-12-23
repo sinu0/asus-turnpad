@@ -257,15 +257,22 @@ def _icon_button(icon_name, tooltip, callback, *css):
     return button
 
 
+# The rows below show plain text: titles carry names of profiles, functions and
+# devices, which Adw would read as Pango markup. Texts are set afterwards: as
+# constructor arguments they reach the labels before use_markup does.
+
+
 def _button_row(title, icon_name):
     """A row that acts as a button; callers connect "activated".
 
     Adw.ButtonRow needs Libadwaita 1.6; older ones get an activatable ActionRow.
     """
     if hasattr(Adw, "ButtonRow"):
-        return Adw.ButtonRow(title=title, start_icon_name=icon_name)
-    row = Adw.ActionRow(title=title, activatable=True)
-    row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
+        row = Adw.ButtonRow(use_markup=False, start_icon_name=icon_name)
+    else:
+        row = Adw.ActionRow(use_markup=False, activatable=True)
+        row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
+    row.set_title(title)
     return row
 
 
@@ -315,6 +322,7 @@ def _page_sidebar(stack):
 
 def _spin_row(title, subtitle, value, minimum, maximum, step, digits, changed):
     row = Adw.SpinRow.new_with_range(minimum, maximum, step)
+    row.set_use_markup(False)
     row.set_title(title)
     if subtitle:
         row.set_subtitle(subtitle)
@@ -326,7 +334,8 @@ def _spin_row(title, subtitle, value, minimum, maximum, step, digits, changed):
 
 def _scale_row(title, subtitle, value, changed):
     """A row with a 0-100 slider."""
-    row = Adw.ActionRow(title=title)
+    row = Adw.ActionRow(use_markup=False)
+    row.set_title(title)
     if subtitle:
         row.set_subtitle(subtitle)
     scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
@@ -341,7 +350,8 @@ def _scale_row(title, subtitle, value, changed):
 
 
 def _switch_row(title, subtitle, active, changed):
-    row = Adw.SwitchRow(title=title)
+    row = Adw.SwitchRow(use_markup=False)
+    row.set_title(title)
     if subtitle:
         row.set_subtitle(subtitle)
     row.set_active(active)
@@ -350,7 +360,8 @@ def _switch_row(title, subtitle, active, changed):
 
 
 def _combo_row(title, subtitle, labels, selected, changed):
-    row = Adw.ComboRow(title=title, model=Gtk.StringList.new(labels))
+    row = Adw.ComboRow(use_markup=False, model=Gtk.StringList.new(labels))
+    row.set_title(title)
     if subtitle:
         row.set_subtitle(subtitle)
     row.set_selected(selected)
@@ -676,7 +687,7 @@ class Application(SpaceMouseExtras, Adw.Application):
 
     def _toast(self, text):
         if self._toasts is not None:
-            self._toasts.add_toast(Adw.Toast.new(text))
+            self._toasts.add_toast(Adw.Toast(use_markup=False, title=text))
 
     def _schedule_save(self):
         if self._save_source:
@@ -2414,7 +2425,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         dialog.set_child(view)
 
         basics = Adw.PreferencesGroup(
-            title=f"{title or segment.title} — {trigger}",
+            title=GLib.markup_escape_text(f"{title or segment.title} — {trigger}"),
             description="The label appears as a hint below the dial.",
         )
         shown_type = step.type
@@ -2482,7 +2493,9 @@ class Application(SpaceMouseExtras, Adw.Application):
                 button.set_active(code in keys)
             for codes, button in media_buttons:
                 button.set_active(keys == codes)
-            media_group.set_description(f"Chosen: {format_keys(keys)}" if keys else "Choose one key.")
+            media_group.set_description(
+                GLib.markup_escape_text(f"Chosen: {format_keys(keys)}") if keys else "Choose one key."
+            )
             if update_entry:
                 key_names.set_text(keys_to_text(keys))
                 key_names.remove_css_class("error")
@@ -3643,7 +3656,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         sharing.add(action_row("Paste JSON", "Replace this draft with a skin from the clipboard",
                                "edit-paste-symbolic", paste_json))
         sharing.add(action_row(
-            "Open skins folder", str(SKINS_DIR), "folder-open-symbolic",
+            "Open skins folder", GLib.markup_escape_text(str(SKINS_DIR)), "folder-open-symbolic",
             lambda: (SKINS_DIR.mkdir(parents=True, exist_ok=True),
                      Gtk.FileLauncher.new(Gio.File.new_for_path(str(SKINS_DIR))).launch(self._window, None, None)),
         ))
@@ -3729,7 +3742,9 @@ class Application(SpaceMouseExtras, Adw.Application):
                 "with one finger, lift it, then trace the edge of the centre button."
             ),
         )
-        self._calibration_row = Adw.ActionRow(title="Ready", subtitle="The DialPad pauses while calibrating")
+        self._calibration_row = Adw.ActionRow(
+            use_markup=False, title="Ready", subtitle="The DialPad pauses while calibrating",
+        )
         self._calibration_row.add_prefix(Gtk.Image.new_from_icon_name("find-location-symbolic"))
         self._calibration_start = Gtk.Button(label="Start")
         self._calibration_start.add_css_class("suggested-action")
@@ -3839,7 +3854,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         self._calibration_row.set_title("Ready")
         self._calibration_row.set_subtitle("The DialPad pauses while calibrating")
 
-        toast = Adw.Toast.new(f"Geometry reset to layout {layout}")
+        toast = Adw.Toast(use_markup=False, title=f"Geometry reset to layout {layout}")
         toast.set_button_label("Undo")
         toast.connect("button-clicked", lambda _toast: self._restore_geometry(*previous))
         if self._toasts is not None:
@@ -4063,7 +4078,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         group.add(_switch_row(
             "SpaceMouse mode", "A SpaceMouse is the dial; restarts the driver", settings.enabled, enabled_changed,
         ))
-        self._sm_status_row = Adw.ActionRow(title="Status", subtitle="Unknown")
+        self._sm_status_row = Adw.ActionRow(use_markup=False, title="Status", subtitle="Unknown")
         self._sm_status_row.set_subtitle_lines(0)
         group.add(self._sm_status_row)
         options.append(_switch_row(
@@ -4691,8 +4706,8 @@ class Application(SpaceMouseExtras, Adw.Application):
             ),
         )
         rows = self._screen_status_rows
-        rows["device"] = Adw.ActionRow(title="SpaceMouse", subtitle="Unknown")
-        rows["service"] = Adw.ActionRow(title="Screen service", subtitle="Unknown")
+        rows["device"] = Adw.ActionRow(use_markup=False, title="SpaceMouse", subtitle="Unknown")
+        rows["service"] = Adw.ActionRow(use_markup=False, title="Screen service", subtitle="Unknown")
         for row in (rows["device"], rows["service"]):
             row.set_subtitle_lines(0)
             group.add(row)
@@ -5057,7 +5072,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         profile = self._screen_scope
         titles = self._screen_titles()
         if profile is not None:
-            group = Adw.PreferencesGroup(title=f"Screen in {profile.name}")
+            group = Adw.PreferencesGroup(title=GLib.markup_escape_text(f"Screen in {profile.name}"))
             effective = sp.effective_pages(self.config, profile)
             # Start page: the profile's own, or the one of all applications.
             current = profile.screen.get("start_page")
@@ -5257,7 +5272,7 @@ class Application(SpaceMouseExtras, Adw.Application):
             ("touchpad", "Mode"),
             ("configuration", "Configuration"),
         ):
-            row = Adw.ActionRow(title=title, subtitle="Unknown")
+            row = Adw.ActionRow(use_markup=False, title=title, subtitle="Unknown")
             status.add(row)
             rows[key] = row
         self._diagnostics_rows = rows
@@ -5283,7 +5298,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         reload_button.connect("clicked", lambda _button: self._reload_driver())
         reload_row.add_suffix(reload_button)
         tools.add(reload_row)
-        folder_row = Adw.ActionRow(title="Configuration file", subtitle=str(CONFIG_FILE))
+        folder_row = Adw.ActionRow(title="Configuration file", subtitle=GLib.markup_escape_text(str(CONFIG_FILE)))
         open_button = Gtk.Button(label="Open folder")
         open_button.set_valign(Gtk.Align.CENTER)
         open_button.connect(
