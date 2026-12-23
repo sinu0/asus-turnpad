@@ -368,8 +368,9 @@ class RunTest(ServerCase):
 
     def test_disconnecting_removes_the_client_but_remembers_the_catalog(self):
         self.blender.close()
-        self.assertTrue(wait_for(lambda: self.link.clients() == []))
-        self.assertIn("gone", self.changes)
+        # The client leaves the list first, the change is reported after that.
+        self.assertTrue(wait_for(lambda: "gone" in self.changes))
+        self.assertEqual(self.link.clients(), [])
         self.assertEqual(self.link.run("blender", "view.frame_selected"), (app_link.NO_CLIENT, ""))
         remembered = self.link.commands("blender")
         self.assertFalse(remembered["connected"])
