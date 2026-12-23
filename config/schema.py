@@ -306,9 +306,11 @@ class ModifierActions:
     macro_cw: list[MacroStep] = field(default_factory=list)
     macro_ccw: list[MacroStep] = field(default_factory=list)
     macro_center: list[MacroStep] = field(default_factory=list)
+    # Rotation step (degrees) while the key is held; None = the function's.
+    treshold: int | None = None
 
     def is_empty(self) -> bool:
-        return not any(getattr(self, name) for name in MACRO_FIELDS)
+        return self.treshold is None and not any(getattr(self, name) for name in MACRO_FIELDS)
 
 
 SPACEMOUSE_ACTION_TYPES = ("macro", "modifier", "key_hold", "none", "dial", "group", "function", "select", "back")
@@ -823,7 +825,7 @@ def _encoder(obj):
                 field_name: [_encoder(m) for m in getattr(actions, field_name)]
                 for field_name in MACRO_FIELDS
                 if getattr(actions, field_name)
-            }
+            } | ({"treshold": actions.treshold} if actions.treshold is not None else {})
             for name, actions in obj.with_modifier.items()
             if name in MODIFIER_KEYS and not actions.is_empty()
         }
@@ -1279,7 +1281,7 @@ def _modifier_variants(values) -> dict[str, ModifierActions]:
         variant = ModifierActions(**{
             field_name: [_decoder(m, MacroStep) for m in actions.get(field_name) or []]
             for field_name in MACRO_FIELDS
-        })
+        }, treshold=actions.get("treshold"))
         if not variant.is_empty():
             variants[name] = variant
     return variants

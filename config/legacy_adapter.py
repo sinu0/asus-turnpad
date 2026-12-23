@@ -62,6 +62,14 @@ def _legacy_segment(segment: Segment, index: int = 0) -> dict:
     }
     if segment.treshold is not None:
         result["treshold"] = segment.treshold
+    # Shaped like the triggers, for the driver's shortcuts_for_modifiers().
+    held = [
+        {"treshold": actions.treshold, "modifier": list(MODIFIER_KEYS[name])}
+        for name, actions in segment.with_modifier.items()
+        if name in MODIFIER_KEYS and actions.treshold is not None
+    ]
+    if held:
+        result["held_tresholds"] = held
     # The driver runs "value" as a shell command to show the current level.
     if segment.value_command:
         result["value"] = segment.value_command
@@ -129,7 +137,7 @@ def _profile_shortcuts(profile: Profile) -> dict | None:
             "title": segment.title,
             **{
                 key: legacy[key]
-                for key in ("icon", "color", "hints", "treshold", "value", "unit", "overlay")
+                for key in ("icon", "color", "hints", "treshold", "held_tresholds", "value", "unit", "overlay")
                 if key in legacy
             },
         }

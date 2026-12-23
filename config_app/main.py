@@ -2053,7 +2053,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         held_group = Adw.PreferencesGroup(
             title="Keyboard keys",
             description="Holding Ctrl, Shift or Alt on the keyboard while turning or tapping can run other "
-            "actions. The key stays held, so the application sees it too.",
+            "actions or use another rotation step. The key stays held, so the application sees it too.",
         )
         held_row = _combo_row(
             "Actions for", None, ["No key held", *(f"{name} held" for name in MODIFIER_KEYS)], 0,
@@ -2064,7 +2064,7 @@ class Application(SpaceMouseExtras, Adw.Application):
 
         def held_summary():
             names = [name for name, actions in segment.with_modifier.items() if not actions.is_empty()]
-            held_row.set_subtitle(f"Own actions with {' and '.join(names)}" if names else "Only actions without a key")
+            held_row.set_subtitle(f"Own settings with {' and '.join(names)}" if names else "Only actions without a key")
 
         def build_triggers():
             for group in state["groups"]:
@@ -2087,6 +2087,16 @@ class Application(SpaceMouseExtras, Adw.Application):
                 kind.add(row)
                 page.add(kind)
                 state["groups"].append(kind)
+            if held is not None:
+                step_group = Adw.PreferencesGroup()
+                step_group.add(_spin_row(
+                    f"Rotation step with {held}",
+                    "Degrees per action; more degrees give finer control, 0 keeps the function's step",
+                    holder.treshold or 0, 0, 360, 5, 0,
+                    lambda value: (setattr(holder, "treshold", int(value) or None), held_summary(), changed()),
+                ))
+                page.add(step_group)
+                state["groups"].append(step_group)
             for field, label, icon_name, description in TRIGGERS:
                 if held is not None:
                     label = f"{label} with {held}"

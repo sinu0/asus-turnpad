@@ -303,6 +303,19 @@ class ModifierVariantTest(unittest.TestCase):
         commands = shell_commands([Profile(name="Default", segments=[self.segment()])])
         self.assertIn(("Default", "Volume", "pavucontrol"), commands)
 
+    def test_a_held_key_can_have_only_a_rotation_step(self):
+        segment = Segment(title="Zoom", treshold=30, with_modifier={"Ctrl": ModifierActions(treshold=90)})
+        loaded = _decoder(_encoder(segment), Segment)
+        self.assertEqual(loaded.with_modifier, {"Ctrl": ModifierActions(treshold=90)})
+        self.assertFalse(loaded.turns())
+        steps = [{"treshold": 90, "modifier": ["KEY_LEFTCTRL", "KEY_RIGHTCTRL"]}]
+        profile = Profile(name="Default", segments=[loaded])
+        shortcuts = shortcuts_from_config(DialPadConfig(profiles=[profile]))["none"]
+        self.assertEqual(shortcuts["Zoom"]["held_tresholds"], steps)
+        profile.mode, profile.single_function = "single", "Zoom"
+        shortcuts = shortcuts_from_config(DialPadConfig(profiles=[profile]))["none"]
+        self.assertEqual(shortcuts["_meta"]["single"]["held_tresholds"], steps)
+
     def test_a_function_turning_only_with_a_key_is_no_launcher(self):
         segment = Segment(title="Brush", with_modifier={
             "Shift": ModifierActions(macro_cw=[MacroStep(type=StepType.KEYSTROKE, keys=["KEY_RIGHTBRACE"])]),

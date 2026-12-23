@@ -4,6 +4,7 @@
 
 ### Feature
 
+- Rotation step per held key: a function can turn in finer (or coarser) steps while Ctrl, Shift or Alt is held, with or without other actions for that key (function editor › *Actions for: Ctrl held*)
 - SpaceMouse mode (config `spacemouse`; needs spacenavd, optional): a 3Dconnexion SpaceMouse drives the dial: buttons with press and hold actions (macro, modifier, dial, group, function, select, back; a SpacePilot Pro default map), tilt picks a tile or steps through a list, twist turns, a push on the cap is the centre, release a button to select; other spacenavd clients are muted while the dial is on; works alone or together with Mouse-only mode; the full guide is in [SPACEMOUSE.md](SPACEMOUSE.md)
 - SpaceMouse button layers (`layer` action: hold, latch or toggle; global and per application) and the cap's motion per application (sensitivity, per-axis sensitivity, inverted axes, rotation and translation off; set in spacenavd while the application has focus and given back on exit, with session buttons Rotation, Pan/Zoom, + and −)
 - SpaceMouse buttons by physical key: the settings page lists the keys of the device (SpacePilot Pro: the function keys, T, R, F, Roll and ISO are dual-function keys whose long press the device reports as another button, so the default map binds 12–16 short and 17–21 long), buttons can carry a `label` for a device screen, and the config has a `screen` section (and per-profile `screen` overrides) for the SpacePilot Pro's screen

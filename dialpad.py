@@ -1551,6 +1551,7 @@ def enable_config_macro_capabilities(reset_udev=False):
             macro = value.get("macro")
             if isinstance(macro, list) and all(isinstance(step, MacroStep) for step in macro):
                 process_macro(macro)
+            if isinstance(macro, list) or "treshold" in value:
                 track_modifier_keys(value.get("modifier"))
             for nested_value in value.values():
                 scan_shortcuts(nested_value)
@@ -2794,18 +2795,21 @@ def turn_selected_function(rotation, angle):
     global treshold
 
     settings = function_settings(title)
+    # A held Ctrl, Shift or Alt can have a rotation step of its own.
+    held_steps = shortcuts_for_modifiers(settings.get("held_tresholds") or [], active_modifiers)
     try:
-        treshold = int(settings["treshold"])
+        treshold = int((held_steps or [settings])[0]["treshold"])
     except (KeyError, TypeError, ValueError):
         treshold = default_treshold
 
     # A scroll uses a smaller angular step for smooth low-speed
-    # control.  Other actions retain their configured threshold.
+    # control.  Other actions, and a held key's own step, retain their
+    # configured threshold.
     sht = function_entry(title) if center_activated else {}
     if not sht:
         sht = app_specific_shortcuts
     is_scroll_action = shortcut_has_scroll_action(sht, "clockwise") or shortcut_has_scroll_action(sht, "counterclockwise")
-    trigger_threshold = min(treshold, SCROLL_TRIGGER_DEGREES) if is_scroll_action else treshold
+    trigger_threshold = min(treshold, SCROLL_TRIGGER_DEGREES) if is_scroll_action and not held_steps else treshold
     # Per-application sensitivity, as in ASUS Dial settings.
     trigger_threshold = max(2, trigger_threshold / profile_float("sensitivity"))
     show_progress = trigger_threshold >= socket_send_progress_above_treshold

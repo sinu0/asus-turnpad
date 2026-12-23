@@ -33,7 +33,7 @@ PROFILE_FORMAT = """A Turnpad profile is one JSON object:
   - "value_command": optional shell command that prints a number shown in the centre; "unit" such as "%" (with % the dial draws a gauge).
   - "overlay": optional, like the profile's, while this function is selected; e.g. {"visibility": "pill"} keeps the view clear while zooming.
   - "items": optional; makes the function a group (a folder): choosing it opens a straight list of these functions beside the dial; turning moves the highlight, a tap on the centre chooses, holding it goes back. Items have the same fields but no "items" of their own (one level), and the group has no steps itself, only "title", "color", "icon_url", "enabled" and "overlay". Use a group when a profile needs more than about 8 functions.
-  - "with_modifier": optional; other steps while a keyboard key is held, by key: {"Ctrl": {...}, "Shift": {...}, "Alt": {...}}, each with its own "macro_cw", "macro_ccw" and "macro_center". The held key stays pressed, so the application sees it with the steps (Ctrl + a scroll step zooms). Leave it out unless asked.
+  - "with_modifier": optional; other steps while a keyboard key is held, by key: {"Ctrl": {...}, "Shift": {...}, "Alt": {...}}, each with its own "macro_cw", "macro_ccw" and "macro_center" and an optional "treshold" (degrees per step while the key is held; more than the function's for finer control, also without any steps: then the usual ones run). The held key stays pressed, so the application sees it with the steps (Ctrl + a scroll step zooms). Leave it out unless asked.
 
 Steps run from top to bottom. Each is {"type": ...} with an optional "title", a short label shown as a hint below the dial ("Zoom in"):
 - "keystroke": "keys" pressed together, modifiers first, as evdev names, e.g. ["KEY_LEFTCTRL", "KEY_Z"]. Names: KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_LEFTALT, KEY_LEFTMETA (Super), KEY_A to KEY_Z, KEY_0 to KEY_9, KEY_F1 to KEY_F24, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN, KEY_HOME, KEY_END, KEY_ENTER, KEY_ESC, KEY_TAB, KEY_SPACE, KEY_BACKSPACE, KEY_DELETE, KEY_LEFTBRACE ([), KEY_RIGHTBRACE (]), KEY_MINUS, KEY_EQUAL, KEY_COMMA, KEY_DOT, KEY_SLASH. They are key positions on a US keyboard.
@@ -333,6 +333,9 @@ def _clean_functions(segments: list[Segment], where: str) -> None:
             segment.color = None
         if not isinstance(segment.treshold, int) or not 5 <= segment.treshold <= 360:
             segment.treshold = None
+        for actions in segment.with_modifier.values():
+            if not isinstance(actions.treshold, int) or not 5 <= actions.treshold <= 360:
+                actions.treshold = None
         if segment.is_group:
             segment.macro_cw, segment.macro_ccw, segment.macro_center = [], [], []
             segment.value_command = segment.unit = segment.treshold = None

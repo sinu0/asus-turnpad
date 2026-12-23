@@ -104,6 +104,42 @@ class HeldKeyTest(unittest.TestCase):
         self.driver["emulate_shortcuts"](self.volume, "clockwise", 1, {key("KEY_LEFTCTRL")})
         self.assertEqual(self.ran, ["Mute", "Louder"])
 
+    def test_held_key_uses_its_own_rotation_step(self):
+        thresholds = []
+
+        class Rotation:
+            start_angle = 0.0
+
+            def progress(self, _threshold):
+                return 0
+
+            def update(self, _angle, _now, threshold):
+                thresholds.append(threshold)
+
+        scroll = Segment(
+            title="Scroll", treshold=30,
+            macro_cw=[MacroStep(type=StepType.SCROLL, direction="clockwise", value=120)],
+            with_modifier={"Ctrl": ModifierActions(treshold=90)},
+        )
+        profile = Profile(name="Default", sensitivity=2.0, segments=[scroll, volume_with_ctrl()])
+        shortcuts = shortcuts_from_config(DialPadConfig(profiles=[profile]))["none"]
+        driver = driver_functions(
+            {"modifier_names", "shortcuts_for_modifiers", "function_entry", "group_settings", "function_settings",
+             "profile_meta", "profile_float", "shortcut_has_scroll_action", "turn_selected_function"},
+            {
+                "StepType": StepType, "MacroStep": MacroStep, "META_KEY": "_meta", "submenu": None, "multi_app_mode": True,
+                "center_activated": True, "app_specific_shortcuts": shortcuts, "default_treshold": 60,
+                "SCROLL_TRIGGER_DEGREES": 15, "socket_send_progress_above_treshold": 999,
+                "overlay_enabled": lambda: False, "time": lambda: 0.0,
+            },
+        )
+        for title, held in (("Scroll", None), ("Scroll", "KEY_RIGHTCTRL"), ("Scroll", "KEY_LEFTSHIFT"),
+                            ("Volume", "KEY_LEFTCTRL")):
+            driver.update(title=title, active_modifiers={key(held)} if held else set())
+            driver["turn_selected_function"](Rotation(), 0.0)
+        # A scroll's usual step is at most 15°; the sensitivity divides every step.
+        self.assertEqual(thresholds, [7.5, 45, 7.5, 30])
+
     def test_layout_files_name_one_evdev_code(self):
         # Python layouts give "modifier" as a single libevdev code.
         layout = {"center": [
