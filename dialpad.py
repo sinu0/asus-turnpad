@@ -2370,14 +2370,23 @@ def are_modifier_keys_pressed(modifier_names):
 # Store key press start times
 key_press_times = {}
 
-import subprocess
+# A value command that hangs must not hold up the actions behind it.
+VALUE_COMMAND_SECONDS = 2
 
 def get_current_value(shortcut_entry):
     value = shortcut_entry.get("value")
     if value:
         try:
-            result = subprocess.check_output(value, shell=True).decode().strip()
-            return result
+            # A session of its own: what the shell started ends with it.
+            with subprocess.Popen(value, shell=True, stdout=subprocess.PIPE, start_new_session=True) as process:
+                try:
+                    output, _ = process.communicate(timeout=VALUE_COMMAND_SECONDS)
+                except BaseException:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    raise
+            if process.returncode:
+                raise subprocess.CalledProcessError(process.returncode, value)
+            return output.decode().strip()
         except Exception as e:
             log.debug(f"Failed to get value for shortcut: {e}")
             return None

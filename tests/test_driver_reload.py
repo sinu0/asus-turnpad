@@ -8,9 +8,12 @@ import ast
 import hashlib
 import json
 import os
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -408,6 +411,25 @@ class KeyboardListenerTest(unittest.TestCase):
         self.assertEqual(syncs, [False])
         self.assertEqual(held, [{shift}])
         self.assertEqual(active, set())
+
+
+class ValueCommandTest(unittest.TestCase):
+    def test_a_command_that_hangs_is_given_up_with_what_it_started(self):
+        driver = driver_functions({"get_current_value"}, {
+            "subprocess": subprocess, "os": os, "signal": signal, "VALUE_COMMAND_SECONDS": 0.2,
+        })
+        self.assertEqual(driver["get_current_value"]({"value": "echo 40; true"}), "40")
+        self.assertIsNone(driver["get_current_value"]({"value": "echo 40; false"}))
+        with tempfile.TemporaryDirectory() as directory:
+            pid_file = os.path.join(directory, "pid")
+            started = time.monotonic()
+            self.assertIsNone(driver["get_current_value"]({"value": f"sleep 5 & echo $! > {pid_file}; wait"}))
+            self.assertLess(time.monotonic() - started, 3)
+            child = int(Path(pid_file).read_text())
+        with self.assertRaises(ProcessLookupError):
+            for _ in range(100):
+                os.kill(child, 0)
+                time.sleep(0.02)
 
 
 class ConfigLockTest(unittest.TestCase):
