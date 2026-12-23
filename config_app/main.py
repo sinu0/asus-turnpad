@@ -113,6 +113,7 @@ from config_app.outline_editor import PRESETS, OutlineEditor
 from config_app.recorder_dialog import MacroRecorderDialog
 from config_app.spacemouse_ui import SpaceMouseExtras
 from desktop.color_scheme import ColorScheme
+from layout_detect import detect_layout
 from overlay.gtk_icons import draw_icon
 from overlay.painter import (
     LIST_MARGIN,
@@ -638,9 +639,9 @@ class Application(SpaceMouseExtras, Adw.Application):
             except OSError:
                 continue
             for index, arg in enumerate(args[:-1]):
-                if arg.endswith(b"dialpad.py") and args[index + 1]:
+                if arg.endswith(b"dialpad.py") and args[index + 1] not in (b"", b"auto"):
                     return args[index + 1].decode(errors="ignore")
-        return "proartp16"
+        return detect_layout(PROJECT_ROOT / "layouts")
 
     def do_shutdown(self):
         self._stop_spacemouse_probe()

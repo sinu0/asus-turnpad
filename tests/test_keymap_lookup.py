@@ -54,6 +54,35 @@ def lookup(xkb_module, layout, layout_index=None):
     return lambda name: namespace["load_evdev_key_for_wayland"](name, namespace["keyboard_state"])
 
 
+class LateCompositorTest(unittest.TestCase):
+    def test_the_keymap_follows_once_the_compositor_answers(self):
+        with open(os.path.join(ROOT, "dialpad.py"), encoding="utf-8") as source:
+            tree = ast.parse(source.read())
+        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "wait_for_wayland"]
+        answers = [OSError("no compositor"), OSError("no compositor"), None]
+        listened = []
+
+        class Display:
+            def __init__(self, name):
+                self.name = name
+
+            def connect(self):
+                answer = answers.pop(0)
+                if answer:
+                    raise answer
+
+            def disconnect(self):
+                pass
+
+        namespace = {
+            "stop_threads": False, "sleep": lambda _seconds: None, "Display": Display, "display_wayland_var": "wayland-1",
+            "log": SimpleNamespace(info=lambda *_: None), "load_keymap_listener_wayland": lambda: listened.append(True),
+        }
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "dialpad.py", "exec"), namespace)
+        namespace["wait_for_wayland"]()
+        self.assertEqual((answers, listened), ([], [True]))
+
+
 class KeymapEventTest(unittest.TestCase):
     def test_the_compositors_descriptor_is_closed(self):
         # One arrives with every keymap event; they added up until the driver had none left.

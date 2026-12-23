@@ -5455,6 +5455,21 @@ def load_keymap_listener_wayland():
         log.exception("Wayland load keymap listener error. Exiting")
         os.kill(os.getpid(), signal.SIGUSR1)
 
+def wait_for_wayland():
+    """The driver started before the compositor (default.target, sway without a
+    session manager): take its keymap as soon as it answers."""
+    while not stop_threads:
+        sleep(2)
+        try:
+            probe = Display(display_wayland_var)
+            probe.connect()
+            probe.disconnect()
+        except Exception:
+            continue
+        log.info("The Wayland compositor is there now, using its keyboard layout")
+        load_keymap_listener_wayland()
+        return
+
 # set when the keymap is compiled from layout names instead of read from the compositor
 keymap_rule_names_sources = None
 
@@ -5602,6 +5617,11 @@ try:
         t.start()
     elif xdg_session_type != "x11":
         load_keymap_from_rule_names()
+        if PYWAYLAND_AVAILABLE:
+            t = threading.Thread(target=wait_for_wayland)
+            t.daemon = True
+            threads.append(t)
+            t.start()
 
     if xdg_session_type == "x11" and display and X11_LIBS_AVAILABLE:
 

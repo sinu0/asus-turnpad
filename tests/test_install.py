@@ -255,6 +255,8 @@ class DistributionPackagesTest(unittest.TestCase):
         spec = (ROOT / "packaging" / "rpm" / "asus-turnpad.spec").read_text()
         for name in package_groups()[("apt", "x11libs")]:
             self.assertIn(f"\n {name},\n", control.split("Recommends:", 1)[1])
+        # On Debian the typelib does not pull in its library.
+        self.assertIn("\n libgtk4-layer-shell0,\n", control.split("Recommends:", 1)[1])
         for name in package_groups()[("dnf", "x11libs")]:
             self.assertRegex(spec, rf"(?m)^Recommends: +{name}$")
 
