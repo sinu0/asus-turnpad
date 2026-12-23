@@ -52,8 +52,11 @@ from mouse_dial import MouseDial, MousePointer, find_mouse
 from spacemouse_dial import ButtonMachine, LayerState, ListStepper, MotionSession, MuteLease, SpaceCap
 from spacemouse_dial import motion_neutral, motion_values
 from spacenav_client import (
+    DEV_REMOVED,
+    EVMASK_DEV,
     EVMASK_RAWAXIS,
     EVMASK_RAWBUTTON,
+    UEV_DEV,
     UEV_MOTION,
     UEV_PRESS,
     UEV_RAWAXIS,
@@ -127,6 +130,11 @@ SOCKET_PATH = socket_path()
 # crash can be undone at the next start; an unused button index to hide buttons on.
 SPACENAV_RESTORE_FILE = str(CONFIG_DIR / "spacenav-restore.json") if CONFIG_DIR is not None else ""
 SPACENAV_UNUSED_BUTTON = 63
+# There while the driver has the touchpad switched off, so the next start can switch
+# it on after a kill. Not in the config dir: every write there reloads the settings.
+TOUCHPAD_OFF_FILE = (
+    os.path.join(os.environ["XDG_RUNTIME_DIR"], SLUG + "-touchpad-off.json") if os.environ.get("XDG_RUNTIME_DIR") else ""
+)
 # Control "mute:MS": another program (the SpacePilot screen's game) asks to silence the
 # other spacenavd clients for a while; the SpaceMouse source reads it every pass.
 spacemouse_mute = MuteLease()
@@ -1298,7 +1306,7 @@ def config_save():
         with open(config_file_path, 'w') as configFile:
             config.write(configFile)
             log.debug('Writting to config file: \"%s\"', configFile)
-    except:
+    except Exception:
         log.error('Error during writting to config file: \"%s\"', config_file_path)
         pass
 
@@ -1310,16 +1318,19 @@ def config_set(key, value, no_save=False, already_has_lock=False):
         config_lock.acquire()
         #log.debug("config_set: config_lock.acquire called succesfully")
 
-    config.set(CONFIG_SECTION, key, parse_value_to_config(value))
-    log.info('Setting up for config file key: \"%s\" with value: \"%s\"', key, value)
+    try:
+        config.set(CONFIG_SECTION, key, parse_value_to_config(value))
+        log.info('Setting up for config file key: \"%s\" with value: \"%s\"', key, value)
 
-    if not no_save:
-        config_save()
+        if not no_save:
+            config_save()
 
-    if not already_has_lock:
-        # keep the lock while the config watcher sees this save (deadlock)
-        sleep(0.1)
-        config_lock.release()
+        if not already_has_lock:
+            # keep the lock while the config watcher sees this save (deadlock)
+            sleep(0.1)
+    finally:
+        if not already_has_lock:
+            config_lock.release()
 
     return value
 
@@ -1407,31 +1418,27 @@ def load_all_config_values():
     global socket_send_progress_above_treshold
     global coactivator_modifiers
 
-    #log.debug("load_all_config_values: config_lock.acquire will be called")
-    config_lock.acquire()
-    #log.debug("load_all_config_values: config_lock.acquire called succesfully")
+    # A bad value raises: the lock must not stay taken.
+    with config_lock:
+        read_config_file()
 
-    read_config_file()
+        disable_due_inactivity_time = float(config_get(CONFIG_DISABLE_DUE_INACTIVITY_TIME, CONFIG_DISABLE_DUE_INACTIVITY_TIME_DEFAULT))
+        touchpad_disables_dialpad = config_get(CONFIG_TOUCHPAD_DISABLES_DIALPAD, CONFIG_TOUCHPAD_DISABLES_DIALPAD_DEFAULT)
+        activation_time = float(config_get(CONFIG_ACTIVATION_TIME, CONFIG_ACTIVATION_TIME_DEFAULT))
+        enabled = config_get(CONFIG_ENABLED, CONFIG_ENABLED_DEFAULT)
+        slices_minimum_count = int(config_get(CONFIG_SLICES_MINIMUM_COUNT, CONFIG_SLICES_MINIMUM_COUNT_DEFAULT))
+        default_treshold = int(config_get(CONFIG_DEFAULT_TRESHOLD, CONFIG_DEFAULT_TRESHOLD_DEFAULT))
+        suppress_app_specifics_shortcuts = int(config_get(CONFIG_SUPPRESS_APP_SPECIFICS_SHORTCUTS, CONFIG_SUPPRESS_APP_SPECIFICS_SHORTCUTS_DEFAULT))
 
-    disable_due_inactivity_time = float(config_get(CONFIG_DISABLE_DUE_INACTIVITY_TIME, CONFIG_DISABLE_DUE_INACTIVITY_TIME_DEFAULT))
-    touchpad_disables_dialpad = config_get(CONFIG_TOUCHPAD_DISABLES_DIALPAD, CONFIG_TOUCHPAD_DISABLES_DIALPAD_DEFAULT)
-    activation_time = float(config_get(CONFIG_ACTIVATION_TIME, CONFIG_ACTIVATION_TIME_DEFAULT))
-    enabled = config_get(CONFIG_ENABLED, CONFIG_ENABLED_DEFAULT)
-    slices_minimum_count = int(config_get(CONFIG_SLICES_MINIMUM_COUNT, CONFIG_SLICES_MINIMUM_COUNT_DEFAULT))
-    default_treshold = int(config_get(CONFIG_DEFAULT_TRESHOLD, CONFIG_DEFAULT_TRESHOLD_DEFAULT))
-    suppress_app_specifics_shortcuts = int(config_get(CONFIG_SUPPRESS_APP_SPECIFICS_SHORTCUTS, CONFIG_SUPPRESS_APP_SPECIFICS_SHORTCUTS_DEFAULT))
+        coactivator_keys = config_get(CONFIG_TOP_RIGHT_ICON_COACTIVATOR_KEY, CONFIG_TOP_RIGHT_ICON_COACTIVATOR_KEY_DEFAULT).strip().split()
 
-    coactivator_keys = config_get(CONFIG_TOP_RIGHT_ICON_COACTIVATOR_KEY, CONFIG_TOP_RIGHT_ICON_COACTIVATOR_KEY_DEFAULT).strip().split()
+        load_evdev_keys_for_coactivator_modifiers(coactivator_keys)
 
-    load_evdev_keys_for_coactivator_modifiers(coactivator_keys)
+        socket_enabled = config_get(CONFIG_SOCKET_ENABLED, CONFIG_SOCKET_ENABLED_DEFAULT)
+        socket_send_progress_above_treshold = int(config_get(CONFIG_SOCKET_SEND_PROGRESS_ABOVE_TRESHOLD, CONFIG_SOCKET_SEND_PROGRESS_ABOVE_TRESHOLD_DEFAULT))
 
-    socket_enabled = config_get(CONFIG_SOCKET_ENABLED, CONFIG_SOCKET_ENABLED_DEFAULT)
-    socket_send_progress_above_treshold = int(config_get(CONFIG_SOCKET_SEND_PROGRESS_ABOVE_TRESHOLD, CONFIG_SOCKET_SEND_PROGRESS_ABOVE_TRESHOLD_DEFAULT))
-
-    multi_app_mode_titles = pad_to_minimum(multi_app_mode_titles, slices_minimum_count)
-    multi_app_mode_icons = pad_to_minimum(multi_app_mode_icons, slices_minimum_count)
-
-    config_lock.release()
+        multi_app_mode_titles = pad_to_minimum(multi_app_mode_titles, slices_minimum_count)
+        multi_app_mode_icons = pad_to_minimum(multi_app_mode_icons, slices_minimum_count)
 
     if enabled is not dialpad:
         toggle_top_right_icon(dialpad)
@@ -1967,6 +1974,9 @@ def shortcut_has_scroll_action(shortcuts, direction):
     return False
 
 def send_key_event(key_code, key_value=None, log_event=True):
+    # Ctrl still held for zoom scrolling must not join this key, and the next zoom
+    # step has to press it again. Before uinput_lock: that is the lock order.
+    release_scroll_modifiers()
     with uinput_lock:
         _send_key_event(key_code, key_value, log_event)
 
@@ -2035,7 +2045,7 @@ def apply_backlight():
             send_value_to_touchpad(command)
 
 def activate_dialpad():
-    global dialpad, multi_app_mode_titles, multi_app_mode_icons
+    global dialpad, multi_app_mode_titles, multi_app_mode_icons, last_event_time
 
     # A previous touch session must never leave the next activation in a
     # selected function with no visible way back to the menu.
@@ -2050,6 +2060,8 @@ def activate_dialpad():
 
     #set_touchpad_prop_tap_to_click(false)
 
+    # Switched on by a shortcut there is no touch: the inactivity time starts now.
+    last_event_time = time()
     dialpad = True
 
     if emulation:
@@ -2063,7 +2075,8 @@ def activate_dialpad():
 
     show_initial_function_state()
 
-def deactivate_dialpad():
+def deactivate_dialpad(stay_enabled=False):
+    """``stay_enabled``: the next start of the driver switches the dial on again."""
     global dialpad
 
     # Discard any selected radial function before the next activation.
@@ -2074,7 +2087,8 @@ def deactivate_dialpad():
     # deactivate
     send_value_to_touchpad("0x00")
 
-    config_set(CONFIG_ENABLED, False)
+    if not stay_enabled:
+        config_set(CONFIG_ENABLED, False)
 
     dialpad = False
 
@@ -2098,8 +2112,14 @@ def set_emulated_dial_owns_touchpad(owns):
             d_t.ungrab()
     except Exception:
         log.warning("Could not %s the touchpad", "grab" if owns else "release", exc_info=True)
-    # gsettings, qdbus or xinput run as programs: not on the touch thread.
-    enqueue_action(lambda: set_touchpad_prop_send_events(0 if owns else 1))
+    # gsettings, qdbus or xinput run as programs: not on the touch thread. Never
+    # dropped: the touchpad would stay off.
+    enqueue_action(sync_emulated_send_events, required=True)
+
+def sync_emulated_send_events():
+    """Follow the dial as it is now: jobs of a full queue can run out of order."""
+    with touchpad_events_lock:
+        set_touchpad_prop_send_events(0 if dialpad else 1)
 
 # Function to enable/disable the DialPad
 def toggle_top_right_icon(current_state_is_enabled):
@@ -2215,11 +2235,39 @@ def gsettingsSet(path, name, value):
 def gsettingsSetTouchpadSendEvents(value):
     return gsettingsSet('org.gnome.desktop.peripherals.touchpad', 'send-events', 'enabled' if value else 'disabled')
 
+touchpad_events_lock = threading.RLock()
+touchpad_switched_off = False
+touchpad_off_file = RestoreFile(TOUCHPAD_OFF_FILE)
+
 def set_touchpad_prop_send_events(value):
+    """Switch the touchpad off (0) or on (1) and remember that the driver did it."""
+    global touchpad_switched_off
+
+    with touchpad_events_lock:
+        if not value:
+            touchpad_switched_off = True
+            touchpad_off_file.save({"off": True})
+        _set_touchpad_prop_send_events(value)
+        if value:
+            touchpad_switched_off = False
+            touchpad_off_file.clear()
+
+def restore_touchpad_at_start():
+    """Switch the touchpad on if a killed run left it off, but not if the user did."""
+    if touchpad_off_file.load() is not None:
+        log.info("The last run left the touchpad off, switching it on")
+        set_touchpad_prop_send_events(1)
+
+def _set_touchpad_prop_send_events(value):
     global touchpad_name, xinput_failure_count, xinput_max_failure_count, synclient_status_failure_count, synclient_status_max_failure_count
 
-    # 1. priority - gsettings (gnome) or qdbus (kde)
-    if gsettings_failure_count < gsettings_max_failure_count and gsettingsSetTouchpadSendEvents(value):
+    # 1. priority - gsettings (gnome) or qdbus (kde). On KDE gsettings succeeds
+    # too, but KWin does not read it.
+    if (
+        not kwin_script.is_kde()
+        and gsettings_failure_count < gsettings_max_failure_count
+        and gsettingsSetTouchpadSendEvents(value)
+    ):
         return
     if qdbus_failure_count < qdbus_max_failure_count and qdbusSetTouchpadEnabled(value):
         return
@@ -3672,17 +3720,23 @@ def reconcile_spacemouse_keys():
 
 def restore_spacenav_leftovers(client, restore):
     """Undo what a run that was killed left in spacenavd: other programs muted
-    (sensitivity 0) or buttons hidden. The restore file says what it was."""
+    (sensitivity 0) or buttons hidden. The restore file says what it was; False
+    (and the file stays) when spacenavd did not take everything back."""
     saved = restore.load()
     if not saved or client.proto < 1:
-        return
+        return True
+    done = True
     sensitivity = saved.get("sensitivity")
-    if isinstance(sensitivity, (int, float)) and client.get_sensitivity() == 0.0:
-        client.set_sensitivity(float(sensitivity))
-        log.info("SpaceMouse: restored spacenavd's sensitivity %s", sensitivity)
+    if isinstance(sensitivity, (int, float)):
+        current = client.get_sensitivity()
+        if current is None:
+            done = False
+        elif current == 0.0:
+            done = client.set_sensitivity(float(sensitivity))
+            log.info("SpaceMouse: restored spacenavd's sensitivity %s", sensitivity)
     for button, mapped in (saved.get("bnmap") or {}).items():
         try:
-            client.set_button_map(int(button), int(mapped))
+            done = client.set_button_map(int(button), int(mapped)) and done
         except (TypeError, ValueError):
             pass
     motion = saved.get("motion")
@@ -3694,11 +3748,13 @@ def restore_spacenav_leftovers(client, restore):
         except (KeyError, TypeError, ValueError):
             sens = None
         if sens is not None and len(axis) == 6 and len(invert) == 6:
-            client.set_sensitivity(sens)
-            client.set_axis_sensitivity(axis)
-            client.set_invert(invert)
+            done = client.set_sensitivity(sens) and done
+            done = client.set_axis_sensitivity(axis) and done
+            done = client.set_invert(invert) and done
             log.info("SpaceMouse: restored spacenavd's motion settings")
-    restore.clear()
+    if done:
+        restore.clear()
+    return done
 
 def restore_spacenav_at_start():
     """At driver start, also with SpaceMouse mode off (it may have been on when
@@ -3959,6 +4015,7 @@ class SpaceMouseSource(InputSource):
         self.rotation = RotationTracker(angle_hysteresis, 30)
         self.stepper = ListStepper()
         self.restore = RestoreFile(SPACENAV_RESTORE_FILE)
+        self.restore_tries = 0
         self.device_name = ""
         self.muted = False
         self.saved_sensitivity = None
@@ -4035,7 +4092,7 @@ class SpaceMouseSource(InputSource):
         self.give_back_leftovers()
         if client.proto >= 1:
             client.send_name("Turnpad")
-            if not client.set_evmask(EVMASK_RAWAXIS | EVMASK_RAWBUTTON):
+            if not client.set_evmask(EVMASK_RAWAXIS | EVMASK_RAWBUTTON | EVMASK_DEV):
                 log.warning("spacenavd refused the raw event mask; the SpaceMouse may not work")
             self.device_name = " ".join((client.device_name() or "").split())
             self.hidden_for = None  # sync() hides what the profile binds
@@ -4048,7 +4105,14 @@ class SpaceMouseSource(InputSource):
 
     def give_back_leftovers(self):
         """A previous run that crashed may have left other programs muted or buttons hidden."""
-        restore_spacenav_leftovers(self.client, self.restore)
+        if restore_spacenav_leftovers(self.client, self.restore):
+            self.restore_tries = 0
+            return
+        # Going on would read the leftovers as spacenavd's own settings: connect again.
+        self.restore_tries += 1
+        if self.restore_tries < 5:
+            raise OSError("it did not take back what the last run changed")
+        log.warning("spacenavd does not take back what the last run changed; going on without that")
 
     def sync_hidden_buttons(self):
         """With hide_buttons: map exactly the buttons the current profile binds to an
@@ -4363,6 +4427,10 @@ class SpaceMouseSource(InputSource):
                 self.axis(event.data[0], event.data[1], now)
             elif event.type == UEV_RAWBUTTON:
                 self.button(event.data[0], bool(event.data[1]), now)
+            elif event.type == UEV_DEV:
+                if event.data[0] == DEV_REMOVED:
+                    log.info("SpaceMouse unplugged")
+                    self.let_go()
             elif proto0 and event.type in (UEV_PRESS, UEV_RELEASE):
                 self.button(event.data[0], event.type == UEV_PRESS, now)
             elif proto0 and event.type == UEV_MOTION:
@@ -4408,24 +4476,29 @@ class SpaceMouseSource(InputSource):
         if not queued:
             reconcile_spacemouse_keys()
 
-    def lost(self, error):
-        log.warning("Lost spacenavd (%s); looking for it again", error)
+    def let_go(self):
+        """The cap is centred and every button up: spacenavd sends no such events
+        for a device that went away."""
+        self.cap.reset()
         self.release_keys(queued=True)
         self.buttons.release_all()
+        self.layers.clear()
+        self.physical_down = set()
+        self.deferred_buttons = set()
+        self.hidden_for = None
+        self.push.set_active(False)
+        self.center.reset()
+
+    def lost(self, error):
+        log.warning("Lost spacenavd (%s); looking for it again", error)
+        self.let_go()
         self.client.close()
         self.muted = False
         self.saved_sensitivity = None
         self.hidden = {}
-        self.hidden_for = None
         # What was changed in spacenavd stays in the restore file for the next connection.
         self.motion_original = None
         self.motion_applied = None
-        self.layers.clear()
-        self.held_counts = {}
-        self.physical_down = set()
-        self.deferred_buttons = set()
-        self.push.set_active(False)
-        self.center.reset()
         self.next_search = time() + MOUSE_RETRY_SECONDS
 
     def close(self):
@@ -4694,9 +4767,12 @@ def listen_keyboard_events():
         log.error(f"Error opening the keyboard device: {e}")
         return
 
+    dropped = False
     while not stop_threads:
         try:
-            for event in d_k.events():
+            # After lost events a plain sync tells what changed and ends (with
+            # force=True it starts again on every call and never does).
+            for event in d_k.sync() if dropped else d_k.events():
                 if event.type == EV_KEY and (event.code in modifiers or event.code in coactivator_modifiers):
 
                     if event.value == 1:  # Key Pressed
@@ -4705,14 +4781,18 @@ def listen_keyboard_events():
                         active_modifiers.discard(event.code)
 
                     log.debug(f"Active modifiers: {active_modifiers}")
-            break
+            if not dropped:
+                break
+            dropped = False
 
         except device.EventsDroppedException:
-            for _ in d_k.sync(True):
-                pass
+            dropped = True
         except Exception as e:
             log.error(f"Error in listen_keyboard_events: {e}")
             break
+
+    # Nobody tells about their release any more.
+    active_modifiers.clear()
 
 # default are for unicode shortcuts + is loaded layout during start (BackSpace, Return - enter, asterisk, minus etc. can be found using xev)
 def set_defaults_keysym_name_associated_to_evdev_key_reflecting_current_layout():
@@ -5027,6 +5107,15 @@ def check_gnome_layout():
         sleep(0.5)
 
 
+# The service is being stopped (SIGTERM), the driver did not fail.
+stopping = False
+
+def stop_on_sigterm(_signal, _frame):
+    """Leave the input loop, so cleanup() switches the dial off and the touchpad on."""
+    global stopping
+    stopping = True
+    sys.exit(0)
+
 def cleanup():
     global dialpad, display, display_wayland, stop_threads, config_watcher, xkb_conn, sock, dbus_service
 
@@ -5043,11 +5132,13 @@ def cleanup():
         if dialpad:
 
             dialpad = False
-            deactivate_dialpad()
+            # A dial that was on when the service stopped is on again after a restart.
+            deactivate_dialpad(stay_enabled=stopping)
             log.info("DialPad deactivated")
 
-        # The action thread may not get to it before the driver exits.
-        if emulation:
+        # The finger may be on the dial, and the action thread may not get to it
+        # before the driver exits.
+        if touchpad_switched_off:
             set_touchpad_prop_send_events(1)
 
         # then clean up
@@ -5456,26 +5547,22 @@ try:
     while not keymap_loaded:
         sleep(0.5)
 
+    restore_touchpad_at_start()
+    # A stopped service must not leave the touchpad switched off or the mouse grabbed.
+    signal.signal(signal.SIGTERM, stop_on_sigterm)
+
     if emulation or touchpad_free:
         # The emulated dial takes the whole touchpad and the mouse dial the
-        # mouse: never start with it on, and give the pointer back if the
-        # driver stopped while it was on.
-        config_lock.acquire()
-        read_config_file()
-        config_set(CONFIG_ENABLED, False, already_has_lock=True)
-        config_lock.release()
-        if emulation:
-            set_touchpad_prop_send_events(1)
-        # A stopped service must not leave the touchpad switched off or the
-        # mouse grabbed.
-        signal.signal(signal.SIGTERM, lambda _signal, _frame: sys.exit(0))
+        # mouse: never start with it on.
+        with config_lock:
+            read_config_file()
+            config_set(CONFIG_ENABLED, False, already_has_lock=True)
 
     # Load config values
     load_all_config_values()
     apply_gui_settings()
-    config_lock.acquire()
-    config_save()
-    config_lock.release()
+    with config_lock:
+        config_save()
 
     # check changes in config values; the save above happened before the
     # watch exists, so it is not read back
@@ -5549,4 +5636,4 @@ except Exception:
 finally:
     cleanup()
     log.info("Exiting")
-    sys.exit(1)
+    sys.exit(0 if stopping else 1)

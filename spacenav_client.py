@@ -30,6 +30,8 @@ import time
 from collections import namedtuple
 
 UEV_MOTION, UEV_PRESS, UEV_RELEASE, UEV_DEV, UEV_CFG, UEV_RAWAXIS, UEV_RAWBUTTON = range(7)
+# First value of a UEV_DEV event.
+DEV_ADDED, DEV_REMOVED = range(2)
 
 EVMASK_MOTION = 0x01
 EVMASK_BUTTON = 0x02

@@ -105,7 +105,8 @@ def load_driver(shortcuts, gui_config, restore_file):
         SpacenavClient=proto.SpacenavClient, RestoreFile=proto.RestoreFile, # Never the real spacenavd of this computer: only the socket the test names.
         socket_candidates=lambda configured, _environ, _rc: [configured],
         enqueue_action=lambda job, required=False: queued.append(job),
-        EVMASK_RAWAXIS=proto.EVMASK_RAWAXIS, EVMASK_RAWBUTTON=proto.EVMASK_RAWBUTTON,
+        EVMASK_RAWAXIS=proto.EVMASK_RAWAXIS, EVMASK_RAWBUTTON=proto.EVMASK_RAWBUTTON, EVMASK_DEV=proto.EVMASK_DEV,
+        UEV_DEV=proto.UEV_DEV, DEV_REMOVED=proto.DEV_REMOVED,
         UEV_MOTION=proto.UEV_MOTION, UEV_PRESS=proto.UEV_PRESS, UEV_RELEASE=proto.UEV_RELEASE,
         UEV_RAWAXIS=proto.UEV_RAWAXIS, UEV_RAWBUTTON=proto.UEV_RAWBUTTON,
         MouseDial=MouseDial, MousePointer=MousePointer, RotationTracker=RotationTracker, SpaceCap=SpaceCap,
@@ -378,7 +379,7 @@ class LoopTest(SpaceMouseTestCase):
         self.run_steps(*self.pump(2))
         source = self.source()
         self.assertTrue(source.connected)
-        self.assertEqual(server.evmask, proto.EVMASK_RAWAXIS | proto.EVMASK_RAWBUTTON)
+        self.assertEqual(server.evmask, proto.EVMASK_RAWAXIS | proto.EVMASK_RAWBUTTON | proto.EVMASK_DEV)
         self.assertEqual(source.device_name, "3Dconnexion SpacePilot PRO")  # spaces collapsed for display
         self.assertEqual(server.client_name, "Turnpad")
         self.assertEqual(server.sensitivity, 1.0)  # not muted while the dial is off
@@ -580,7 +581,7 @@ class LoopTest(SpaceMouseTestCase):
         source = self.source()
         self.assertEqual(server.connections, 2)  # found again after two seconds of search
         self.assertTrue(source.connected)
-        self.assertEqual(server.evmask, 0x30)
+        self.assertEqual(server.evmask, 0x34)
         # The dial is still on: muted again. The new connection first gave back
         # what the lost one left (the saved sensitivity 1.0 is what it remembers).
         self.assertTrue(source.muted)
@@ -589,6 +590,31 @@ class LoopTest(SpaceMouseTestCase):
         source.close()
         self.assertEqual(server.sensitivity, 1.0)
         self.assertIsNone(proto.RestoreFile(self.restore_path).load())
+
+    def test_unplugging_a_turned_spacemouse_stops_the_dial_and_lets_go_of_its_keys(self):
+        self.autorun = True
+        server = self.default_start()
+        turned = []
+        self.run_steps(
+            lambda: self.deliver(server, button(25, True)),   # Ctrl
+            lambda: self.deliver(server, button(0, True)),    # the menu
+            lambda: self.deliver(server, axis(3, -300)),
+            lambda: self.deliver(server, button(0, False)),   # chooses the top function
+            lambda: self.deliver(server, axis(3, 0), axis(4, -400)),
+            *self.pump(10),
+            # spacenavd sends no zero axes and no button releases for a lost device.
+            lambda: self.deliver(server, proto.pack_event(proto.UEV_DEV, proto.DEV_REMOVED, 0)),
+            lambda: turned.append(len(self.state.rotations)),
+            *self.pump(20),
+            lambda: turned.append(len(self.state.rotations)),
+        )
+        self.run_queue()
+        self.assertGreater(turned[0], 0)
+        self.assertEqual(turned[1], turned[0])
+        self.assertEqual(self.state.held[-1], (("KEY_LEFTCTRL",), False))
+        self.assertTrue(self.source().connected)
+        self.assertEqual(self.source().physical_down, set())
+        self.assertEqual(server.connections, 1)
 
     def test_waits_for_spacenavd_and_connects_when_it_starts(self):
         server = self.default_start()
@@ -1002,6 +1028,29 @@ class ReviewFixesTest(SpaceMouseTestCase):
         proto.RestoreFile(self.restore_path).save({"sensitivity": 0.7})
         self.restore_namespace(server, os.path.join(self.directory.name, "nothing.sock"))["restore_spacenav_at_start"]()
         self.assertEqual(proto.RestoreFile(self.restore_path).load(), {"sensitivity": 0.7})
+
+    def test_driver_start_keeps_the_file_when_spacenavd_does_not_answer(self):
+        server = self.start_server()
+        server.sensitivity = 0.0
+        server.silent = {proto.REQ_GCFG_SENS}
+        proto.RestoreFile(self.restore_path).save({"sensitivity": 0.7})
+        self.restore_namespace(server)["restore_spacenav_at_start"]()
+        self.assertEqual(proto.RestoreFile(self.restore_path).load(), {"sensitivity": 0.7})
+
+    def test_a_slow_spacenavd_gets_its_settings_back_at_a_later_connection(self):
+        server = self.start_server()
+        server.sensitivity = 0.0
+        server.silent = {proto.REQ_GCFG_SENS}
+        proto.RestoreFile(self.restore_path).save({"sensitivity": 0.7})
+        self.load(self.config(server))
+        self.run_steps(
+            lambda: self.assertFalse(self.source().connected),
+            lambda: server.silent.clear(),
+            *self.pump(50),
+        )
+        self.assertTrue(self.source().connected)
+        self.assertAlmostEqual(server.sensitivity, 0.7, places=5)
+        self.assertIsNone(proto.RestoreFile(self.restore_path).load())
 
     def test_driver_start_without_a_file_does_not_connect(self):
         server = self.start_server()
