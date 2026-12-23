@@ -64,7 +64,10 @@ def _set_monitor(window: Gtk.Window, monitor) -> None:
         Gtk4LayerShell.set_monitor(window, monitor)
     except TypeError:
         # The binding of 1.0 (Debian 13) refuses None, the function takes it.
-        ctypes.CDLL(None).gtk_layer_set_monitor(ctypes.c_void_p(hash(window)), None)
+        # PyGObject keeps the GObject* in a capsule without a name.
+        pointer = ctypes.pythonapi.PyCapsule_GetPointer
+        pointer.restype, pointer.argtypes = ctypes.c_void_p, (ctypes.py_object, ctypes.c_char_p)
+        ctypes.CDLL(None).gtk_layer_set_monitor(ctypes.c_void_p(pointer(window.__gpointer__, None)), None)
 
 
 def _layer_window(css_class: str) -> Gtk.Window:
