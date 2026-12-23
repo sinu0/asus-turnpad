@@ -235,6 +235,30 @@ class InstallHelpersTest(unittest.TestCase):
                 self.assertNotIn("uaccess", rules[0])
                 self.assertIn('DRIVERS=="i2c_designware|i2c-designware-pci", TAG+="uaccess"', rules[1])
 
+    def test_installer_writes_the_packaged_udev_rules(self):
+        rules = self.units / "rules.d"
+        rules.mkdir()
+        # sudo only writes the rules here (their folder is redirected);
+        # non_sudo_check.sh refuses root (CI containers).
+        self.run_bash('sudo() { [ "$1" != tee ] || "$@"; }; source() { :; }; . ./install_user_groups.sh >/dev/null',
+                      INSTALL_UDEV_DIR_PATH=str(self.units), MODULES_LOAD_FILE_PATH=str(self.units / "modules"),
+                      INSTALL_IN_CONTAINER="1", USER="tester")
+
+        def parsed(text):
+            return {frozenset(line.split(", ")) for line in text.splitlines() if line and not line.startswith("#")}
+
+        def is_touchpad_hidraw(rule):
+            # The packages name every touchpad the driver knows, the installer the one it finds.
+            return 'SUBSYSTEM=="hidraw"' in rule and 'KERNELS=="0018:0B05:0220.*"' not in rule
+        written = parsed("".join(path.read_text() for path in rules.iterdir()))
+        packaged = parsed((ROOT / "packaging" / "70-asus-turnpad.rules").read_text())
+        self.assertEqual({rule for rule in written if not is_touchpad_hidraw(rule)},
+                         {rule for rule in packaged if not is_touchpad_hidraw(rule)})
+        actions = {frozenset(part for part in rule if not part.startswith("KERNELS==")) for rule in filter(is_touchpad_hidraw, packaged)}
+        for rule in filter(is_touchpad_hidraw, written):
+            self.assertIn(frozenset(part for part in rule if not part.startswith("KERNELS==")), actions)
+        self.assertEqual((self.units / "modules").read_text().split(), ["uinput", "i2c-dev"])
+
 
 class DistributionPackagesTest(unittest.TestCase):
     def test_no_python_environment_or_pip(self):
