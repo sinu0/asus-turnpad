@@ -55,7 +55,7 @@ class SaveTests(TemporaryConfig):
                 self.assertEqual(after[section], before[section], section)
         self.assertEqual({k: v for k, v in after["screen"].items() if k not in ("brightness", "theme", "pages")},
                          {k: v for k, v in before["screen"].items() if k not in ("brightness", "theme", "pages")})
-        self.assertFalse(self.file.with_suffix(".json.tmp").exists())
+        self.assertEqual([item.name for item in self.file.parent.iterdir()], ["config.json"])  # no temporary file left
 
     def test_unknown_fields_are_ignored(self):
         self.write(_default_config())
