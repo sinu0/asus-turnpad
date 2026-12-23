@@ -2,7 +2,7 @@
 
 Reads org.freedesktop.appearance color-scheme from the XDG desktop portal
 (GNOME, KDE, COSMIC, wlroots desktops with xdg-desktop-portal-gtk…) and
-falls back to GNOME's gsettings when no portal answers. The GNOME Shell
+falls back to GNOME's gsettings until a portal answers. The GNOME Shell
 extension has its own copy using gsettings, as it runs inside the Shell.
 """
 
@@ -34,21 +34,20 @@ class ColorScheme:
         self._portal_value = None
         self._gsettings = None
         self._callbacks: list[Callable[[], None]] = []
+        self._watch_gsettings()
         try:
             self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-            reply = self._bus.call_sync(
-                PORTAL_NAME, PORTAL_PATH, PORTAL_INTERFACE, "ReadOne",
-                GLib.Variant("(ss)", (NAMESPACE, KEY)), GLib.VariantType("(v)"),
-                Gio.DBusCallFlags.NONE, 1000, None,
-            )
-            self._portal_value = int(reply.unpack()[0])
-            self._bus.signal_subscribe(
-                PORTAL_NAME, PORTAL_INTERFACE, "SettingChanged", PORTAL_PATH, None,
-                Gio.DBusSignalFlags.NONE, self._on_portal_changed,
-            )
-        except (GLib.Error, TypeError, ValueError):
-            self._portal_value = None
-            self._watch_gsettings()
+        except GLib.Error:
+            return
+        self._bus.signal_subscribe(
+            PORTAL_NAME, PORTAL_INTERFACE, "SettingChanged", PORTAL_PATH, None,
+            Gio.DBusSignalFlags.NONE, self._on_portal_changed,
+        )
+        # At login the portal may start after us and take long to answer: it is
+        # asked when it is on the bus, and gsettings answers until it has.
+        Gio.bus_watch_name_on_connection(
+            self._bus, PORTAL_NAME, Gio.BusNameWatcherFlags.AUTO_START, self._ask_portal, None,
+        )
 
     def prefers_dark(self) -> bool:
         if self._portal_value is not None:
@@ -64,10 +63,28 @@ class ColorScheme:
         for callback in self._callbacks:
             callback()
 
+    def _ask_portal(self, connection, _name, _owner):
+        connection.call(
+            PORTAL_NAME, PORTAL_PATH, PORTAL_INTERFACE, "ReadOne",
+            GLib.Variant("(ss)", (NAMESPACE, KEY)), GLib.VariantType("(v)"),
+            Gio.DBusCallFlags.NONE, GLib.MAXINT32, None, self._on_portal_answer,  # no time limit
+        )
+
+    def _on_portal_answer(self, connection, result):
+        try:
+            self._set_portal_value(int(connection.call_finish(result).unpack()[0]))
+        except (GLib.Error, TypeError, ValueError):
+            pass  # an older portal, or one without this setting
+
     def _on_portal_changed(self, _connection, _sender, _path, _interface, _signal, parameters):
         namespace, key, value = parameters.unpack()
         if namespace == NAMESPACE and key == KEY:
-            self._portal_value = int(value)
+            self._set_portal_value(int(value))
+
+    def _set_portal_value(self, value: int):
+        before = self.prefers_dark()
+        self._portal_value = value
+        if self.prefers_dark() != before:
             self._notify()
 
     def _watch_gsettings(self):
@@ -75,4 +92,8 @@ class ColorScheme:
         if source is None or source.lookup(GNOME_SCHEMA, True) is None:
             return
         self._gsettings = Gio.Settings.new(GNOME_SCHEMA)
-        self._gsettings.connect(f"changed::{KEY}", lambda *_args: self._notify())
+        self._gsettings.connect(f"changed::{KEY}", self._on_gsettings_changed)
+
+    def _on_gsettings_changed(self, *_args):
+        if self._portal_value is None:  # else the portal reports the same change
+            self._notify()
