@@ -268,6 +268,12 @@ class InstallHelpersTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(self.run_bash(f'sed {expression} <<< "{line}"', USER="tester"), expected)
 
+    def test_vulnerable_libinput_stops_only_an_interactive_install(self):
+        script = "libinput() { echo 1.25.0; }; source() { :; }; (. ./install_security_check.sh) <<< '%s' >/dev/null 2>&1; echo $?"
+        for interactive, answer, status in (("0", "", "0"), ("1", "", "1"), ("1", "y", "0")):
+            with self.subTest(interactive=interactive, answer=answer):
+                self.assertEqual(self.run_bash(script % answer, INTERACTIVE=interactive), status)
+
 
 class DistributionPackagesTest(unittest.TestCase):
     def test_no_python_environment_or_pip(self):
