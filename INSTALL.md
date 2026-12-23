@@ -22,7 +22,9 @@ Use one of them, not both: `install.sh` refuses to run while a package is instal
 | Fedora 44 (`install.sh`) | CI, every push | Installs, imports, opens the settings app, uninstalls |
 | Ubuntu 26.04 LTS (`install.sh`) | CI, every push | Installs, imports, opens the settings app, uninstalls |
 | Ubuntu 24.04 LTS (`install.sh`) | CI, every push | Installs, imports, opens the settings app, uninstalls |
-| Debian, openSUSE, Void, Gentoo, Solus, immutable Fedora | No | The installer has their package names from the original project |
+| Debian 13 and openSUSE Tumbleweed (`install.sh`) | CI, every push | Installs, imports, opens the settings app, uninstalls |
+| Void, Gentoo, Solus | No | The installer's package names were checked against the distributions' package lists; installing was not tried |
+| Immutable Fedora | No | Uses Fedora's package names; layering them with rpm-ostree was not tried |
 
 The CI tests run in containers without a DialPad, so they cover packages, the libraries the driver and the settings app import, the settings app's first start (`install.sh`), files and the uninstaller, not the touchpad itself. The settings app needs Libadwaita 1.5 (GNOME 46, Ubuntu 24.04, Debian 13 or newer); the installer warns when it is older.
 

@@ -109,7 +109,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["fedora:latest", "ubuntu:latest", "ubuntu:24.04"]
+        image: ["fedora:latest", "ubuntu:latest", "ubuntu:24.04", "debian:trixie", "opensuse/tumbleweed:latest"]
     name: install.sh on ${{ matrix.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 20

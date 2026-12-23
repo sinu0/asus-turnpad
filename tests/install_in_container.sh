@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Installs Turnpad with install.sh in a clean distribution container, checks
-# the result and uninstalls it again. CI runs it for Fedora and Ubuntu:
+# the result and uninstalls it again. CI runs it for Fedora, Ubuntu, Debian and openSUSE:
 #
 #   docker run --rm -v "$PWD:/src:ro" fedora:latest bash /src/tests/install_in_container.sh /src
 #
@@ -34,6 +34,8 @@ elif command -v dnf >/dev/null; then
     dnf -y -q install sudo python3 >/dev/null
 elif command -v pacman >/dev/null; then
     pacman -Syu --noconfirm --needed sudo python >/dev/null
+elif command -v zypper >/dev/null; then
+    zypper -n -q install sudo python3 shadow gawk grep >/dev/null
 fi
 id "$TESTER" >/dev/null 2>&1 || useradd -m "$TESTER"
 echo "$TESTER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/"$TESTER"
@@ -158,6 +160,9 @@ elif command -v dnf >/dev/null; then
     dnf -y -q install mutter dbus-daemon >/dev/null
 elif command -v pacman >/dev/null; then
     pacman -S --noconfirm --needed mutter dbus >/dev/null
+elif command -v zypper >/dev/null; then
+    # The image has no font at all, and GTK crashes without one.
+    zypper -n -q install mutter dbus-1-daemon dejavu-fonts >/dev/null
 fi
 test ! -e "$HOME_DIR/.config/asus-turnpad/config.json" || { echo "config.json exists before the first start"; exit 1; }
 cat > /tmp/first-start.sh <<'EOF'

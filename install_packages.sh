@@ -34,9 +34,9 @@
 #              see install_screen.sh); install.sh installs it with the
 #              optional packages
 #
-# Names for apt, dnf and pacman are tested in CI (tests/install_in_container.sh,
-# packaging/arch); zypper names were checked on openSUSE Tumbleweed only;
-# xbps, portage and eopkg names are not tested.
+# Names for apt, dnf, zypper and pacman are tested in CI (tests/install_in_container.sh,
+# packaging/arch); xbps, portage and eopkg names were checked against the
+# distributions' package lists (2026-12), installing there is not tested.
 
 # Major Plasma version for the qdbus package name.
 # https://github.com/asus-linux-drivers/asus-numberpad-driver/pull/255
@@ -98,24 +98,24 @@ PACKAGES_zypper_ui="python3-pyside6"
 PACKAGES_zypper_layershell="typelib-1_0-Gtk4LayerShell-1_0 libgtk4-layer-shell0"
 PACKAGES_zypper_screen="python3-pyusb"
 
-# Void Linux (not tested)
+# Void Linux (names checked, not installed; no pywayland there)
 PACKAGES_xbps_required="python3 python3-libevdev python3-gobject python3-cairo libxkbcommon i2c-tools
     gtk4 libadwaita librsvg curl libxml2 gettext"
 PACKAGES_xbps_x11="xinput"
 PACKAGES_xbps_plasma="qt$PLASMA_VER-tools"
 PACKAGES_xbps_optional="python3-atspi"
-PACKAGES_xbps_wayland="python3-pywayland"
+PACKAGES_xbps_wayland=""
 PACKAGES_xbps_x11libs="python3-xlib python3-xcffib"
 PACKAGES_xbps_systemd=""
 PACKAGES_xbps_ui="python3-pyside6"
 PACKAGES_xbps_layershell="gtk4-layer-shell"
-PACKAGES_xbps_screen="python3-pyusb"
+PACKAGES_xbps_screen="python3-usb"
 
-# Gentoo (not tested)
+# Gentoo (names checked, not installed)
 PACKAGES_portage_required="dev-lang/python dev-python/libevdev dev-python/pygobject dev-python/pycairo x11-libs/libxkbcommon sys-apps/i2c-tools
     gui-libs/gtk gui-libs/libadwaita gnome-base/librsvg net-misc/curl dev-libs/libxml2 sys-devel/gettext"
 PACKAGES_portage_x11="x11-apps/xinput"
-PACKAGES_portage_plasma="dev-qt/qdbus"
+PACKAGES_portage_plasma="dev-qt/qttools"
 PACKAGES_portage_optional="dev-python/pyatspi"
 PACKAGES_portage_wayland="dev-python/pywayland"
 PACKAGES_portage_x11libs="dev-python/python-xlib dev-python/xcffib"
@@ -124,16 +124,16 @@ PACKAGES_portage_ui="dev-python/pyside"
 PACKAGES_portage_layershell="gui-libs/gtk4-layer-shell"
 PACKAGES_portage_screen="dev-python/pyusb"
 
-# Solus (not tested)
+# Solus (names checked, not installed; no xcffib there)
 PACKAGES_eopkg_required="python3 python-libevdev python-gobject python-cairo libxkbcommon i2c-tools
     libgtk-4 libadwaita librsvg curl libxml2 gettext"
 PACKAGES_eopkg_x11="xinput"
 PACKAGES_eopkg_plasma="qt$PLASMA_VER-tools"
-PACKAGES_eopkg_optional="python-atspi"
+PACKAGES_eopkg_optional="pyatspi2"
 PACKAGES_eopkg_wayland="python-pywayland"
-PACKAGES_eopkg_x11libs="python-xlib python-xcffib"
+PACKAGES_eopkg_x11libs="python-xlib"
 PACKAGES_eopkg_systemd="python-systemd"
-PACKAGES_eopkg_ui="pyside6"
+PACKAGES_eopkg_ui="python-pyside6"
 PACKAGES_eopkg_layershell="gtk4-layer-shell"
 PACKAGES_eopkg_screen="python-pyusb"
 
