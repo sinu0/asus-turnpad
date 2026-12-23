@@ -3,6 +3,7 @@ off the bezel, overlays and the public preview API work."""
 
 import itertools
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -16,7 +17,7 @@ from config.schema import (
     SCREEN_TEXT_SIZES, SCREEN_THEMES, MacroStep, Profile, ProfileContext, Segment, SpaceMouseAction, SpaceMouseButton,
     StepType, _default_config,
 )
-from screen import content, pages, preview
+from screen import content, icons, pages, preview
 from screen.canvas import HEIGHT, WIDTH, device_surface, frame_bytes, preview_surface
 from screen.ui import ScreenUI
 
@@ -304,6 +305,17 @@ class SceneTests(unittest.TestCase):
         surface, cr = device_surface()
         pages.paint(cr, scene)
         self.assertEqual(len(frame_bytes(surface)), 512 + 153600)
+
+    @unittest.skipUnless(icons.available(), "needs librsvg")
+    def test_an_unreadable_icon_draws_nothing(self):
+        surface, cr = preview_surface(1)
+        before = bytes(surface.get_data())
+        with tempfile.NamedTemporaryFile("w", suffix=".svg") as file:
+            file.write("<svg>broken")
+            file.flush()
+            icons.draw_icon(cr, file.name, 10, 10, 20, (1, 1, 1))
+        surface.flush()
+        self.assertEqual(bytes(surface.get_data()), before)
 
     def test_clock_formats(self):
         settings = content.effective_screen(demo_config())

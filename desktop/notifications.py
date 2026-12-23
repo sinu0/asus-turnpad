@@ -44,8 +44,8 @@ class ActionNotifier:
             for subscription in state["subscriptions"]:
                 try:
                     connection.signal_unsubscribe(subscription)
-                except Exception:
-                    pass
+                except Exception:  # the other subscriptions must go too
+                    log.debug("Unsubscribing from %s failed", SERVICE, exc_info=True)
             state["subscriptions"] = []
 
         def on_signal(_connection, _sender, _path, _interface, signal, parameters):
