@@ -301,6 +301,19 @@ class DistributionPackagesTest(unittest.TestCase):
                     self.assertNotRegex(text, r"/\.env\b")
         self.assertEqual(sorted(ROOT.glob("requirements*.txt")), [])
 
+    def test_packages_require_what_the_installer_requires(self):
+        packaging = ROOT / "packaging"
+        groups = package_groups()
+        control = (packaging / "deb" / "debian" / "control").read_text().split("\nDepends:", 1)[1].split("\nRecommends:", 1)[0]
+        # envsubst and curl are for install.sh alone; python3-gi-cairo brings python3-cairo.
+        for manager, required, left_out in (
+            ("dnf", re.findall(r"(?m)^Requires: +(\S+)$", (packaging / "rpm" / "asus-turnpad.spec").read_text()), {"gettext-envsubst"}),
+            ("pacman", re.search(r"(?s)\ndepends=\((.*?)\)", (packaging / "arch" / "PKGBUILD").read_text())[1].replace("'", "").split(), {"gettext"}),
+            ("apt", control.replace(",", "").split(), {"curl", "gettext-base", "python3-cairo"}),
+        ):
+            with self.subTest(manager=manager):
+                self.assertEqual(set(groups[(manager, "required")]) - left_out - set(required), set())
+
     def test_packages_recommend_the_x11_libraries(self):
         # The driver exits on X11 without them.
         control = (ROOT / "packaging" / "deb" / "debian" / "control").read_text()

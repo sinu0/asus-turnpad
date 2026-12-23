@@ -29,6 +29,8 @@ Requires:       gobject-introspection
 Requires:       libxkbcommon
 Requires:       gtk4
 Requires:       libadwaita
+# Rsvg-2.0.typelib: the icons of the layer-shell dial and the settings app.
+Requires:       librsvg2
 Requires:       i2c-tools
 Requires:       systemd
 Recommends:     python3-pywayland
