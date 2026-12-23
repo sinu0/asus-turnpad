@@ -92,7 +92,7 @@ class LineBuffer:
                 continue
             try:
                 message = json.loads(line.decode("utf-8"))
-            except (UnicodeDecodeError, ValueError):
+            except (UnicodeDecodeError, ValueError, RecursionError):  # nested too deeply
                 self.skipped += 1
                 continue
             if isinstance(message, dict):

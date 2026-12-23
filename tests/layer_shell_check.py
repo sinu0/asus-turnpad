@@ -702,6 +702,17 @@ def main() -> int:
         finally:
             hyprland.close()
 
+        if compositor_name == "sway":
+            print("== the output goes away", flush=True)
+            hide_fully(menu["details"])
+            driver.send(menu["details"], menu["signal"])
+            pump(0.6)
+            compositor.command("create_output")
+            compositor.command("output", "HEADLESS-1", "unplug")
+            pump(1.5)
+            shown = background_pixels(compositor.screenshot(output / "screen-unplugged.png"))
+            check(shown > 1000, f"a visible dial moves to the output that is left ({shown} dial pixels)")
+
         check(dial.poll() is None, "the dial is still running")
     finally:
         for process in processes:

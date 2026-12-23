@@ -638,7 +638,11 @@ class ScreenService:
         while not self.spacenav_stop.is_set():
             client = SpacenavClient()
             try:
-                connected = client.connect(socket_candidates(self.config.spacemouse.socket))
+                spnavrc = Path("/etc/spnavrc").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                spnavrc = ""
+            try:
+                connected = client.connect(socket_candidates(self.config.spacemouse.socket, spnavrc_text=spnavrc))
                 if connected and client.proto >= 1 and client.set_evmask(EVMASK_RAWAXIS | EVMASK_RAWBUTTON):
                     client.send_name("Turnpad screen")
                     self.GLib.idle_add(self._set_spacemouse, True)
@@ -766,6 +770,8 @@ class ScreenService:
             return False
         log.warning("the screen is not reachable: %s", error)
         self.key_stop.set()
+        # A key held on the lost device would repeat forever.
+        self.ui.held.clear()
         self.device.close()
         self.device = None
         self.last_frame = None

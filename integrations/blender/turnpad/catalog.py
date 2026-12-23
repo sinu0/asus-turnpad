@@ -263,6 +263,17 @@ CATALOG = (
 
 BY_ID = {command.id: command for command in CATALOG}
 
+# Menus a newer Blender has under another name.
+RENAMED_MENUS = {
+    "VIEW3D_MT_sculpt_automasking_pie": "VIEW3D_MT_mesh_paint_automasking_pie",  # 5.3
+}
+
+
+def menu_name(command, types):
+    """The command's menu as this Blender calls it; types: bpy.types."""
+    renamed = RENAMED_MENUS.get(command.target)
+    return renamed if renamed and hasattr(types, renamed) else command.target
+
 
 def wire_catalog():
     """The catalog message's entries."""

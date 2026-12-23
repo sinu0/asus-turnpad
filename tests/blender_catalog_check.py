@@ -34,6 +34,6 @@ for command in catalog.CATALOG:
             elif prop.type == "ENUM" and not prop.is_enum_flag and \
                     value not in {item.identifier for item in prop.enum_items}:
                 print("MISSING", command.id, "enum value", "%s=%s" % (key, value))
-    elif command.target not in C_MENUS and not hasattr(bpy.types, command.target):
+    elif command.target not in C_MENUS and not hasattr(bpy.types, catalog.menu_name(command, bpy.types)):
         print("MISSING", command.id, command.kind, command.target)
 print("CHECKED", len(catalog.CATALOG))

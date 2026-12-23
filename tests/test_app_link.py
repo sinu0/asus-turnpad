@@ -446,6 +446,11 @@ class LineBufferTest(unittest.TestCase):
         with self.assertRaises(LineTooLong):
             LineBuffer().feed(b'{"a":"' + b"x" * (padding + 1) + b'"}\n')
 
+    def test_a_line_nested_too_deeply_is_skipped(self):
+        buffer = LineBuffer()
+        self.assertEqual(buffer.feed(b"[" * 65000 + b'\n{"a": 1}\n'), [{"a": 1}])
+        self.assertEqual(buffer.skipped, 1)
+
     def test_many_short_lines_in_one_chunk_are_cut_in_linear_time(self):
         buffer = LineBuffer()
         count = 200000

@@ -35,6 +35,8 @@ NAMESPACE = identity.SLUG
 CONFIG_RELOAD_MS = 200
 # Opacity steps of a fade, about one per frame.
 FADE_STEP_MS = 16
+# Before a closed window is mapped again; an output that is still going away would close it at once.
+REMAP_MS = 500
 
 CSS = """
 window.turnpad-dial, window.turnpad-pill, window.turnpad-list { background: none; box-shadow: none; }
@@ -423,7 +425,7 @@ class DialFrontend:
         self._watch_config()
         self._create_windows()
         self._connect_dbus()
-        self._monitors_changed = display.get_monitors().connect("items-changed", lambda *_: self._apply_geometry())
+        self._monitors_changed = display.get_monitors().connect("items-changed", self._on_monitors_changed)
         GLib.idle_add(lambda: (self._apply_geometry(), GLib.SOURCE_REMOVE)[1])
 
     def stop(self) -> None:
@@ -534,8 +536,6 @@ class DialFrontend:
         self._pill.set_child(self._pill_box)
 
         for window in (self._dial, self._pill):
-            if self._output:
-                Gtk4LayerShell.set_monitor(window, self._monitor_by_connector(self._output))
             window.connect("realize", self._on_realize)
 
         self.dial_actor = FadingWindow(self._dial)
@@ -548,11 +548,42 @@ class DialFrontend:
         self._list.set_child(list_fixed)
         self._list_layer = _Layer(self._paint_list)
         list_fixed.put(self._list_layer.area, 0, 0)
-        if self._output:
-            Gtk4LayerShell.set_monitor(self._list, self._monitor_by_connector(self._output))
+        for window in (self._dial, self._pill, self._list):
+            window.connect("close-request", self._on_closed)
+        self._pin_to_output()
         self.list_actor = GroupList(self._list, list_fixed, self._list_layer.area, self.dial_actor)
         self.visibility = Visibility(self.dial_actor, self.pill_actor, GLibTimers(), self._look, lambda: self.state,
                                      lambda: self.appearance["hide_delay_ms"], self._follow_pointer)
+
+    def _pin_to_output(self) -> None:
+        """--output: the windows stay on that output, also when it appears later."""
+        if self._output:
+            pinned = self._monitor_by_connector(self._output)
+            for window in (self._dial, self._pill, self._list):
+                Gtk4LayerShell.set_monitor(window, pinned)
+
+    def _on_monitors_changed(self, *_args) -> None:
+        self._pin_to_output()
+        self._apply_geometry()
+
+    def _on_closed(self, window) -> bool:
+        """The compositor closed the surface, usually because its output is
+        gone. gtk4-layer-shell before 1.3 then lets GTK destroy the window; map
+        it again on another output instead, as 1.3 does by itself."""
+        def again():
+            if not self._outputs():
+                return GLib.SOURCE_CONTINUE
+            if not self._output:
+                Gtk4LayerShell.set_monitor(window, None)
+                if window is self._list:
+                    self._list_monitor = None
+            if window.get_visible():
+                window.set_visible(False)
+                window.set_visible(True)
+            return GLib.SOURCE_REMOVE
+
+        GLib.timeout_add(REMAP_MS, again)
+        return True
 
     def _on_realize(self, window) -> None:
         window.get_surface().connect("enter-monitor", self._on_enter_monitor)

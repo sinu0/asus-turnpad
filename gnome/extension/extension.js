@@ -3,6 +3,7 @@ import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import Clutter from 'gi://Clutter';
+import Meta from 'gi://Meta';
 import Cairo from 'cairo';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -67,6 +68,8 @@ export default class DialPadExtension extends Extension {
     enable() {
         this._signalId = 0;
         this._detailsSignalId = 0;
+        this._driverWatchId = 0;
+        this._unredirectBlocked = false;
         this._focusHandlerId = 0;
         // The focused window whose title is followed (SetActiveWindow).
         this._titleWindow = null;
@@ -133,10 +136,9 @@ export default class DialPadExtension extends Extension {
             this._watchStyle();
             this._loadAppearance();
             this._watchConfig();
+            this._createOverlay();
             this._connectDBus();
             this._connectFocus();
-            this._createOverlay();
-            this._fetchDetails();
         } catch (error) {
             log(`turnpad: unable to start overlay: ${error}`);
         }
@@ -356,6 +358,8 @@ export default class DialPadExtension extends Extension {
         for (const child of [this._pillIcon, this._pillTitle, this._pillValue])
             this._pill.add_child(child);
         Main.layoutManager.uiGroup.add_child(this._pill);
+        this._themeContext = St.ThemeContext.get_for_stage(global.stage);
+        this._scaleFactorId = this._themeContext.connect('notify::scale-factor', () => this._applyGeometry());
         this._monitorsId = Main.layoutManager.connect('monitors-changed', () => {
             this._monitor = null;
             this._pointer = null;
@@ -371,6 +375,11 @@ export default class DialPadExtension extends Extension {
         if (this._monitorsId) {
             Main.layoutManager.disconnect(this._monitorsId);
             this._monitorsId = 0;
+        }
+        this._blockUnredirect(false);
+        if (this._scaleFactorId) {
+            this._themeContext.disconnect(this._scaleFactorId);
+            this._scaleFactorId = 0;
         }
         if (!this._overlay)
             return;
@@ -436,7 +445,7 @@ export default class DialPadExtension extends Extension {
         const monitor = this._dialMonitor();
         if (!monitor)
             return;
-        const scale = this._appearance.scale;
+        const scale = this._scale();
         const look = this._look();
         this._lookKey = JSON.stringify(look);
         const { x, y, width, height } = overlayPlacement(monitor, scale, look.position, look.custom,
@@ -455,8 +464,20 @@ export default class DialPadExtension extends Extension {
         this._updateSubmenu();
     }
 
+    // Where the monitors are measured in physical pixels (GNOME without
+    // fractional scaling) the Shell scales its own actors by this factor.
+    // St scales CSS lengths and icon sizes itself, not positions and sizes.
+    _scaleFactor() {
+        return this._themeContext?.scale_factor ?? 1;
+    }
+
+    _scale() {
+        return this._appearance.scale * this._scaleFactor();
+    }
+
     _look() {
-        return effectiveLook(this._appearance, this._details.look);
+        const look = effectiveLook(this._appearance, this._details.look);
+        return { ...look, pointerGap: look.pointerGap * this._scaleFactor() };
     }
 
     // --- pill -------------------------------------------------------------
@@ -471,7 +492,7 @@ export default class DialPadExtension extends Extension {
         const content = pillContent(this._view());
         // The driver signals every few degrees; restyle only on a change.
         const pointer = this._dialPointer();
-        const key = JSON.stringify([content, scale, palette.surfaceTop, palette.rim, palette.text, this._lookKey,
+        const key = JSON.stringify([content, this._scale(), palette.surfaceTop, palette.rim, palette.text, this._lookKey,
             monitor.x, monitor.y, monitor.width, monitor.height, pointer]);
         if (key === this._pillKey)
             return;
@@ -492,7 +513,7 @@ export default class DialPadExtension extends Extension {
         this._pillValue.set_style(`color: ${rgba(content.color)}; font-weight: bold; font-size: ${fontSize}px;`);
         const [, width] = pill.get_preferred_width(-1);
         const [, height] = pill.get_preferred_height(width);
-        const { x, y } = pillPlacement(monitor, scale, this._look(), width, height, pointer);
+        const { x, y } = pillPlacement(monitor, this._scale(), this._look(), width, height, pointer);
         pill.set_position(monitor.x + x, monitor.y + y);
     }
 
@@ -510,7 +531,7 @@ export default class DialPadExtension extends Extension {
             this._closeSubmenu();
             return;
         }
-        const scale = this._appearance.scale;
+        const scale = this._scale();
         const size = submenuSize(submenu.items.length, this._appearance.show_hints);
         const dial = this._dialPlacement;
         const placement = submenuPlacement(monitor, dial, scale, size, submenu.preferRight);
@@ -552,7 +573,7 @@ export default class DialPadExtension extends Extension {
         list.remove_all_transitions();
         list.ease({
             opacity: 0,
-            translation_x: (this._listSide === 'right' ? -1 : 1) * Math.round(LIST_SLIDE * this._appearance.scale / 2),
+            translation_x: (this._listSide === 'right' ? -1 : 1) * Math.round(LIST_SLIDE * this._scale() / 2),
             duration: LIST_CLOSE_MS,
             mode: Clutter.AnimationMode.EASE_IN_QUAD,
             onComplete: () => {
@@ -570,7 +591,7 @@ export default class DialPadExtension extends Extension {
             this._listIconKey = key;
             this._listIcons.destroy_all_children();
             for (const row of rows) {
-                const icon = new St.Icon({ gicon: this._gicon(row.title, row.configured), icon_size: row.size });
+                const icon = new St.Icon({ gicon: this._gicon(row.title, row.configured), icon_size: this._iconSize(row.size) });
                 icon.set_position(row.x, row.y);
                 this._listIcons.add_child(icon);
             }
@@ -588,6 +609,10 @@ export default class DialPadExtension extends Extension {
         this._detailsSignalId = Gio.DBus.session.signal_subscribe(
             BUS_NAME, BUS_IFACE, 'OverlayDetails', BUS_PATH, null,
             Gio.DBusSignalFlags.NONE, this._onOverlayDetails.bind(this));
+        // Details now and whenever the driver (re)starts.
+        this._driverWatchId = Gio.bus_watch_name_on_connection(
+            Gio.DBus.session, BUS_NAME, Gio.BusNameWatcherFlags.NONE,
+            () => this._fetchDetails(), () => this._onDriverGone());
     }
 
     _disconnectDBus() {
@@ -597,6 +622,21 @@ export default class DialPadExtension extends Extension {
                 this[key] = 0;
             }
         }
+        if (this._driverWatchId) {
+            Gio.bus_unwatch_name(this._driverWatchId);
+            this._driverWatchId = 0;
+        }
+    }
+
+    // A driver that stops while the finger is down would leave the dial on
+    // screen; nothing touches any more.
+    _onDriverGone() {
+        const { enabled, touching } = this._state;
+        if (!enabled)
+            return;
+        this._state.enabled = false;
+        this._state.touching = false;
+        this._updateVisibility(enabled, touching);
     }
 
     _fetchDetails() {
@@ -645,11 +685,6 @@ export default class DialPadExtension extends Extension {
             if (details && typeof details === 'object')
                 Object.assign(this._details, details);
         } catch (_) {}
-    }
-
-    _onOverlayDetails(_conn, _sender, _path, _iface, _signal, params) {
-        const [json] = params.deepUnpack();
-        this._mergeDetails(json);
         if (JSON.stringify(this._look()) !== this._lookKey) {
             this._applyGeometry();
             // Another profile or function may show the pill instead of the
@@ -660,6 +695,10 @@ export default class DialPadExtension extends Extension {
         this._layers?.update();
         this._updatePill();
         this._updateSubmenu();
+    }
+
+    _onOverlayDetails(_conn, _sender, _path, _iface, _signal, params) {
+        this._mergeDetails(params.deepUnpack()[0]);
     }
 
     _onOverlayState(_conn, _sender, _path, _iface, _signal, params) {
@@ -772,6 +811,7 @@ export default class DialPadExtension extends Extension {
         }
         const wasShown = this._shown && this._shownActor === actor;
         this._shown = true;
+        this._blockUnredirect(true);
         this._shownActor = actor;
         if (wasShown && !touchStarted)
             return;
@@ -800,8 +840,23 @@ export default class DialPadExtension extends Extension {
             onComplete: () => {
                 if (!this._shown || this._shownActor !== actor)
                     actor.visible = false;
+                if (!this._shown)
+                    this._blockUnredirect(false);
             },
         });
+    }
+
+    // The compositor may show a fullscreen window without painting anything
+    // over it; not while the dial is on screen (as osdWindow.js of the Shell).
+    _blockUnredirect(block) {
+        if (block === this._unredirectBlocked)
+            return;
+        this._unredirectBlocked = block;
+        const action = block ? 'disable_unredirect' : 'enable_unredirect';
+        if (Meta[`${action}_for_display`])  // GNOME 45-47
+            Meta[`${action}_for_display`](global.display);
+        else
+            global.compositor[action]();
     }
 
     // Visibility "fade": after a moment of touching, fade so what lies
@@ -853,10 +908,15 @@ export default class DialPadExtension extends Extension {
         return {
             state: this._state,
             details: this._details,
-            appearance: this._appearance,
+            appearance: { ...this._appearance, scale: this._scale() },
             accent: this._accent,
             skin: this._skin,
         };
+    }
+
+    // St multiplies it by the factor again.
+    _iconSize(size) {
+        return Math.round(size / this._scaleFactor());
     }
 
     _gicon(title, configured) {
@@ -890,7 +950,7 @@ export default class DialPadExtension extends Extension {
             for (const entry of menu) {
                 const icon = new St.Icon({
                     gicon: this._gicon(entry.title, entry.configured),
-                    icon_size: entry.size,
+                    icon_size: this._iconSize(entry.size),
                     style_class: 'dialpad-segment-icon',
                 });
                 icon.set_position(entry.x, entry.y);
@@ -913,7 +973,7 @@ export default class DialPadExtension extends Extension {
             return;
         const [x, y] = this._dialOrigin;
         icon.gicon = this._gicon(center.title, center.configured);
-        icon.icon_size = center.size;
+        icon.icon_size = this._iconSize(center.size);
         icon.set_style(this._cssColor(center.color));
         icon.set_position(x + center.x, y + center.y);
     }

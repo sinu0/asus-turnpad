@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -68,6 +69,9 @@ class ProtocolTests(unittest.TestCase):
         got = buffer.feed(b'\xff\xfe\n not json \n[1, 2]\n\n{"ok": 1}\n')
         self.assertEqual(got, [{"ok": 1}])
         self.assertEqual(buffer.skipped, 3)
+
+    def test_line_buffer_skips_a_line_nested_too_deeply(self):
+        self.assertEqual(protocol.LineBuffer().feed(b"[" * 65000 + b'\n{"ok": 1}\n'), [{"ok": 1}])
 
     def test_line_buffer_overflow(self):
         buffer = protocol.LineBuffer()
@@ -377,6 +381,12 @@ class RunnerTests(unittest.TestCase):
             ("wm.call_menu_pie", "INVOKE_DEFAULT", {"name": "VIEW3D_MT_shading_pie"}),
             ("wm.call_menu", "INVOKE_DEFAULT", {"name": "VIEW3D_MT_add"}),
         ])
+
+    def test_a_renamed_menu_is_called_by_the_name_this_blender_has(self):
+        command = catalog.BY_ID["sculpt.pie_automasking"]
+        renamed = catalog.RENAMED_MENUS[command.target]
+        self.assertEqual(catalog.menu_name(command, types.SimpleNamespace()), command.target)
+        self.assertEqual(catalog.menu_name(command, types.SimpleNamespace(**{renamed: object})), renamed)
 
     def test_properties_come_from_the_catalog(self):
         window_with(fake_bpy.Area("VIEW_3D"))

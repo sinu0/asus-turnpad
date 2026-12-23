@@ -241,6 +241,12 @@ class DriverFollowing(unittest.TestCase):
         self.feed()
         self.assertEqual(self.service.settings.accent, "")
 
+    def test_a_lost_device_releases_the_held_key(self):
+        self.service.device.close = lambda: None
+        self.service.ui.held["down"] = 1.0
+        self.service._device_lost("unplugged")
+        self.assertEqual(self.service.ui.held, {})
+
     def test_catalog_names_the_app_faces(self):
         self.feed()
         before = self.service.catalog_version

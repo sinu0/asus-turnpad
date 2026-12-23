@@ -55,7 +55,7 @@ def _operator(path):
 
 def _execute(command):
     if command.kind == "pie":
-        return bpy.ops.wm.call_menu_pie("INVOKE_DEFAULT", name=command.target)
+        return bpy.ops.wm.call_menu_pie("INVOKE_DEFAULT", name=catalog.menu_name(command, bpy.types))
     if command.kind == "menu":
         return bpy.ops.wm.call_menu("INVOKE_DEFAULT", name=command.target)
     mode = "INVOKE_DEFAULT" if command.kind == "op" else "EXEC_DEFAULT"
