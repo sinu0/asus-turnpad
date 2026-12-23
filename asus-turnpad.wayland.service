@@ -19,15 +19,12 @@ RestartSec=1
 # The script logs to the journal directly
 StandardOutput=null
 StandardError=null
-Environment="DISPLAY=$DISPLAY"
-Environment="WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
-Environment="DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS"
-Environment="XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
-Environment="XDG_SESSION_TYPE=$XDG_SESSION_TYPE"
+# The display variables, unless the session hands them over (install_common.sh).
+$SESSION_ENV_LINES
 Environment="PATH=/usr/sbin:/usr/bin:/bin"
 $LOG_ENV_LINE
 
 [Install]
-# default.target covers sessions without graphical-session.target
+# default.target is added for sessions without graphical-session.target
 # (for example sway or Hyprland started without a session manager).
-WantedBy=default.target graphical-session.target
+WantedBy=$WANTED_BY

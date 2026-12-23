@@ -29,8 +29,10 @@ the corner LED. Both can be handled without code changes:
    DialPad, adjust the activation area (width / height, top-right corner) on
    the same page.
 4. **Overlay.** On GNOME 45–51 the Shell extension draws the dial (tested on
-   GNOME 51 only). Other desktops use the original PySide overlay service
-   `asus-turnpad-ui.service`.
+   GNOME 51 only). Other Wayland desktops use the layer-shell dial
+   (`asus-turnpad-overlay.service`), X11 sessions the original PySide window
+   (`asus-turnpad-ui.service`). See
+   [the dial on your desktop](INSTALL.md#the-on-screen-dial-on-your-desktop).
 
 If the corner LED does not light up, the touchpad probably needs the other
 I2C address: the driver uses `0x38` for `ASUF1416`, `ASUF1205` and

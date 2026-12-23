@@ -16,10 +16,8 @@ echo
 
 if [ -z "$COACTIVATOR_KEY" ] && [ "$INTERACTIVE" != "1" ]; then
     # Can be changed later in the settings app (Behaviour -> Activation).
-    COACTIVATOR_KEY="None"
-fi
-
-if [ -z "$COACTIVATOR_KEY" ]; then
+    echo "Not asked: a key chosen earlier stays, otherwise there is none."
+elif [ -z "$COACTIVATOR_KEY" ]; then
     PS3="Please enter your choice: "
     OPTIONS=("None" "Shift" "Control" "Alt" "Quit")
     select SELECTED_OPT in "${OPTIONS[@]}"; do
@@ -38,10 +36,19 @@ if [ -z "$COACTIVATOR_KEY" ]; then
     done
 fi
 
-echo
-echo "Selected co-activator key: $COACTIVATOR_KEY"
+if [ -n "$COACTIVATOR_KEY" ]; then
+    echo
+    echo "Selected co-activator key: $COACTIVATOR_KEY"
+fi
 
-if [ "$COACTIVATOR_KEY" != "None" ]; then
+if [ "$COACTIVATOR_KEY" == "None" ]; then
+
+    # Clears the key of an earlier installation.
+    if [ -f "$CONFIG_FILE_PATH" ]; then
+        sed -i "s/top_right_icon_coactivator_key.*/top_right_icon_coactivator_key =/" "$CONFIG_FILE_PATH"
+    fi
+
+elif [ -n "$COACTIVATOR_KEY" ]; then
 
     echo "Applying co-activator key ($COACTIVATOR_KEY) to config file..."
 

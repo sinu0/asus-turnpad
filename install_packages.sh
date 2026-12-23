@@ -14,7 +14,8 @@
 # Groups (PACKAGES_<names>_<group> below):
 #   required   driver: python-libevdev, PyGObject (Gio, GLib), libxkbcommon,
 #              i2c-tools; settings app: GTK 4, Libadwaita, pycairo, librsvg;
-#              installer: curl and xmllint (layout lookup), envsubst (services).
+#              installer: envsubst (services), curl (Debian and Ubuntu only,
+#              install_bundled_layer_shell.sh).
 #              GLib's typelibs (GLibUnix for overlay/layer_shell.py) come
 #              with PyGObject everywhere.
 #   x11       xinput (touchpad on/off follows the X11 device state)
@@ -47,7 +48,7 @@ PLASMA_VER=${PLASMA_VER:-6}  # default to plasma 6 for modern systems
 
 # Debian, Ubuntu
 PACKAGES_apt_required="python3 python3-libevdev python3-gi python3-gi-cairo python3-cairo libxkbcommon0 i2c-tools
-    gir1.2-gtk-4.0 gir1.2-adw-1 curl libxml2-utils gettext-base"
+    gir1.2-gtk-4.0 gir1.2-adw-1 curl gettext-base"
 PACKAGES_apt_x11="xinput"
 PACKAGES_apt_plasma="qdbus-qt$PLASMA_VER"
 PACKAGES_apt_optional="python3-pyatspi python3-periphery gir1.2-rsvg-2.0"
@@ -61,7 +62,7 @@ PACKAGES_apt_screen="python3-usb"
 # Fedora, also immutable Fedora (rpm-ostree) and yum; gobject-introspection
 # has the cairo and DBus typelibs that GTK, Rsvg and pyatspi load.
 PACKAGES_dnf_required="python3 python3-libevdev python3-gobject python3-cairo gobject-introspection libxkbcommon i2c-tools
-    gtk4 libadwaita librsvg2 curl libxml2 gettext-envsubst"
+    gtk4 libadwaita librsvg2 gettext-envsubst"
 PACKAGES_dnf_x11="xinput"
 PACKAGES_dnf_plasma="qt$PLASMA_VER-qttools"
 PACKAGES_dnf_optional="python3-pyatspi"
@@ -74,7 +75,7 @@ PACKAGES_dnf_screen="python3-pyusb"
 
 # Arch Linux (the Arch package in packaging/arch is the better way there)
 PACKAGES_pacman_required="python python-libevdev python-gobject python-cairo libxkbcommon i2c-tools
-    gtk4 libadwaita librsvg curl libxml2 gettext"
+    gtk4 libadwaita librsvg gettext"
 PACKAGES_pacman_x11="xorg-xinput"
 PACKAGES_pacman_plasma="qt$PLASMA_VER-tools"
 PACKAGES_pacman_optional="python-atspi"
@@ -87,7 +88,7 @@ PACKAGES_pacman_screen="python-pyusb"
 
 # openSUSE
 PACKAGES_zypper_required="python3 python3-libevdev python3-gobject python3-gobject-cairo python3-cairo libxkbcommon0 i2c-tools
-    typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 typelib-1_0-Rsvg-2_0 curl libxml2-tools envsubst"
+    typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 typelib-1_0-Rsvg-2_0 envsubst"
 PACKAGES_zypper_x11="xinput"
 PACKAGES_zypper_plasma="qt$PLASMA_VER-tools-qdbus"
 PACKAGES_zypper_optional="python3-atspi"
@@ -100,7 +101,7 @@ PACKAGES_zypper_screen="python3-pyusb"
 
 # Void Linux (names checked, not installed; no pywayland there)
 PACKAGES_xbps_required="python3 python3-libevdev python3-gobject python3-cairo libxkbcommon i2c-tools
-    gtk4 libadwaita librsvg curl libxml2 gettext"
+    gtk4 libadwaita librsvg gettext"
 PACKAGES_xbps_x11="xinput"
 PACKAGES_xbps_plasma="qt$PLASMA_VER-tools"
 PACKAGES_xbps_optional="python3-atspi"
@@ -113,7 +114,7 @@ PACKAGES_xbps_screen="python3-usb"
 
 # Gentoo (names checked, not installed)
 PACKAGES_portage_required="dev-lang/python dev-python/libevdev dev-python/pygobject dev-python/pycairo x11-libs/libxkbcommon sys-apps/i2c-tools
-    gui-libs/gtk gui-libs/libadwaita gnome-base/librsvg net-misc/curl dev-libs/libxml2 sys-devel/gettext"
+    gui-libs/gtk gui-libs/libadwaita gnome-base/librsvg sys-devel/gettext"
 PACKAGES_portage_x11="x11-apps/xinput"
 PACKAGES_portage_plasma="dev-qt/qttools"
 PACKAGES_portage_optional="dev-python/pyatspi"
@@ -126,7 +127,7 @@ PACKAGES_portage_screen="dev-python/pyusb"
 
 # Solus (names checked, not installed; no xcffib there)
 PACKAGES_eopkg_required="python3 python-libevdev python-gobject python-cairo libxkbcommon i2c-tools
-    libgtk-4 libadwaita librsvg curl libxml2 gettext"
+    libgtk-4 libadwaita librsvg gettext"
 PACKAGES_eopkg_x11="xinput"
 PACKAGES_eopkg_plasma="qt$PLASMA_VER-tools"
 PACKAGES_eopkg_optional="pyatspi2"

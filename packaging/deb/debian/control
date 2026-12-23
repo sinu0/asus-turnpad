@@ -29,6 +29,8 @@ Recommends:
  gnome-shell,
  gir1.2-gtk4layershell-1.0,
  python3-usb,
+ python3-xlib,
+ python3-xcffib,
 Description: Dial for ASUS DialPads, any touchpad, a mouse or a 3Dconnexion SpaceMouse
  Turnpad turns the DialPad of ASUS laptops, any other touchpad, a mouse
  with a wheel or a 3Dconnexion SpaceMouse into a dial: a radial menu of

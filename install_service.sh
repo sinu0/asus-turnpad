@@ -9,21 +9,27 @@ source install_paths.sh
 source install_packages.sh
 
 if [ -z "$LAYOUT_NAME" ]; then
-    LAYOUT_NAME="asusvivobook16x"
+    LAYOUT_NAME=$(installed_layout)
+    # "auto": the driver picks the layout of this laptop (layout_detect.py).
+    LAYOUT_NAME=${LAYOUT_NAME:-auto}
 fi
 if [ -z "$USER_INTERFACE" ]; then
     USER_INTERFACE=1
 fi
 
-# install_unit <template> <installed name>: fills in the paths and the
-# session environment and places the user service.
+# install_unit <template> <installed name>: fills in the paths and what the
+# session does not provide itself, and places the user service.
 install_unit() {
     local template=$1
     local name=$2
+    local display_variables="DISPLAY WAYLAND_DISPLAY"
+    [ "$XDG_SESSION_TYPE" == "x11" ] && display_variables="DISPLAY XAUTHORITY"
+    # default.target covers sessions without graphical-session.target.
+    local wanted_by="default.target graphical-session.target"
+    session_has_target && wanted_by="graphical-session.target"
     PYTHON=$PYTHON INSTALL_DIR_PATH=$INSTALL_DIR_PATH LAYOUT_NAME=$LAYOUT_NAME CONFIG_FILE_DIR_PATH="$CONFIG_FILE_DIR_PATH/" \
-    DISPLAY=$DISPLAY WAYLAND_DISPLAY=$WAYLAND_DISPLAY XAUTHORITY=$XAUTHORITY XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR \
-    XDG_SESSION_TYPE=$XDG_SESSION_TYPE DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS LOG_ENV_LINE=$LOG_ENV_LINE \
-        envsubst '$PYTHON $INSTALL_DIR_PATH $LAYOUT_NAME $CONFIG_FILE_DIR_PATH $DISPLAY $WAYLAND_DISPLAY $XAUTHORITY $XDG_RUNTIME_DIR $XDG_SESSION_TYPE $DBUS_SESSION_BUS_ADDRESS $LOG_ENV_LINE' \
+    SESSION_ENV_LINES=$(session_environment $display_variables XDG_SESSION_TYPE) LOG_ENV_LINE=$LOG_ENV_LINE WANTED_BY=$wanted_by \
+        envsubst '$PYTHON $INSTALL_DIR_PATH $LAYOUT_NAME $CONFIG_FILE_DIR_PATH $SESSION_ENV_LINES $LOG_ENV_LINE $WANTED_BY' \
         < "$template" > "$SERVICE_INSTALL_DIR_PATH/$name"
 }
 
@@ -35,7 +41,8 @@ start_unit() {
         return
     fi
     systemctl --user daemon-reload || { echo "Something went wrong when reloading the systemd user manager"; exit 1; }
-    systemctl --user enable "$name" || { echo "Something went wrong when enabling $name"; exit 1; }
+    # reenable: drops the links of an earlier unit with other targets.
+    systemctl --user reenable "$name" || { echo "Something went wrong when enabling $name"; exit 1; }
     systemctl --user restart "$name" || { echo "Something went wrong when starting $name"; exit 1; }
     echo "$name enabled and started"
 }
@@ -59,8 +66,6 @@ if ask "Do you want install systemctl service(s)?" y; then
     echo "env var DISPLAY: $DISPLAY"
     echo "env var WAYLAND_DISPLAY: $WAYLAND_DISPLAY"
     echo "env var XAUTHORITY: $XAUTHORITY"
-    echo "env var XDG_RUNTIME_DIR: $XDG_RUNTIME_DIR"
-    echo "env var DBUS_SESSION_BUS_ADDRESS: $DBUS_SESSION_BUS_ADDRESS"
     echo "env var XDG_SESSION_TYPE: $XDG_SESSION_TYPE"
 
     # with no gdm is env var XDG_SESSION_TYPE tty - https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/185

@@ -5,8 +5,12 @@
 # uinput: the virtual keyboard and mouse that send the dial's actions.
 SUBSYSTEM=="misc", KERNEL=="uinput", OPTIONS+="static_node=uinput", TAG+="uaccess", GROUP="uinput", MODE="0660"
 
-# I2C buses: switching the DialPad and its light (fallback).
-ACTION!="remove", SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", TAG+="uaccess", GROUP="i2c", MODE="0660"
+# I2C buses: switching the DialPad and its light (fallback). The logged-in user
+# gets the bus controllers touchpads sit on (Synopsys DesignWare on Intel and
+# AMD), not the SMBus or the graphics card's buses; the group i2c gets every
+# bus, as with the i2c-tools packages.
+ACTION!="remove", SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", GROUP="i2c", MODE="0660"
+ACTION!="remove", SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", DRIVERS=="i2c_designware|i2c-designware-pci", TAG+="uaccess"
 
 # hidraw of the touchpads the driver recognises (ASCE, ASCF, ASCP, ASUE, ASUF,
 # ASUP, ELAN, see PORTING.md): switching the DialPad and its light.

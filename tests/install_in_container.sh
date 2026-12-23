@@ -46,11 +46,11 @@ rm -rf "$HOME_DIR/turnpad/.git"
 chown -R "$TESTER:" "$HOME_DIR/turnpad"
 
 DESKTOP=GNOME
+SESSION_TYPE=wayland
 as_tester() {
-    # A Wayland session of $DESKTOP as install.sh sees it; the layout is
-    # given so the installer does not look the laptop up online.
-    sudo -u "$TESTER" -H env INSTALL_IN_CONTAINER=1 LAYOUT_NAME=proartp16 \
-        XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP="$DESKTOP" XDG_RUNTIME_DIR=/tmp \
+    # A Wayland session of $DESKTOP as install.sh sees it.
+    sudo -u "$TESTER" -H env INSTALL_IN_CONTAINER=1 \
+        XDG_SESSION_TYPE="$SESSION_TYPE" XDG_CURRENT_DESKTOP="$DESKTOP" XDG_RUNTIME_DIR=/tmp \
         bash -c "cd ~/turnpad && $1"
 }
 UNITS="$HOME_DIR/.config/systemd/user"
@@ -87,7 +87,8 @@ for path in "$APP/dialpad.py" "$APP/layout_detect.py" "$APP/config_app/main.py" 
     /etc/udev/rules.d/70-asus-turnpad-i2c-dev.rules /etc/udev/rules.d/70-asus-turnpad-screen.rules /etc/modules-load.d/asus-turnpad.conf; do
     test -e "$path" || { echo "missing: $path"; exit 1; }
 done
-grep -q "ExecStart=$PY $APP/dialpad.py proartp16 $HOME_DIR/.config/asus-turnpad/" \
+# The layout found for the computer that runs the test, otherwise the driver's choice.
+grep -qE "ExecStart=$PY $APP/dialpad.py (auto|proartp16|asusvivobook16x|zenbookpro14) $HOME_DIR/.config/asus-turnpad/" \
     "$HOME_DIR/.config/systemd/user/asus-turnpad.service" \
     || { grep ExecStart "$HOME_DIR/.config/systemd/user/asus-turnpad.service"; echo "the service does not run $PY"; exit 1; }
 id -nG "$TESTER" | tr ' ' '\n' | grep -qx input
@@ -192,14 +193,25 @@ test -d "$HOME_DIR/.config/asus-turnpad" || { echo "settings were removed"; exit
 
 echo "== install.sh on sway: the layer-shell dial instead of the legacy window"
 DESKTOP=sway
+# sway from a text console: no graphical-session.target, session type "tty".
+SESSION_TYPE=tty
 # The legacy window's Wayland service of an earlier install goes.
 mkdir -p "$UNITS"
 printf '[Service]\nExecStart=%s %s/dialpad_ui.py\nEnvironment="WAYLAND_DISPLAY=wayland-0"\n' "$PY" "$APP" \
     > "$UNITS/asus-turnpad-ui.service"
+# The driver's service of an earlier install, with a layout the user chose.
+printf '[Service]\nExecStart=%s %s/dialpad.py zenbookpro14 %s/.config/asus-turnpad/\n' "$PY" "$APP" "$HOME_DIR" \
+    > "$UNITS/asus-turnpad.service"
 chown -R "$TESTER:" "$HOME_DIR/.config"
 as_tester "bash install.sh" > /tmp/install-sway.log 2>&1 || { tail -40 /tmp/install-sway.log; echo "install.sh failed"; exit 1; }
 grep -q "Installation finished successfully" /tmp/install-sway.log || { tail -40 /tmp/install-sway.log; exit 1; }
 test ! -e "$UNITS/asus-turnpad-ui.service" || { echo "the legacy window's service is installed on Wayland"; exit 1; }
+for line in "ExecStart=$PY $APP/dialpad.py zenbookpro14 $HOME_DIR/.config/asus-turnpad/" \
+    'Environment="XDG_SESSION_TYPE=wayland"' "WantedBy=default.target graphical-session.target"; do
+    grep -qxF "$line" "$UNITS/asus-turnpad.service" || { cat "$UNITS/asus-turnpad.service"; echo "missing in the driver's service: $line"; exit 1; }
+done
+as_tester "bash install_service.sh" >/dev/null 2>&1
+grep -q "dialpad.py zenbookpro14 " "$UNITS/asus-turnpad.service" || { echo "install_service.sh changed the layout"; exit 1; }
 # Ubuntu 24.04 does not package gtk4-layer-shell: install.sh unpacks Ubuntu's
 # newer one into the program directory (install_bundled_layer_shell.sh).
 BUNDLE="$APP/lib/gtk4-layer-shell"
