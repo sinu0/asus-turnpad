@@ -301,6 +301,16 @@ class DistributionPackagesTest(unittest.TestCase):
                     self.assertNotRegex(text, r"/\.env\b")
         self.assertEqual(sorted(ROOT.glob("requirements*.txt")), [])
 
+    def test_updates_restart_every_service(self):
+        for message in ("arch/asus-turnpad.install", "deb/debian/postinst", "rpm/asus-turnpad.spec"):
+            with self.subTest(message=message):
+                self.assertIn("'systemctl --user try-restart asus-turnpad asus-turnpad-overlay asus-turnpad-screen'",
+                              (ROOT / "packaging" / message).read_text())
+        # start would leave the old program running.
+        for script in ("install_service.sh", "install_screen.sh", "packaging/asus-turnpad-setup", "packaging/arch/build.sh"):
+            with self.subTest(script=script):
+                self.assertNotRegex((ROOT / script).read_text(), r"systemctl --user start\b")
+
     def test_packages_require_what_the_installer_requires(self):
         packaging = ROOT / "packaging"
         groups = package_groups()

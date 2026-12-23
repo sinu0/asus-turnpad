@@ -87,7 +87,7 @@ if [ "$1" -eq 1 ]; then
     echo "    then log out and back in."
     echo
 else
-    echo "==> Restart the driver with 'systemctl --user restart asus-turnpad'; a new GNOME extension loads at the next login."
+    echo "==> Restart Turnpad with 'systemctl --user try-restart asus-turnpad asus-turnpad-overlay asus-turnpad-screen'; a new GNOME extension loads at the next login."
 fi
 
 %preun

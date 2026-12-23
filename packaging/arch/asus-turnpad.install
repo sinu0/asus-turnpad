@@ -11,7 +11,7 @@ post_install() {
 
 post_upgrade() {
     modprobe -a uinput i2c-dev 2>/dev/null
-    echo "==> Restart the driver with 'systemctl --user restart asus-turnpad'; a new GNOME extension loads at the next login."
+    echo "==> Restart Turnpad with 'systemctl --user try-restart asus-turnpad asus-turnpad-overlay asus-turnpad-screen'; a new GNOME extension loads at the next login."
 }
 
 pre_remove() {
