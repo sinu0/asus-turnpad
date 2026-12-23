@@ -1,11 +1,14 @@
 """The physical ASUS Dial: finding its hidraw node, its reports, tap and hold."""
 
+import ast
 import os
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 import physical_dial  # noqa: E402
 
@@ -74,6 +77,101 @@ class ButtonTest(unittest.TestCase):
         self.assertEqual(button.poll(0.5, 0.5), "hold")
         self.assertIsNone(button.poll(0.9, 0.5))
         self.assertIsNone(button.update(False, 1.0))
+
+
+class ListenerTest(unittest.TestCase):
+    """listen_physical_dial_events() of dialpad.py with a scripted device: each
+    pass of the loop takes one step (bytes = a report, an OSError, None = nothing)
+    and 0.05 s."""
+
+    def run_loop(self, steps, find=lambda: "/dev/hidraw1", opens=None, pending=lambda: False, room=lambda: True):
+        with open(os.path.join(ROOT, "dialpad.py"), encoding="utf-8") as source:
+            tree = ast.parse(source.read())
+        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "listen_physical_dial_events"]
+        steps = list(steps)
+        log, clock, closed, opened = [], [100.0], [], []
+        opens = list(opens or [])
+
+        def select(read, _write, _error, timeout):
+            clock[0] += timeout
+            if not steps:
+                driver["stop_threads"] = True
+            elif read and steps[0] is not None:
+                return read, [], []
+            else:
+                steps.pop(0)
+            return [], [], []
+
+        def read(_fd, _size):
+            step = steps.pop(0)
+            if isinstance(step, OSError):
+                raise step
+            return step
+
+        def open_node(path, _flags):
+            problem = opens.pop(0) if opens else None
+            if problem:
+                raise problem
+            opened.append((path, clock[0]))
+            return 9
+
+        def note(text, *args):
+            log.append(text % args)
+
+        done = []
+        driver = {
+            "physical_dial": SimpleNamespace(
+                DialButton=physical_dial.DialButton, parse_report=physical_dial.parse_report,
+                REPORT_SIZE=physical_dial.REPORT_SIZE, find_hidraw=find),
+            "os": SimpleNamespace(open=open_node, read=read, close=closed.append, O_RDONLY=0, O_NONBLOCK=0),
+            "select": SimpleNamespace(select=select), "time": lambda: clock[0],
+            "log": SimpleNamespace(info=lambda *_args: None, error=note),
+            "stop_threads": False, "center_hold_time": 0.5,
+            "action_queue": SimpleNamespace(empty=room), "enqueue_action": lambda job: job(),
+            "driver_updates_pending": pending,
+            "process_pending_driver_updates": lambda: done.append("updates"),
+            "physical_dial_event": lambda *args: done.append(args),
+            "physical_dial_rested": lambda: done.append("rested"),
+        }
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "dialpad.py", "exec"), driver)
+        driver["listen_physical_dial_events"]()
+        self.assertEqual(len(closed), len(opened))
+        return done, opened, log
+
+    def test_a_lost_knob_is_found_again_under_its_new_number(self):
+        nodes = ["/dev/hidraw1", None, "/dev/hidraw4"]
+        done, opened, log = self.run_loop(
+            [bytes([1, 1, 0, 0]), OSError(19, "No such device")] + [None] * 100 + [bytes([1, 0, 1, 0])],
+            find=lambda: nodes.pop(0))
+        self.assertEqual([path for path, _when in opened], ["/dev/hidraw1", "/dev/hidraw4"])
+        self.assertGreaterEqual(opened[1][1] - opened[0][1], 4)
+        # The press of the lost knob is forgotten: neither held nor tapped.
+        self.assertEqual([item for item in done if isinstance(item, tuple)], [(0, None, True), (1, None, False)])
+        self.assertEqual(len(log), 1)
+
+    def test_a_node_without_permission_is_tried_again_and_logged_once(self):
+        denied = [PermissionError(13, "Permission denied", "/dev/hidraw1") for _ in range(3)]
+        done, opened, log = self.run_loop([None] * 130 + [bytes([1, 0, 1, 0])], opens=denied)
+        self.assertEqual((len(opened), len(log)), (1, 1))
+        self.assertIn((1, None, False), done)
+
+    def test_updates_apply_while_the_knob_rests_but_not_while_it_is_pressed(self):
+        waiting = [True, True]
+        done, _opened, _log = self.run_loop([None] * 2, pending=lambda: bool(waiting) and waiting.pop())
+        self.assertEqual(done, ["updates"] * 2)
+        done, _opened, _log = self.run_loop([bytes([1, 1, 0, 0])] + [None] * 3, pending=lambda: True)
+        self.assertEqual(done, [(0, None, True)])
+
+    def test_resting_waits_for_the_actions_before_it(self):
+        # A launcher holds the action thread: the overlay still has to hide afterwards.
+        ticks = []
+
+        def room():
+            ticks.append(1)
+            return len(ticks) > 20
+
+        done, _opened, _log = self.run_loop([bytes([1, 0, 1, 0])] + [None] * 30, room=room)
+        self.assertEqual(done, [(1, None, False), "rested"])
 
 
 if __name__ == "__main__":

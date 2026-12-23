@@ -138,7 +138,8 @@ def gnome(_context: Context) -> WindowInfo:
 
 @backend("niri", ("wayland",))
 def niri(_context: Context) -> WindowInfo:
-    window = json.loads(_output(["niri", "msg", "--json", "focused-window"]))
+    # null = no window has the focus (an empty workspace).
+    window = json.loads(_output(["niri", "msg", "--json", "focused-window"])) or {}
     pid = window.get("pid")
     return (binary_from_pid(pid) if pid else None), window.get("title")
 

@@ -2,10 +2,15 @@
 fake session bus (nothing is loaded into a real KWin)."""
 
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -14,6 +19,13 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH  # noqa: E402
 from desktop import kwin_script  # noqa: E402
 import test_driver_state  # noqa: E402
+
+try:
+    from gi.repository import Gio, GLib
+except ImportError:
+    Gio = None
+
+DBUS_DAEMON = shutil.which("dbus-daemon")
 
 
 class FakeBus:
@@ -150,6 +162,41 @@ class SafetyTest(unittest.TestCase):
         link.symlink_to(target)
         with self.assertRaises(PermissionError):
             kwin_script.KWinScript(FakeBus(), link / "kwin-active-window.js").load()
+
+
+@unittest.skipIf(Gio is None or DBUS_DAEMON is None, "needs PyGObject and dbus-daemon")
+class WatchTest(unittest.TestCase):
+    def test_the_script_is_loaded_when_kwin_starts_and_again_after_a_restart(self):
+        # On a private bus, never the session's.
+        daemon = subprocess.Popen([DBUS_DAEMON, "--session", "--nofork", "--print-address"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (daemon.terminate(), daemon.wait(5), daemon.stdout.close()))
+        address = daemon.stdout.readline().strip()
+
+        def connect():
+            return Gio.DBusConnection.new_for_address_sync(
+                address, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+
+        def name(bus, method, *args):
+            bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", method,
+                          GLib.Variant("(su)" if len(args) == 2 else "(s)", args), None, Gio.DBusCallFlags.NONE, 2000, None)
+
+        def loads(count):
+            deadline = time.monotonic() + 5
+            while len(loaded) < count and time.monotonic() < deadline:
+                GLib.MainContext.default().iteration(False) or time.sleep(0.005)
+            return len(loaded)
+
+        loaded, kwin, watching = [], connect(), connect()
+        self.addCleanup(lambda: (kwin.close_sync(None), watching.close_sync(None)))
+        with mock.patch("desktop.active_window._session_connection", lambda: watching):
+            kwin_script.watch_kwin(lambda: loaded.append(threading.current_thread().name))
+        name(kwin, "RequestName", "org.kde.KWin", 4)
+        self.assertEqual(loads(1), 1)
+        name(kwin, "ReleaseName", "org.kde.KWin")
+        name(kwin, "RequestName", "org.kde.KWin", 4)
+        self.assertEqual(loads(2), 2)
+        # Loading waits for replies: never in the loop that serves the driver's own D-Bus calls.
+        self.assertEqual(loaded, ["dialpad-kwin"] * 2)
 
 
 class DriverHookTest(unittest.TestCase):

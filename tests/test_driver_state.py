@@ -95,6 +95,11 @@ STATE_FUNCTIONS = {
     "profile_matches_window",
     "profile_exists_for_window",
     "overlay_enabled",
+    "driver_updates_pending",
+    "apply_polled_window",
+    "check_window",
+    "on_window_activated",
+    "_extract_app_info",
     "physical_dial_event",
     "physical_dial_state",
 }
@@ -139,6 +144,12 @@ def load_driver_state(shortcuts):
         "shortcuts_for_context": shortcuts_for_context,
         "window_binary": None,
         "window_title": None,
+        "focus_known": False,
+        "gesture_running": False,
+        "last_app": None,
+        "mouse_mode": False,
+        "spacemouse_mode": False,
+        "physical_dial_path": None,
         "xdg_session_type": "wayland",
         "multi_app_mode": None,
         "multi_app_mode_titles": None,
@@ -384,6 +395,95 @@ class SubmenuTest(unittest.TestCase):
         self.assertEqual(self.driver["title"], "Mute")
 
 
+class FocusedWindowTest(unittest.TestCase):
+    """The window poll, AT-SPI and the pushes from D-Bus: who names the application."""
+
+    setUp_state = DriverStateTest.setUp
+    KRITA, FILES = "/usr/bin/org.kde.krita", "/usr/bin/org.gnome.nautilus"
+
+    def setUp(self):
+        self.setUp_state()
+        self.driver.update(
+            driver_state_lock=threading.RLock(), config_status={"pending": False},
+            pending_active_application=None, pending_config_reload=False, pending_gui_config=None,
+            pending_calibration=None, pending_controls=[], pending_window_title=None,
+            pending_window_title_set=False, pending_context_refresh=False,
+            publish_driver_state=lambda: None,
+        )
+
+    def poll(self, *answers):
+        """check_window() for these (binary, title) answers."""
+        answers = list(answers)
+
+        def sleep(_seconds):
+            self.driver["stop_threads"] = not answers
+
+        self.driver.update(stop_threads=False, sleep=sleep, get_active_window_title=lambda: answers.pop(0))
+        self.driver["check_window"]()
+
+    def activate(self, name):
+        app = type("App", (), {"name": name})()
+        source = type("Frame", (), {"name": "window of " + name, "getApplication": lambda _self: app})()
+        self.driver["on_window_activated"](type("Event", (), {"detail1": 1, "source": source})())
+
+    def test_an_idle_touchpad_gets_the_new_application_at_once(self):
+        self.poll((self.KRITA, "a.kra"))
+        self.assertEqual(self.driver["app_name"], "org.kde.krita.desktop")
+        self.assertEqual(self.driver["window_title"], "a.kra")
+
+    def test_a_change_during_a_gesture_waits_for_its_end(self):
+        self.poll((self.KRITA, "a.kra"))
+        self.driver["process_pending_driver_updates"](gesture_idle=False)
+        self.poll((self.FILES, "Home"))
+        self.driver["process_pending_driver_updates"](gesture_idle=False)
+        self.assertEqual(self.driver["app_name"], "org.kde.krita.desktop")
+        self.driver["process_pending_driver_updates"]()
+        self.assertEqual(self.driver["app_name"], "org.gnome.Nautilus.desktop")
+        # The poll's title stays a polled one: the next poll replaces it.
+        self.assertEqual(self.driver["window_title"], "Home")
+        self.assertIsNone(self.driver["pushed_window_title"])
+
+    def test_focus_that_returns_during_a_gesture_changes_nothing(self):
+        self.poll((self.KRITA, ""))
+        self.driver["process_pending_driver_updates"](gesture_idle=False)
+        self.poll((self.FILES, ""), (self.KRITA, ""))
+        self.driver["process_pending_driver_updates"]()
+        self.assertEqual(self.driver["app_name"], "org.kde.krita.desktop")
+
+    def test_the_loops_that_wake_by_themselves_apply_it(self):
+        self.driver["physical_dial_path"] = "/dev/hidraw1"
+        self.poll((self.KRITA, ""))
+        self.assertIsNone(self.driver["app_name"])
+        self.assertTrue(self.driver["driver_updates_pending"]())
+        self.driver["process_pending_driver_updates"]()
+        self.assertEqual(self.driver["app_name"], "org.kde.krita.desktop")
+        self.assertFalse(self.driver["driver_updates_pending"]())
+
+    def test_at_spi_only_counts_where_nothing_else_answers(self):
+        self.poll((None, None))
+        self.activate("Krita")
+        self.assertEqual(self.driver["pending_active_application"], "krita")
+        # The poll still knows nothing: AT-SPI's title and application stay.
+        self.driver["process_pending_driver_updates"]()
+        self.poll((None, None))
+        self.assertEqual(self.driver["window_title"], "window of Krita")
+        self.assertEqual(self.driver["app_name"], "org.kde.krita.desktop")
+        # A backend answers after all (sway, niri): from now on it decides.
+        self.poll((self.FILES, "Home"))
+        self.activate("Krita")
+        self.assertIsNone(self.driver["pending_active_application"])
+        self.assertEqual(self.driver["window_title"], "Home")
+
+    def test_a_push_ends_at_spi(self):
+        for push in (("on_dbus_active_application", "org.gnome.Nautilus.desktop"),
+                     ("on_dbus_active_window", "org.gnome.Nautilus.desktop", "Home")):
+            with self.subTest(push=push[0]):
+                self.driver.update(focus_known=False, last_app=None)
+                self.driver[push[0]](*push[1:])
+                self.activate("Krita")
+                self.assertEqual(self.driver["pending_active_application"], "org.gnome.nautilus.desktop")
+
+
 class PhysicalDialTest(unittest.TestCase):
     """The knob of the StudioBook: no absolute angle, steps and presses."""
 
@@ -392,12 +492,12 @@ class PhysicalDialTest(unittest.TestCase):
 
     def setUp(self):
         self.setUp_state()
-        self.rotations, self.centre_actions = [], []
+        self.rotations, self.centre_actions, self.idle = [], [], []
         self.driver["run_rotation_action"] = lambda *args: self.rotations.append(args)
         self.driver["run_function_center_action"] = lambda *args: self.centre_actions.append(args)
         self.driver.update(
             shortcut_has_scroll_action=lambda *_args: False, time=time.time, center_hold_time=0.5,
-            process_pending_driver_updates=lambda: None,
+            process_pending_driver_updates=lambda gesture_idle=True: self.idle.append(gesture_idle),
         )
 
     def knob(self, steps=0, gesture=None):
@@ -443,6 +543,14 @@ class PhysicalDialTest(unittest.TestCase):
         self.assertEqual(self.driver["title"], "Mute")
         self.knob(gesture="hold")
         self.assertIsNone(self.driver["submenu"])
+
+    def test_a_press_acts_before_pending_updates_apply(self):
+        # A focus change between press and release must not run the new application's action.
+        self.focus("org.kde.krita.desktop")
+        self.driver["physical_dial_event"](0, None, True)
+        self.driver["physical_dial_event"](0, "tap")
+        self.driver["physical_dial_event"](1, None)
+        self.assertEqual(self.idle, [False, False, True])
 
     def test_single_function_profile_turns_at_once(self):
         self.focus("mpv.desktop")

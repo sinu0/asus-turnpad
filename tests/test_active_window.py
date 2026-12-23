@@ -68,6 +68,13 @@ class ActiveWindowTest(unittest.TestCase):
             self.assertEqual(detector.query(), (None, None))
         self.assertEqual(len(calls), 2)
 
+    def test_niri_without_a_focused_window_is_no_failure(self):
+        answers = ["null", '{"pid": 0, "title": "Krita"}']
+        detector = self.detector("wayland", Backend("niri", ("wayland",), active_window.niri))
+        with mock.patch.object(active_window, "_output", lambda _command: answers.pop(0)):
+            self.assertEqual(detector.query(), (None, None))
+            self.assertEqual(detector.query(), (None, "Krita"))
+
     def test_x11_needs_an_open_display(self):
         x11 = Backend("x11", ("x11",), lambda _context: (None, "X window"), max_failures=None)
         wayland = Backend("w", ("wayland",), lambda _context: (None, "Wayland window"))
