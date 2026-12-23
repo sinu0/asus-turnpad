@@ -214,6 +214,12 @@ class DetectTest(unittest.TestCase):
         emulated = self.detect(TOUCHPAD_ELAN, vendor="Lenovo", table_rows=[], status={**status, "emulation": True})
         self.assertEqual(emulated.dialpad, "")
 
+    def test_a_game_controllers_touchpad_is_not_suggested(self):
+        pad = TOUCHPAD_PLAIN.replace("SYNA8004:00 06CB:CD8B", "Sony Interactive Entertainment DualSense Wireless Controller")
+        found = self.detect(pad + DEVICES)
+        self.assertEqual(found.touchpads, ())
+        self.assertEqual(hw.suggest_modes(found).main, hw.MODE_MOUSE)
+
     def test_the_drivers_own_devices_are_not_touchpads(self):
         own = TOUCHPAD_PLAIN.replace("SYNA8004:00 06CB:CD8B Touchpad", "SYNA8004:00 DialPad")
         self.assertEqual(self.detect(own).touchpads, ())

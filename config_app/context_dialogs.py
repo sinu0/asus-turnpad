@@ -237,6 +237,8 @@ class ContextEditor:
             cx.menu_view(self.profile, self.context), None, self._refill_menu))
         self.menu_group.set_header_suffix(add)
         self.page.add(self.menu_group)
+        # The menu switched off here comes back when it is switched on again.
+        self.removed_menu = None
         self.menu_switch.connect("notify::active", self._on_menu_switch)
         self._refill_menu()
 
@@ -407,6 +409,8 @@ class ContextEditor:
     # --- the menu ----------------------------------------------------------------------
 
     def _on_menu_switch(self, switch, _param):
+        kept, self.removed_menu = self.removed_menu, self.context.segments
+        self.context.segments = kept
         cx.set_own_menu(self.profile, self.context, switch.get_active())
         self._refill_menu()
         self.app._changed()

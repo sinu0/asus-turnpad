@@ -363,6 +363,9 @@ def detect(
 
     touchpads = []
     for device in devices:
+        # The touchpad of a game controller ("DualSense Wireless Controller Touchpad").
+        if "wireless controller" in device.name.lower():
+            continue
         if is_touchpad(device.name) and not _own_device(device.name) and device.name != dialpad:
             if device.name not in touchpads:
                 touchpads.append(device.name)

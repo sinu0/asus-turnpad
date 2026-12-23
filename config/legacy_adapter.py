@@ -22,6 +22,14 @@ META_KEY = "_meta"
 # complete shortcut set of its own: [{"context": ProfileContext, "shortcuts": {...}}].
 # Reserved like META_KEY, so the driver never takes it for a function.
 CONTEXTS_KEY = "_contexts"
+# The driver's own keys beside the functions of a shortcut set (is_multifunction()).
+DRIVER_KEYS = ("center", "clockwise", "counterclockwise")
+
+
+def _menu_title(title: str) -> str:
+    """The function's title, changed where the driver would take it for a key of its own."""
+    title = title.lstrip("_") or "Function"
+    return title.capitalize() if title in DRIVER_KEYS else title
 
 
 def _legacy_trigger(macro: list[MacroStep], title: str, modifier: str | None = None) -> list[dict]:
@@ -152,7 +160,7 @@ def _profile_shortcuts(profile: Profile) -> dict | None:
         META_KEY: meta,
         "center": [],
         **{
-            segment.title: _legacy_group(segment, index) if segment.is_group else _legacy_segment(segment, index)
+            _menu_title(segment.title): _legacy_group(segment, index) if segment.is_group else _legacy_segment(segment, index)
             for index, segment in enumerate(segments)
         },
     }

@@ -70,6 +70,7 @@ from config.schema import (
     normalize_key_name,
     portable_config,
     save_config,
+    set_config_aside,
     settings_document,
     settings_from_text,
     shell_commands,
@@ -92,6 +93,7 @@ from config.skins import (
     load_skins,
     new_skin_id,
     resample_outline,
+    resolve_outline,
     resolve_skin,
     save_user_skin,
     skin_name,
@@ -419,6 +421,8 @@ class Application(SpaceMouseExtras, Adw.Application):
         self._save_source = 0
         self._window = None
         self._toasts = None
+        # The dialog about a config.json that cannot be read, while it is open.
+        self._config_problem = None
         self._view_stack = None
         self._profiles_box = None
         self._actions_box = None
@@ -504,11 +508,16 @@ class Application(SpaceMouseExtras, Adw.Application):
             self._window.present()
             return
 
-        self.config = (
-            migrate_old_format(layout_name=self._detect_layout(), config_dir=str(PROJECT_ROOT))
-            if not CONFIG_FILE.exists()
-            else load_config()
-        )
+        if self._config_problem is not None:
+            return
+        if CONFIG_FILE.exists():
+            try:
+                self.config = load_config()
+            except (OSError, ValueError) as error:
+                self._show_config_problem(error)
+                return
+        else:
+            self.config = migrate_old_format(layout_name=self._detect_layout(), config_dir=str(PROJECT_ROOT))
         self._selected_profile = self._default_profile()
         self._skins = load_skins()
         self._watch_system_style()
@@ -566,6 +575,36 @@ class Application(SpaceMouseExtras, Adw.Application):
         if not self.config.setup_done:
             # First run: after the window is up.
             GLib.idle_add(lambda: self._show_setup_assistant() or GLib.SOURCE_REMOVE)
+
+    def _show_config_problem(self, error):
+        """Say why config.json cannot be read; the file stays as it is until the user chooses."""
+        dialog = Adw.AlertDialog(
+            heading="The settings cannot be read",
+            body=f"{CONFIG_FILE}\n\n{error}\n\nCorrect the file and open {APP_NAME} again, or start with "
+            "the default settings; the file is kept under another name then.",
+        )
+        dialog.add_response("close", "Close")
+        dialog.add_response("defaults", "Start with defaults")
+        dialog.set_default_response("close")
+        dialog.set_close_response("close")
+        self._config_problem = dialog
+        # Without a window of its own yet the application would end.
+        self.hold()
+
+        def respond(_dialog, response):
+            self._config_problem = None
+            if response == "defaults":
+                try:
+                    backup = set_config_aside()
+                except OSError as failure:
+                    self._show_config_problem(failure)
+                else:
+                    self.activate()
+                    self._toast(f"The previous settings are in {backup.name}")
+            self.release()
+
+        dialog.connect("response", respond)
+        dialog.present(self._window)
 
     def do_command_line(self, command_line):
         """--add-profile APP_ID: open Apps & Profiles and add a profile for that application."""
@@ -646,12 +685,19 @@ class Application(SpaceMouseExtras, Adw.Application):
     def _save_config(self):
         self._save_source = 0
         if self.config is not None:
-            # The screen service may have saved its settings since this window read them.
-            self._adopt_screen_from_disk()
-            save_config(self.config)
-            self._screen_sync.clear()
+            self._store_config()
             self._call_driver("ReloadConfig", callback=self._on_reload_reply)
         return GLib.SOURCE_REMOVE
+
+    def _store_config(self):
+        """Write config.json now, instead of a save that waits."""
+        if self._save_source:
+            GLib.source_remove(self._save_source)
+            self._save_source = 0
+        # The screen service may have saved its settings since this window read them.
+        self._adopt_screen_from_disk()
+        save_config(self.config)
+        self._screen_sync.clear()
 
     def _on_reload_reply(self, connection, result, *_user_data, success=None, unreachable=None):
         """Tell why when the driver refused the saved file (it keeps its settings)."""
@@ -739,8 +785,8 @@ class Application(SpaceMouseExtras, Adw.Application):
         active = profile.active_segments()
         if not active:
             return "No functions — falls back to the default profile"
-        if profile.mode == "single":
-            segment = profile.single_segment()
+        segment = profile.single_segment() if profile.mode == "single" else None
+        if segment is not None:
             return f"Single function · {segment.title}"
         return f"Radial menu · {len(active)} function{'s' if len(active) != 1 else ''}"
 
@@ -915,7 +961,9 @@ class Application(SpaceMouseExtras, Adw.Application):
         clone.name = f"{profile.name} (copy)"
         # A copy of an application profile would shadow the original.
         clone.app_id = None
-        self.config.profiles.insert(self.config.profiles.index(profile) + 1, clone)
+        # The first default profile is the active one: the copy of another profile goes last.
+        position = self.config.profiles.index(profile) + 1 if profile.app_id is None else len(self.config.profiles)
+        self.config.profiles.insert(position, clone)
         self._select_profile(clone, show=False)
         self._schedule_save()
         self._toast(f"Created “{clone.name}” as a default profile")
@@ -1246,8 +1294,9 @@ class Application(SpaceMouseExtras, Adw.Application):
             return
 
         (pasted,) = profiles
-        owner = next((item for item in self.config.profiles
-                      if pasted.app_id and item.app_id == pasted.app_id and item is not current), None)
+        # The selected profile first, for a configuration that has two for the application.
+        owner = next((item for item in [current, *self.config.profiles]
+                      if pasted.app_id and item.app_id == pasted.app_id), None)
         functions = ", ".join(segment.title for segment in pasted.segments) or "no functions"
         body = f"“{pasted.name}”: {functions}."
         if owner is not None:
@@ -2373,12 +2422,14 @@ class Application(SpaceMouseExtras, Adw.Application):
         # combination survives saving.
         if step.type in (StepType.VOLUME, StepType.BRIGHTNESS) and step.keys and step.direction is None:
             shown_type = StepType.KEYSTROKE
-        selected_type = next(
-            (position for position, (_label, kind) in enumerate(ACTION_TYPES) if kind is shown_type), 0
-        )
-        type_row = Adw.ComboRow(title="Action", model=Gtk.StringList.new([label for label, _kind in ACTION_TYPES]))
+        # Commands of an application come from imports and assistants: kept, but not offered for other steps.
+        types = (("Application command", StepType.APP), *ACTION_TYPES) if step.type is StepType.APP else ACTION_TYPES
+        selected_type = next((position for position, (_label, kind) in enumerate(types) if kind is shown_type), 0)
+        type_row = Adw.ComboRow(title="Action", model=Gtk.StringList.new([label for label, _kind in types]))
         type_row.set_selected(selected_type)
         basics.add(type_row)
+        app_command_row = Adw.ActionRow(title="Command", subtitle=GLib.markup_escape_text(step.command or ""))
+        basics.add(app_command_row)
         label_row = Adw.EntryRow(title="Label (optional)")
         label_row.set_text(step.title or "")
         basics.add(label_row)
@@ -2623,11 +2674,14 @@ class Application(SpaceMouseExtras, Adw.Application):
         page.add(delay_group)
 
         def current_type():
-            return ACTION_TYPES[type_row.get_selected()][1]
+            return types[type_row.get_selected()][1]
 
         def refresh_fields(*_args):
             action = current_type()
-            shortcut_group.set_visible(action is StepType.KEYSTROKE)
+            app_command_row.set_visible(action is StepType.APP)
+            shortcut_group.set_visible(action in (StepType.KEYSTROKE, StepType.APP))
+            shortcut_group.set_title(
+                "Shortcut without the application's add-on (optional)" if action is StepType.APP else "Shortcut")
             media_group.set_visible(action is StepType.MEDIA)
             amount_group.set_visible(action in (StepType.VOLUME, StepType.BRIGHTNESS, StepType.SCROLL))
             amount_row.set_title("Scroll units (120 = one notch)" if action is StepType.SCROLL else "Repeat")
@@ -2666,6 +2720,8 @@ class Application(SpaceMouseExtras, Adw.Application):
             result.title = label_row.get_text().strip() or None
             if action in (StepType.KEYSTROKE, StepType.MEDIA):
                 result.keys = keys
+            elif action is StepType.APP:
+                result.command, result.keys = step.command, keys or None
             elif action in (StepType.VOLUME, StepType.BRIGHTNESS):
                 result.direction = "down" if down else "up"
                 result.value = amount_row.get_value_as_int()
@@ -2679,10 +2735,9 @@ class Application(SpaceMouseExtras, Adw.Application):
                 result.script = command_row.get_text().strip()
             elif action is StepType.DELAY:
                 result.duration = round(delay_row.get_value(), 2)
-            if original is not None and original in steps:
-                steps[steps.index(original)] = result
-            else:
-                steps.append(result)
+            # The step itself: another one of the list may be equal to it.
+            position = next((place for place, item in enumerate(steps) if item is original), len(steps))
+            steps[position:position + 1] = [result]
             dialog.close()
             changed()
 
@@ -3317,7 +3372,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         tile_row = choice_row("Function tiles", "Shape of each function in the bubble menu", "tile", TILE_SHAPES, TILE_LABELS)
         tile_size = _spin_row(
             "Tile size", "1 is the standard size",
-            float(draft.get("tileSize", 1)), TILE_SIZE_MIN, TILE_SIZE_MAX, 0.05, 2,
+            resolved()["tileSize"], TILE_SIZE_MIN, TILE_SIZE_MAX, 0.05, 2,
             lambda value: (draft.__setitem__("tileSize", round(value, 2)), redraw()),
         )
         shape_group.add(tile_size)
@@ -3330,8 +3385,7 @@ class Application(SpaceMouseExtras, Adw.Application):
             "and stay inside the dashed square. Start from a preset and change it.",
         )
         outline_options = Adw.PreferencesGroup()
-        outline = draft.get("outline") if isinstance(draft.get("outline"), dict) else None
-        outline = outline or {"points": list(PRESETS[1][1]), "smooth": PRESETS[1][2]}
+        outline = resolve_outline(draft.get("outline")) or {"points": list(PRESETS[1][1]), "smooth": PRESETS[1][2]}
 
         def store_outline(points=None):
             draft["outline"] = {"points": points if points is not None else editor.points, "smooth": smooth.get_active()}
@@ -3396,7 +3450,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         background_group.add(picture_row)
         opacity = _spin_row(
             "Picture opacity", None,
-            float((draft.get("background") or {}).get("opacity", 0.6)), 0.05, 1, 0.05, 2,
+            (resolved()["background"] or {}).get("opacity", 0.6), 0.05, 1, 0.05, 2,
             lambda value: set_background_opacity(round(value, 2)),
         )
         background_group.add(opacity)
@@ -3404,7 +3458,7 @@ class Application(SpaceMouseExtras, Adw.Application):
 
         def sync_background():
             background = draft.get("background") if isinstance(draft.get("background"), dict) else None
-            picture_row.set_subtitle(background["image"] if background else "None")
+            picture_row.set_subtitle(GLib.markup_escape_text(str(background.get("image"))) if background else "None")
             remove_picture.set_visible(bool(background))
             opacity.set_sensitive(bool(background))
 
@@ -3571,8 +3625,13 @@ class Application(SpaceMouseExtras, Adw.Application):
                 if not isinstance(pasted, dict):
                     self._toast("The clipboard holds no skin JSON")
                     return
+                try:
+                    self._show_skin_editor(skin_id, pasted)
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    # This editor and its draft stay.
+                    self._toast("The skin JSON in the clipboard has values that cannot be used")
+                    return
                 dialog.close()
-                self._show_skin_editor(skin_id, pasted)
                 self._toast("Skin pasted — check it and save")
 
             clipboard().read_text_async(None, done)
@@ -3599,7 +3658,7 @@ class Application(SpaceMouseExtras, Adw.Application):
             page.add(danger)
 
         def store(_button):
-            draft["name"] = draft.get("name") or "My skin"
+            draft["name"] = str(draft.get("name") or "My skin")
             target = skin_id or new_skin_id(draft["name"], self._skins)
             save_user_skin(target, snapshot())
             saved["done"] = True
@@ -5592,10 +5651,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         process.wait_check_async(None, done)
 
     def _restart_driver(self):
-        if self._save_source:
-            GLib.source_remove(self._save_source)
-            self._save_source = 0
-        save_config(self.config)
+        self._store_config()
 
         def finished(ok):
             if not ok:
@@ -5613,10 +5669,7 @@ class Application(SpaceMouseExtras, Adw.Application):
         )
 
     def _reload_driver(self):
-        if self._save_source:
-            GLib.source_remove(self._save_source)
-            self._save_source = 0
-        save_config(self.config)
+        self._store_config()
 
         def done(connection, result):
             self._on_reload_reply(
