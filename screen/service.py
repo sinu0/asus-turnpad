@@ -332,10 +332,9 @@ class ScreenService:
                 self.device.send(canvas.frame_bytes(surface))
             except Exception as error:  # noqa: BLE001
                 log.debug("no last frame: %s", error)
-            self.device.close()
-        for thread in (self.key_thread, self.spacenav_thread):
-            if thread is not None:
-                thread.join(1.0)
+            self._close_device()
+        if self.spacenav_thread is not None:
+            self.spacenav_thread.join(1.0)
 
     # --- D-Bus
 
@@ -599,19 +598,32 @@ class ScreenService:
     # --- keys of the screen
 
     def _start_keys(self) -> None:
-        self.key_stop.clear()
-        self.key_thread = threading.Thread(target=self._key_loop, args=(self.device,), name="screen-keys", daemon=True)
+        # A new event, not a cleared one: that could revive the thread of a lost device.
+        self.key_stop = threading.Event()
+        self.key_thread = threading.Thread(target=self._key_loop, args=(self.device, self.key_stop),
+                                           name="screen-keys", daemon=True)
         self.key_thread.start()
 
-    def _key_loop(self, device) -> None:
+    def _close_device(self) -> None:
+        """Close the screen after its key thread has ended: libusb does not allow closing a
+        handle someone reads from. read_keys() waits 200 ms, so this takes about that long."""
+        self.key_stop.set()
+        if self.key_thread is not None:
+            self.key_thread.join(1.0)
+            if self.key_thread.is_alive():
+                log.warning("the screen's keys are still being read; the device is left open")
+                return
+        self.device.close()
+
+    def _key_loop(self, device, stop) -> None:
         from screen.device import DeviceGone
 
         mask = 0
-        while not self.key_stop.is_set():
+        while not stop.is_set():
             try:
                 new = device.read_keys(200)
             except DeviceGone as error:
-                if not self.key_stop.is_set():
+                if not stop.is_set():
                     self.GLib.idle_add(self._device_lost, error)
                 return
             if new is None or new == mask:
@@ -620,6 +632,8 @@ class ScreenService:
             self.GLib.idle_add(self._on_keys, old, new)
 
     def _on_keys(self, old: int, new: int) -> bool:
+        if self.device is None:
+            return False  # read just before the device was lost, its release will never come
         self.run_effects(self.ui.keys_changed(old, new, self.key_bits, self._now()))
         return False
 
@@ -769,10 +783,9 @@ class ScreenService:
         if self.device is None or self.stopping:
             return False
         log.warning("the screen is not reachable: %s", error)
-        self.key_stop.set()
         # A key held on the lost device would repeat forever.
         self.ui.held.clear()
-        self.device.close()
+        self._close_device()
         self.device = None
         self.last_frame = None
         self.level_applied = None

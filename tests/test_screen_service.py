@@ -3,6 +3,8 @@
 import json
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -16,6 +18,7 @@ from config.schema import (
 )
 from spacemouse_devices import SPACEPILOT_PRO
 from screen import service
+from screen.device import DeviceGone
 from screen.service import MuteHeartbeat
 
 
@@ -246,6 +249,50 @@ class DriverFollowing(unittest.TestCase):
         self.service.ui.held["down"] = 1.0
         self.service._device_lost("unplugged")
         self.assertEqual(self.service.ui.held, {})
+        # A press read before the loss that the main loop sees only now.
+        self.service._on_keys(0, self.service.key_bits["down"])
+        self.assertEqual(self.service.ui.held, {})
+
+    def test_the_device_is_closed_only_after_the_last_read_of_its_keys(self):
+        class ReadingDevice(FakeDevice):
+            def __init__(self):
+                self.reading = threading.Event()
+                self.closed_while_reading = None
+
+            def read_keys(self, _timeout_ms):
+                self.reading.set()
+                time.sleep(0.05)
+                self.reading.clear()
+
+            def close(self):
+                self.closed_while_reading = self.reading.is_set()
+
+        self.service.render_source = 0
+        for end in (lambda: self.service._device_lost("unplugged"), self.service.stop):
+            device = self.service.device = ReadingDevice()
+            self.service._start_keys()
+            thread = self.service.key_thread
+            self.assertTrue(device.reading.wait(1))
+            end()
+            self.assertIs(device.closed_while_reading, False)
+            self.assertFalse(thread.is_alive())
+
+    def test_a_loss_reported_by_the_key_thread_is_handled(self):
+        class GoneDevice(FakeDevice):
+            close = mock.Mock()
+
+            def read_keys(self, _timeout_ms):
+                raise DeviceGone("unplugged")
+
+        reports = []
+        with mock.patch.object(self.service.GLib, "idle_add", lambda *call: reports.append(call)):
+            self.service.device = GoneDevice()
+            self.service._start_keys()
+            self.service.key_thread.join(1)
+        [(handler, error)] = reports
+        handler(error)
+        GoneDevice.close.assert_called_once_with()
+        self.assertIsNone(self.service.device)
 
     def test_catalog_names_the_app_faces(self):
         self.feed()
