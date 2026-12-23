@@ -8,13 +8,18 @@ keymaps compiled from layout names (what the driver does without pywayland).
 import ast
 import mmap
 import os
+import signal
 import sys
+import threading
 import unittest
 from types import SimpleNamespace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
 os.environ.setdefault("XKB_LOG_LEVEL", "critical")
+
+from test_driver_reload import driver_functions  # noqa: E402
 
 try:
     import xkb
@@ -101,6 +106,45 @@ class KeymapEventTest(unittest.TestCase):
         self.assertEqual((seen, namespace["keyboard_state"]), ([b"keymap"], "state"))
         with self.assertRaises(OSError):
             os.fstat(fd)
+
+
+class KeymapLossTest(unittest.TestCase):
+    def test_a_lost_display_ends_the_driver_through_its_cleanup(self):
+        class Display:
+            def next_event(self):
+                raise ConnectionError("the X server is gone")
+
+        driver = driver_functions({"load_keymap_listener_x11", "stop_on_keymap_loss"}, {
+            "display": Display(), "stop_threads": False, "os": os, "signal": signal, "sys": sys,
+        })
+        self.addCleanup(signal.signal, signal.SIGUSR1, signal.getsignal(signal.SIGUSR1))
+        signal.signal(signal.SIGUSR1, driver["stop_on_keymap_loss"])
+        # What the start code waits for on the main thread ends with the listener.
+        with self.assertRaises(SystemExit) as left:
+            threading.Thread(target=driver["load_keymap_listener_x11"]).start()
+            threading.Event().wait(5)
+        self.assertEqual(left.exception.code, 1)
+
+        # The clean up closes the display itself: that is no failure.
+        driver["stop_threads"] = True
+        driver["load_keymap_listener_x11"]()
+
+    def test_the_start_does_not_wait_for_a_keymap_for_ever(self):
+        clock, loaded = [0.0], []
+
+        def sleep(seconds):
+            clock[0] += seconds
+            self.assertLess(clock[0], 60)
+
+        driver_functions({"wait_for_keymap"}, driver := {
+            "keymap_loaded": False, "monotonic": lambda: clock[0], "sleep": sleep, "KEYMAP_WAIT_SECONDS": 10,
+            "load_keymap_from_rule_names": lambda: loaded.append(clock[0]),
+        })
+        driver["wait_for_keymap"]()
+        self.assertEqual(len(loaded), 1)
+        driver["keymap_loaded"] = True
+        driver["wait_for_keymap"]()
+        self.assertEqual(len(loaded), 1)
 
 
 @unittest.skipIf(xkb is None, "libxkbcommon is not installed")

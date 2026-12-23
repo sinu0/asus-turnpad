@@ -812,7 +812,7 @@ if model in (None, "", layout_detect.AUTO):
     log.info("Layout detected for this laptop: %s", model)
 try:
     model_layout = importlib.import_module('layouts.' + model)
-except:
+except Exception:
     layouts_dir = "layouts"
     available_layouts = [os.path.splitext(f)[0] for f in os.listdir(layouts_dir) if f.endswith(".py")]
 
@@ -1357,7 +1357,7 @@ def config_get(key, key_default):
         value = config.get(CONFIG_SECTION, key)
         parsed_value = parse_value_from_config(value)
         return parsed_value
-    except:
+    except Exception:
         config.set(CONFIG_SECTION, key, parse_value_to_config(key_default))
         return key_default
 
@@ -1369,7 +1369,7 @@ def read_config_file():
             config.add_section(CONFIG_SECTION)
 
         config.read(config_file_path)
-    except:
+    except Exception:
         pass
 
 def is_multifunction(app_config):
@@ -2335,7 +2335,7 @@ def are_modifier_keys_pressed(modifier_names):
                 if modifier_evdev_key not in active_modifiers:
                     log.debug("Modifier %s not pressed (evdev)", modifier_name)
                     return False
-        except:
+        except Exception:
             pass
 
     # x11
@@ -5099,13 +5099,13 @@ def check_gnome_layout():
         mru_sources = gsettingsGet('org.gnome.desktop.input-sources', 'mru-sources')
         try:
           mru_sources_evaluated = ast.literal_eval(mru_sources.decode())
-        except:
+        except Exception:
           mru_sources_evaluated = []
 
         sources = gsettingsGet('org.gnome.desktop.input-sources', 'sources')
         try:
           sources_evaluated = ast.literal_eval(sources.decode())
-        except:
+        except Exception:
           sources_evaluated = []
 
         if len(mru_sources_evaluated) > 0 and mru_sources_evaluated[0] in sources_evaluated:
@@ -5133,7 +5133,7 @@ def check_gnome_layout():
 
                         gnome_current_layout = mru_layout
                         gnome_current_layout_index =  mru_layout_index
-                    except:
+                    except Exception:
                         log.exception('setxkbmap set failed')
 
         else:
@@ -5143,7 +5143,7 @@ def check_gnome_layout():
             current_evaluated = None
             try:
               current_evaluated = ast.literal_eval(current.decode().split(" ")[1])
-            except:
+            except Exception:
               pass
 
             if current_evaluated is not None and current_evaluated < len(sources_evaluated):
@@ -5162,7 +5162,7 @@ def check_gnome_layout():
                         subprocess.call(cmd)
 
                         gnome_current_layout = layout
-                    except:
+                    except Exception:
                         log.exception('setxkbmap set failed')
 
         sleep(0.5)
@@ -5177,8 +5177,18 @@ def stop_on_sigterm(_signal, _frame):
     stopping = True
     sys.exit(0)
 
+def stop_on_keymap_loss(_signal, _frame):
+    """SIGUSR1: a keymap listener lost the display. Leave through cleanup() as a
+    failure, so systemd starts the driver again."""
+    sys.exit(1)
+
 def cleanup():
     global dialpad, display, display_wayland, stop_threads, config_watcher, xkb_conn, sock, dbus_service
+
+    # The session's end can lose the display and stop the service at once: neither
+    # signal may break off the clean up.
+    for number in (signal.SIGTERM, signal.SIGUSR1):
+        signal.signal(number, lambda *_: None)
 
     log.info("Clean up started")
 
@@ -5227,7 +5237,7 @@ def cleanup():
             try:
                 display.close()
             # because may be already closed (e.g. closed connection by server in load_keymap_listener_x11)
-            except:
+            except Exception:
                 pass
 
         try:
@@ -5247,7 +5257,7 @@ def cleanup():
             os.unlink(SOCKET_PATH)
 
         log.info("Clean up finished")
-    except:
+    except Exception:
         log.exception("Clean up error")
         pass
     finally:
@@ -5447,7 +5457,9 @@ def load_keymap_listener_wayland():
 
         while not stop_threads and display_wayland.dispatch(block=True) != -1:
             pass
-    except:
+    except Exception:
+        if stop_threads:
+            return
         if not keymap_loaded:
             log.exception("Wayland load keymap listener error, the keyboard layout comes from the desktop settings")
             load_keymap_from_rule_names()
@@ -5493,6 +5505,19 @@ def load_keymap_from_rule_names():
 
     wl_load_keymap_state()
 
+# A compositor without a keyboard never sends a keymap.
+KEYMAP_WAIT_SECONDS = 10
+
+def wait_for_keymap():
+    """Until a listener has loaded the keymap; the desktop's settings give one if it takes too long."""
+    deadline = monotonic() + KEYMAP_WAIT_SECONDS
+    while not keymap_loaded:
+        if monotonic() > deadline:
+            log.warning("No keymap from the compositor, the keyboard layout comes from the desktop settings")
+            load_keymap_from_rule_names()
+            return
+        sleep(0.5)
+
 def load_keymap_listener_x11():
     global stop_threads, display, listening_touchpad_events_started
 
@@ -5507,7 +5532,9 @@ def load_keymap_listener_x11():
             display.refresh_keyboard_mapping(event)
             load_evdev_keys_for_x11()
             #raise Xlib.error.ConnectionClosedError("fd") # testing purpose only
-    except:
+    except Exception:
+      if stop_threads:
+        return
       log.exception("X11 load keymap listener error. Exiting")
       os.kill(os.getpid(), signal.SIGUSR1)
 
@@ -5610,6 +5637,9 @@ try:
     # init the device
     initialize_virtual_device()
 
+    # Before the keymap listeners start: they end the driver with it.
+    signal.signal(signal.SIGUSR1, stop_on_keymap_loss)
+
     if xdg_session_type == "wayland" and display_wayland and PYWAYLAND_AVAILABLE:
         t = threading.Thread(target=load_keymap_listener_wayland)
         t.daemon = True
@@ -5633,9 +5663,7 @@ try:
         threads.append(t)
         t.start()
 
-    # wait until is keymap loaded
-    while not keymap_loaded:
-        sleep(0.5)
+    wait_for_keymap()
 
     restore_touchpad_at_start()
     # A stopped service must not leave the touchpad switched off or the mouse grabbed.
@@ -5683,7 +5711,7 @@ try:
     try:
         if PYATSPI_AVAILABLE and accessibility_bus_reachable():
             desktop_by_pyatspi = pyatspi.Registry.getDesktop(0)
-    except:
+    except Exception:
         pass
 
     # The default menu is there at once; the first answer may take a while.
