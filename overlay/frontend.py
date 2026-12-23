@@ -10,6 +10,7 @@ overlay/visibility.py, painting from overlay/painter.py.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import math
 
@@ -56,6 +57,15 @@ def _rgba(color) -> str:
 
 
 # --- windows on the overlay layer ------------------------------------------------
+
+def _set_monitor(window: Gtk.Window, monitor) -> None:
+    """Pin a window to an output; None: the compositor chooses."""
+    try:
+        Gtk4LayerShell.set_monitor(window, monitor)
+    except TypeError:
+        # The binding of 1.0 (Debian 13) refuses None, the function takes it.
+        ctypes.CDLL(None).gtk_layer_set_monitor(ctypes.c_void_p(hash(window)), None)
+
 
 def _layer_window(css_class: str) -> Gtk.Window:
     """A layer surface above everything that takes no input at all."""
@@ -405,6 +415,7 @@ class DialFrontend:
         self.appearance = dict(look.DEFAULT_APPEARANCE)
         self.skin = resolve_skin({}, look.DEFAULT_SKIN)
         self._color_scheme = None
+        self._remap_source = 0
 
     # --- start and stop
 
@@ -560,30 +571,40 @@ class DialFrontend:
         if self._output:
             pinned = self._monitor_by_connector(self._output)
             for window in (self._dial, self._pill, self._list):
-                Gtk4LayerShell.set_monitor(window, pinned)
+                _set_monitor(window, pinned)
 
     def _on_monitors_changed(self, *_args) -> None:
+        lost = self._placed_on is not None and self._placed_on not in self._outputs()
         self._pin_to_output()
         self._apply_geometry()
+        if lost:
+            self._remap_later()
 
-    def _on_closed(self, window) -> bool:
-        """The compositor closed the surface, usually because its output is
-        gone. gtk4-layer-shell before 1.3 then lets GTK destroy the window; map
-        it again on another output instead, as 1.3 does by itself."""
-        def again():
-            if not self._outputs():
-                return GLib.SOURCE_CONTINUE
+    def _on_closed(self, _window) -> bool:
+        """The compositor closed the surface. gtk4-layer-shell before 1.3 then
+        lets GTK destroy the window; keep it and map it again."""
+        self._remap_later()
+        return True
+
+    def _remap_later(self) -> None:
+        """The dial's output went away. Newer GTK moves the windows to another
+        one; GTK 4.18 with sway 1.10 (Debian 13) leaves them where nobody sees them."""
+        if not self._remap_source:
+            self._remap_source = GLib.timeout_add(REMAP_MS, self._remap)
+
+    def _remap(self) -> bool:
+        if not self._outputs():
+            return GLib.SOURCE_CONTINUE
+        self._remap_source = 0
+        for window in (self._dial, self._pill, self._list):
             if not self._output:
-                Gtk4LayerShell.set_monitor(window, None)
-                if window is self._list:
-                    self._list_monitor = None
+                _set_monitor(window, None)
             if window.get_visible():
                 window.set_visible(False)
                 window.set_visible(True)
-            return GLib.SOURCE_REMOVE
-
-        GLib.timeout_add(REMAP_MS, again)
-        return True
+        self._list_monitor = None  # _update_submenu() pins the list to the dial's output again
+        self._apply_geometry()
+        return GLib.SOURCE_REMOVE
 
     def _on_realize(self, window) -> None:
         window.get_surface().connect("enter-monitor", self._on_enter_monitor)
@@ -639,12 +660,12 @@ class DialFrontend:
             found = None  # --output pins the dial to another output
         if found and not self._output:
             for window in (self._dial, self._pill):
-                Gtk4LayerShell.set_monitor(window, found[0])
+                _set_monitor(window, found[0])
             self._pinned_to_pointer = True
         elif self._pinned_to_pointer:
             # Back to the compositor's choice.
             for window in (self._dial, self._pill):
-                Gtk4LayerShell.set_monitor(window, None)
+                _set_monitor(window, None)
             self._pinned_to_pointer = False
         if found or self._pointer:
             self._pointer = found
@@ -714,7 +735,7 @@ class DialFrontend:
         self._list_side, self._list_scale = placed["side"], placed["scale"]
         if not self._output and monitor is not self._list_monitor:
             # The compositor would choose the list's output on its own.
-            Gtk4LayerShell.set_monitor(self._list, monitor)
+            _set_monitor(self._list, monitor)
             self._list_monitor = monitor
         self.list_actor.place(placed, scale, geometry["width"])
         key = json.dumps([look.submenu_key(view, placed["side"]), placed["scale"], placed["width"],

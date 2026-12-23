@@ -44,8 +44,8 @@ Ubuntu 24.04 LTS is the oldest system Turnpad is tested on, so its versions are 
 | GTK | 4.14 | settings app, layer-shell dial |
 | Libadwaita | 1.5 (required, the app does not start below it) | settings app |
 | librsvg | 2.58 | icons in the settings app and the layer-shell dial |
-| gtk4-layer-shell | 1.3.0 (Debian 13 has 1.0.4, not tested) | on-screen dial outside GNOME |
-| GNOME Shell | 45 (tested on 51) | on-screen dial on GNOME |
+| gtk4-layer-shell | 1.0.4 (Debian 13; tested by hand on sway) | on-screen dial outside GNOME |
+| GNOME Shell | 45 (tested on 51, on 46 only in a headless session) | on-screen dial on GNOME |
 
 ### The on-screen dial on your desktop
 
@@ -54,7 +54,7 @@ The driver works on every desktop. The dial on the screen comes from a different
 | Desktop | On-screen dial | Packages | Tested |
 | --- | --- | --- | --- |
 | GNOME 45–51 | GNOME Shell extension | none extra | On a ProArt PX13 (GNOME 51) |
-| sway | Layer-shell dial, user service `asus-turnpad-overlay.service` | `gtk4-layer-shell` (Arch, Fedora), `gir1.2-gtk4layershell-1.0` (Debian 13, Ubuntu after 24.04), `typelib-1_0-Gtk4LayerShell-1_0` (openSUSE) | CI, every push: headless sway, screenshots compared with the GNOME dial, at 100 % and 200 % |
+| sway | Layer-shell dial, user service `asus-turnpad-overlay.service` | `gtk4-layer-shell` (Arch, Fedora), `gir1.2-gtk4layershell-1.0` and `libgtk4-layer-shell0` (Debian 13, Ubuntu after 24.04), `typelib-1_0-Gtk4LayerShell-1_0` (openSUSE) | CI, every push: headless sway, screenshots compared with the GNOME dial, at 100 % and 200 % |
 | KDE Plasma 6 | Layer-shell dial, as for sway | as for sway | By hand: the same test on headless KWin 6.8 at 100 % and 200 % (KWin needs a GPU render node, which the CI machines do not have) |
 | COSMIC | Layer-shell dial, as for sway | as for sway | CI, every push: the same test on cosmic-comp at 100 % |
 | Hyprland, niri | Layer-shell dial, as for sway | as for sway | Not tested |
@@ -130,7 +130,7 @@ sudo pacman -R asus-turnpad-git
 
 ## .deb and .rpm packages (Debian, Ubuntu, Fedora)
 
-There is no PPA or COPR repository yet; build the package from a clone:
+Download the package from [Releases](https://github.com/sinu0/asus-turnpad/releases/latest), install it with `sudo apt install ./asus-turnpad_*_all.deb` or `sudo dnf install ./asus-turnpad-*.noarch.rpm` and run `asus-turnpad-setup` once as your user. There is no PPA or COPR repository yet, so updates are a new download. To build the newest version from a clone instead:
 
 ```bash
 git clone https://github.com/sinu0/asus-turnpad.git

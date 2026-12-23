@@ -71,7 +71,15 @@ bash packaging/arch/build.sh
 asus-turnpad-setup
 ```
 
-**Other distributions** (Fedora, Ubuntu, Debian, openSUSE, …):
+**Debian 13, Ubuntu 24.04 or newer, Fedora** — download the `.deb` or `.rpm` from [Releases](https://github.com/sinu0/asus-turnpad/releases/latest), then:
+
+```bash
+sudo apt install ./asus-turnpad_*_all.deb      # Debian, Ubuntu
+sudo dnf install ./asus-turnpad-*.noarch.rpm   # Fedora
+asus-turnpad-setup
+```
+
+**Other distributions** (openSUSE, …), or without a package:
 
 ```bash
 git clone https://github.com/sinu0/asus-turnpad.git
@@ -88,7 +96,7 @@ Then log out and back in, switch the dial on (DialPad mode: hold the illuminated
 | Update | `git pull`, then `bash packaging/arch/build.sh` | `git pull`, then `bash install.sh` |
 | Remove | `systemctl --user disable --now asus-turnpad`, then `sudo pacman -R asus-turnpad-git` | `bash uninstall.sh` |
 
-Use one of the two, not both; to switch from `install.sh` to the package, run `bash uninstall.sh` first. Your settings in `~/.config/asus-turnpad` stay either way. Details, custom paths and immutable systems: [INSTALL.md](INSTALL.md). The original project's anonymous installation reports are removed; only for a laptop missing from the layout table does `install.sh` look up its touchpad id on linux-hardware.org.
+Use one of the two, not both; to switch from `install.sh` to the package, run `bash uninstall.sh` first. Your settings in `~/.config/asus-turnpad` stay either way. Details, custom paths and immutable systems: [INSTALL.md](INSTALL.md). The original project's anonymous installation reports are removed.
 
 Configuration lives in `~/.config/asus-turnpad/config.json`; the original `dialpad_dev` + `layouts/*.py` setup keeps working as a fallback. Updating from a version before the rename (`asus-dialpad-driver`) moves your settings over and removes the old files and services.
 

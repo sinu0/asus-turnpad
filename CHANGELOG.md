@@ -1,6 +1,6 @@
 # Changelog
 
-## Fork (unreleased)
+## Fork, first release (24.12.2026)
 
 ### Feature
 
@@ -51,6 +51,20 @@
 
 ### Fixed
 
+- Wrong value types in `config.json`, an imported profile or a skin no longer stop the driver or the settings app; a `config.json` that cannot be read opens a dialog with the reason instead of no window at all
+- The touchpad stayed switched off when the driver stopped with a finger on the dial
+- A SpaceMouse unplugged with its cap turned kept turning the dial, and so did a held key of an unplugged SpacePilot Pro screen
+- A dial switched on by a keyboard shortcut closed after a second
+- `install.sh` run again replaced a layout chosen by hand, which switched the calibration off
+- The focused application was missed after an empty niri workspace, with AT-SPI installed on sway, niri, Hyprland and X11, and after a restart of KWin; a change of window in the middle of a gesture no longer runs an action of the new application
+- The driver could end at start when the focused window changed too early
+- Ctrl held for zoom scrolling joined the next key
+- The knob takes commands and settings while it rests and is found again after a read error
+- The on-screen dial: gone after unplugging its monitor (sway on Debian 13), left on screen when the driver stopped, half the size on GNOME at 200 % without fractional scaling, hidden below fullscreen windows on GNOME
+- Debian and Ubuntu: the packages lacked the layer-shell library, the X11 libraries and cffi (keyboard layout from the compositor)
+- The packaged driver on sway or Hyprland without a session manager: `asus-turnpad-setup` starts it and shows the line for the compositor's config
+- Settings app: editing an application's command in a macro turned it into a shortcut, editing the second of two equal steps changed the first, and a pasted skin without optional fields closed the editor
+- The online layout lookup at linux-hardware.org never found anything and is gone
 - Saving settings while turning could leave Ctrl held (zoom scrolling) on a replaced virtual keyboard, the replaced DialPad keyboard stayed until Python's garbage collector removed it, and the dial stopped for half a second while the new one was created
 - A broken `config.json` made the driver fall back to the layout's shortcuts on the next reload
 - Holding a tracked keyboard key (Ctrl, Shift, Alt) blocked every action without one

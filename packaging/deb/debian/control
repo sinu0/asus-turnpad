@@ -23,6 +23,7 @@ Depends:
  systemd,
 Recommends:
  python3-pywayland,
+ python3-cffi-backend,
  python3-systemd,
  python3-periphery,
  gir1.2-rsvg-2.0,

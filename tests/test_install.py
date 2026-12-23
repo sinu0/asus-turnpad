@@ -257,6 +257,8 @@ class DistributionPackagesTest(unittest.TestCase):
             self.assertIn(f"\n {name},\n", control.split("Recommends:", 1)[1])
         # On Debian the typelib does not pull in its library.
         self.assertIn("\n libgtk4-layer-shell0,\n", control.split("Recommends:", 1)[1])
+        # Neither does its pywayland pull in cffi, which it imports.
+        self.assertIn("\n python3-cffi-backend,\n", control.split("Recommends:", 1)[1])
         for name in package_groups()[("dnf", "x11libs")]:
             self.assertRegex(spec, rf"(?m)^Recommends: +{name}$")
 

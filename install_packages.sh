@@ -25,6 +25,7 @@
 #              the Rsvg typelib on Debian and Ubuntu (SVG icons in the
 #              settings app, overlay/gtk_icons.py; elsewhere librsvg has it)
 #   wayland    pywayland (keyboard layout from the Wayland compositor)
+#              (Debian's and Ubuntu's package lacks its cffi dependency)
 #   x11libs    python-xlib and xcffib (keyboard layout and keys on X11)
 #   systemd    python-systemd (logs to the journal), see install_service.sh
 #   ui         PySide6 for the legacy on-screen dial window (dialpad_ui.py, X11)
@@ -52,7 +53,7 @@ PACKAGES_apt_required="python3 python3-libevdev python3-gi python3-gi-cairo pyth
 PACKAGES_apt_x11="xinput"
 PACKAGES_apt_plasma="qdbus-qt$PLASMA_VER"
 PACKAGES_apt_optional="python3-pyatspi python3-periphery gir1.2-rsvg-2.0"
-PACKAGES_apt_wayland="python3-pywayland"
+PACKAGES_apt_wayland="python3-pywayland python3-cffi-backend"
 PACKAGES_apt_x11libs="python3-xlib python3-xcffib"
 PACKAGES_apt_systemd="python3-systemd"
 PACKAGES_apt_ui="python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets python3-pyside6.qtsvg"
