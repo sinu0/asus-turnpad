@@ -342,6 +342,17 @@ class VirtualDeviceTest(unittest.TestCase):
         self.assertIn(("KEY_Z", 1), self.new.events)
         self.assertNotIn(("KEY_Z", 1), self.old.events)
 
+    def test_a_key_after_a_zoom_step_does_not_get_its_ctrl(self):
+        self.driver["spacemouse_held_keys"] = set()
+        driver_functions({"release_scroll_modifiers", "send_key_event", "_send_key_event"}, self.driver)
+        self.driver["send_key_event"]("KEY_W")
+        self.assertEqual(
+            [event for event in self.old.events if event[0] != "SYN"],
+            [("KEY_LEFTCTRL", 0), ("KEY_W", 1), ("KEY_W", 0)],
+        )
+        # The next zoom step presses Ctrl again.
+        self.assertEqual(self.driver["scroll_modifiers_held"], [])
+
     def test_old_device_is_removed_at_once(self):
         uinput = self.old._uinput
         self.driver["reset_udev_device"]()
@@ -355,6 +366,65 @@ class VirtualDeviceTest(unittest.TestCase):
         self.driver["app_shortcuts"] = shortcuts_from_config(config)
         self.driver["enable_config_macro_capabilities"]()
         self.assertEqual(self.driver["modifiers"], {"LEFTCTRL", "RIGHTCTRL"})
+
+
+class KeyboardListenerTest(unittest.TestCase):
+    """Held keys stay right after lost events, and none stays held at the end."""
+
+    def test_lost_events_are_read_once_and_the_end_releases_all(self):
+        class Dropped(Exception):
+            pass
+
+        ctrl, shift = key("KEY_LEFTCTRL"), key("KEY_LEFTSHIFT")
+        held, syncs = [], []
+
+        def event(code, value):
+            return SimpleNamespace(type="EV_KEY", code=code, value=value)
+
+        class Keyboard:
+            def __init__(self, _file):
+                self.reads = 0
+
+            def events(self):
+                self.reads += 1
+                if self.reads == 1:
+                    yield event(ctrl, 1)
+                    raise Dropped
+                held.append(set(active))
+                yield event(ctrl, 1)
+
+            def sync(self, force=False):
+                syncs.append(force)
+                yield event(ctrl, 0)
+                yield event(shift, 1)
+
+        active = set()
+        driver = driver_functions({"listen_keyboard_events"}, {
+            "active_modifiers": active, "modifiers": {ctrl, shift}, "coactivator_modifiers": set(), "keyboard": 0,
+            "stop_threads": False, "EV_KEY": "EV_KEY", "Device": Keyboard, "open": lambda *_args: None,
+            "device": SimpleNamespace(EventsDroppedException=Dropped),
+        })
+        driver["listen_keyboard_events"]()
+        self.assertEqual(syncs, [False])
+        self.assertEqual(held, [{shift}])
+        self.assertEqual(active, set())
+
+
+class ConfigLockTest(unittest.TestCase):
+    def test_a_failure_gives_the_lock_back(self):
+        lock = threading.Lock()
+
+        def broken(*_args):
+            raise ValueError("bad number")
+
+        driver = driver_functions({"config_set", "load_all_config_values"}, {
+            "config_lock": lock, "config": SimpleNamespace(set=broken), "CONFIG_SECTION": "main",
+            "parse_value_to_config": str, "read_config_file": broken,
+        })
+        for call in (lambda: driver["config_set"]("enabled", True), driver["load_all_config_values"]):
+            with self.assertRaises(ValueError):
+                call()
+            self.assertFalse(lock.locked())
 
 
 if __name__ == "__main__":

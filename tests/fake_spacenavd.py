@@ -31,6 +31,8 @@ class FakeSpacenavd:
         # mapped values the daemon refuses.
         self.on_set_bnmap = None
         self.refuse_bnmap_values = set()
+        # Requests it is too slow to answer in time.
+        self.silent = set()
         self.requests = []
         self.floats = []
         self.connections = 0
@@ -134,6 +136,8 @@ class FakeSpacenavd:
 
     def request(self, client, request, data, strings):
         self.requests.append((request, data))
+        if request in self.silent:
+            return
         if request == proto.REQ_SET_NAME:
             remaining = data[6] & 0xFFFF
             strings.setdefault("name", b"")
