@@ -5,6 +5,7 @@ syntax tree (the module opens devices at import time) and run against fakes.
 """
 
 import ast
+import glob
 import hashlib
 import json
 import os
@@ -430,6 +431,29 @@ class ValueCommandTest(unittest.TestCase):
             for _ in range(100):
                 os.kill(child, 0)
                 time.sleep(0.02)
+
+
+class XauthFileTest(unittest.TestCase):
+    def test_only_files_of_the_user_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            older, newer = (os.path.join(directory, name) for name in ("xauth_z", "xauth_a"))
+            for age, path in ((100, older), (50, newer)):
+                Path(path).touch()
+                os.utime(path, (age, 1000 - age))
+            owners = {}
+
+            def lstat(path):
+                return SimpleNamespace(st_uid=owners.get(path, 1000), st_mtime=os.stat(path).st_mtime)
+
+            driver = driver_functions({"newest_xauth_file"}, {
+                "glob": glob, "os": SimpleNamespace(lstat=lstat, getuid=lambda: 1000),
+            })
+            newest = lambda: driver["newest_xauth_file"](directory + "/xauth_*")  # noqa: E731
+            self.assertEqual(newest(), newer)
+            owners[newer] = 1001  # planted by someone else
+            self.assertEqual(newest(), older)
+            owners[older] = 0
+            self.assertIsNone(newest())
 
 
 class ConfigLockTest(unittest.TestCase):

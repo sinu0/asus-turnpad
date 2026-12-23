@@ -732,9 +732,20 @@ log = logging.getLogger(SLUG)
 if SYSTEMD_JOURNAL_AVAILABLE:
     log.addHandler(JournalHandler())
 
-xauth_in_tmp_dir = glob.glob('/tmp/xauth_*')
-if len(xauth_in_tmp_dir) > 0:
-  latest_xauth_file = max(xauth_in_tmp_dir, key=os.path.getmtime)   
+def newest_xauth_file(pattern='/tmp/xauth_*'):
+    """The newest of these files that belongs to the user (anyone can put one into /tmp), or None."""
+    own = []
+    for path in glob.glob(pattern):
+        try:
+            entry = os.lstat(path)
+        except OSError:
+            continue
+        if entry.st_uid == os.getuid():
+            own.append((entry.st_mtime, path))
+    return max(own)[1] if own else None
+
+latest_xauth_file = newest_xauth_file()
+if latest_xauth_file:
   os.environ['XAUTHORITY'] = latest_xauth_file
   log.info("X11 has xauth file in /tmp folder with filename changed each boot, currently {}".format(os.environ['XAUTHORITY']))
 
