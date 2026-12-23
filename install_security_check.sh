@@ -13,6 +13,7 @@ LIBINPUT_VERSION=$(libinput --version 2>/dev/null || pkg-config --modversion lib
 
 if [ -z "$LIBINPUT_VERSION" ]; then
     echo "WARNING: libinput version could not be detected; make sure it is at least 1.30.4 (CVE-2026-50292)."
+    # shellcheck disable=SC2317 # exit: when run on its own
     return 0 2>/dev/null || exit 0
 fi
 

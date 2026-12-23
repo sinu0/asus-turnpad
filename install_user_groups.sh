@@ -24,7 +24,7 @@ sudo groupadd --system "input"
 sudo groupadd --system "i2c"
 sudo groupadd --system "uinput"
 
-sudo usermod -a -G "i2c,input,uinput" $USER
+sudo usermod -a -G "i2c,input,uinput" "$USER"
 
 if [[ $? != 0 ]]; then
     echo "Something went wrong when adding the groups to current user"

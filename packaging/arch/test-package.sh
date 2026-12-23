@@ -60,7 +60,7 @@ if grep -q "^\[Install\]" /usr/lib/systemd/user/asus-turnpad-screen.service; the
 grep -q "SYSTEMD_USER_WANTS.*asus-turnpad-screen.service" /usr/lib/udev/rules.d/70-asus-turnpad.rules
 getent group i2c >/dev/null && getent group uinput >/dev/null
 test -x "$APP/dialpad.py" && test -x /usr/bin/asus-turnpad-setup
-if find "$APP" -newer "$PACKAGE" -name '*.pyc' | grep -q .; then
+if find "$APP" -newer "$PACKAGE" -name '*.pyc' | grep . >/dev/null; then
     echo "bytecode written after installing (not compiled in the package)"; exit 1
 fi
 

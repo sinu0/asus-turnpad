@@ -49,7 +49,7 @@ rpmbuild -bb --define "_topdir $BUILD" --define "turnpad_version $VERSION" "$BUI
 
 mkdir -p "$OUT"
 cp "$BUILD"/RPMS/noarch/asus-turnpad-"$VERSION"-*.noarch.rpm "$OUT/"
-RPM=$(cd "$OUT" && ls -t asus-turnpad-"$VERSION"-*.noarch.rpm | head -1)
+RPM=$(basename "$BUILD"/RPMS/noarch/*.rpm)
 echo
 echo "Built $OUT/$RPM"
 echo "Install: sudo dnf install $OUT/$RPM"

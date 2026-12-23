@@ -91,7 +91,7 @@ done
 grep -qE "ExecStart=$PY $APP/dialpad.py (auto|proartp16|asusvivobook16x|zenbookpro14) $HOME_DIR/.config/asus-turnpad/" \
     "$HOME_DIR/.config/systemd/user/asus-turnpad.service" \
     || { grep ExecStart "$HOME_DIR/.config/systemd/user/asus-turnpad.service"; echo "the service does not run $PY"; exit 1; }
-id -nG "$TESTER" | tr ' ' '\n' | grep -qx input
+id -nG "$TESTER" | tr ' ' '\n' | grep -x input >/dev/null
 # The SpacePilot Pro's screen: a unit with no [Install] section, started by the udev rule.
 grep -qx "ExecStart=$PY $APP/screen/service.py" "$HOME_DIR/.config/systemd/user/asus-turnpad-screen.service" \
     || { cat "$HOME_DIR/.config/systemd/user/asus-turnpad-screen.service"; echo "the screen's service is wrong"; exit 1; }
@@ -200,7 +200,7 @@ test -d "$HOME_DIR/.config/asus-turnpad" || { echo "settings were removed"; exit
 echo "== install.sh on sway: the layer-shell dial instead of the legacy window"
 DESKTOP=sway
 # sway from a text console: no graphical-session.target, session type "tty".
-SESSION_TYPE=tty
+SESSION_TYPE="tty"
 # The legacy window's Wayland service of an earlier install goes.
 mkdir -p "$UNITS"
 printf '[Service]\nExecStart=%s %s/dialpad_ui.py\nEnvironment="WAYLAND_DISPLAY=wayland-0"\n' "$PY" "$APP" \

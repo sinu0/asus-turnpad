@@ -43,7 +43,7 @@ trap 'rm -rf "$BUILD"' EXIT
 TREE="$BUILD/asus-turnpad-$VERSION"
 mkdir -p "$TREE"
 git -C "$SRC" archive "$REV" | tar -x -C "$TREE"
-cp -r "$TREE/packaging/deb/debian" "$TREE/debian"
+cp -R "$TREE/packaging/deb/debian" "$TREE/debian"
 cat > "$TREE/debian/changelog" <<EOF
 asus-turnpad ($VERSION) unstable; urgency=medium
 
