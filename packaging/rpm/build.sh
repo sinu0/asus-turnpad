@@ -28,6 +28,11 @@ while (( $# )); do
     esac
 done
 
+if [[ $(git -C "$SRC" rev-parse --is-shallow-repository) == true ]]; then
+    echo "This clone is shallow: the version counts all commits and would be too low. Run: git fetch --unshallow" >&2
+    exit 1
+fi
+
 for tool in rpmbuild git; do
     command -v "$tool" >/dev/null || { echo "$tool is missing: sudo dnf install rpm-build python3-devel systemd-rpm-macros desktop-file-utils git"; exit 1; }
 done

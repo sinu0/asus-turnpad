@@ -6,6 +6,7 @@ without a package there only fails on the user's laptop."""
 import ast
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -300,6 +301,27 @@ class DistributionPackagesTest(unittest.TestCase):
                 if script.name != "install_migrate.sh":
                     self.assertNotRegex(text, r"/\.env\b")
         self.assertEqual(sorted(ROOT.glob("requirements*.txt")), [])
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_packages_are_not_built_from_a_shallow_clone(self):
+        # The version counts the commits.
+        with tempfile.TemporaryDirectory() as directory:
+            def run(*command):
+                return subprocess.run(command, cwd=directory, env={"PATH": os.environ["PATH"], "HOME": directory},
+                                      capture_output=True, text=True, timeout=20)
+            run("git", "init", "-q", "full")
+            for name in ("one", "two"):
+                run("git", "-C", "full", "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m", name)
+            run("git", "clone", "-q", "--depth", "1", f"file://{directory}/full", "shallow")
+            for clone, refused in (("shallow", True), ("full", False)):
+                for kind in ("deb", "rpm"):
+                    script = Path(directory, clone, "packaging", kind, "build.sh")
+                    script.parent.mkdir(parents=True)
+                    shutil.copy(ROOT / "packaging" / kind / "build.sh", script)
+                    with self.subTest(clone=clone, kind=kind):
+                        result = run("bash", str(script), "-o", f"{directory}/out")
+                        self.assertNotEqual(result.returncode, 0)  # the full one has no package files
+                        self.assertEqual("This clone is shallow" in result.stderr, refused)
 
     def test_updates_restart_every_service(self):
         for message in ("arch/asus-turnpad.install", "deb/debian/postinst", "rpm/asus-turnpad.spec"):
