@@ -54,6 +54,60 @@ Left open by the fixes:
 - [ ] Apply D-Bus commands, saved settings and focus changes at once in DialPad and Touchpad mode (they wait for the next touch)
 - [ ] Try the SpaceMouse unplug, the KWin touchpad switch and the setup on sway or Hyprland on real hardware and sessions
 
+## Second review and refactoring 2026-12-24
+
+Driver (`dialpad.py`):
+
+- [ ] Clean up when a keymap listener ends the driver (SIGUSR1 has no handler)
+- [ ] Give value commands a time limit
+- [ ] Take `/tmp/xauth_*` only from files of the user
+- [ ] Switch the dial off for inactivity on the thread that owns it, not beside a gesture
+- [ ] Follow Ctrl, Shift and Alt on every keyboard, also USB and Bluetooth
+- [ ] Split `dialpad.py` into the package `driver/` with one state object; no side effects on import
+- [ ] Import the driver in the tests instead of cutting functions out with `ast.parse()`
+
+Settings app:
+
+- [ ] Show names with `&` and `<` (rows read them as markup)
+- [ ] Say so when the settings cannot be saved
+- [ ] Split `config_app/main.py` into one module per page
+
+Runtime:
+
+- [ ] Ask a window backend again after a failure, with a time limit per question
+- [ ] Wait for the key thread before the SpacePilot Pro's USB handle closes
+- [ ] Write `config.json` through a temporary file of its own per process and flush it
+- [ ] Unpin layer-shell windows without relying on `hash()`
+
+Installers and packages:
+
+- [ ] Write complete udev rules without `/dev/i2c-0` or `/dev/uinput`, with `uaccess` for uinput
+- [ ] Keep `/etc/group` valid when the group `input` has no members
+- [ ] Never ask during an unattended install (libinput check)
+- [ ] Download the bundled layer-shell library from a permanent address
+- [ ] Require librsvg2 in the .rpm; name every service to restart after an update
+
+Checks:
+
+- [ ] Run ruff, mypy (config, overlay, desktop) and shellcheck in CI
+- [ ] Run the settings app on Ubuntu 24.04 in CI
+- [ ] Test the syntax of the whole GNOME extension
+- [ ] Run the layout test without `XDG_RUNTIME_DIR`
+- [ ] Narrow the broad `except` clauses
+
+One source for both dials:
+
+- [ ] Share constants, shapes and icon rules between JS and Python in one JSON file
+- [ ] Compare `resolveSkin()` and `resolve_skin()` in a test
+- [ ] Test the D-Bus names and signatures across the driver, the extension and the layer-shell dial
+
+Product:
+
+- [ ] Build and publish releases from a tag in CI
+- [ ] Copy a diagnostic report from the Driver page
+- [ ] Prepare the settings app for translations
+- [ ] Decide whether the settings app follows the light style (it is always dark)
+
 ## Blender add-on
 
 - [x] Find the auto-masking pie under its Blender 5.3 name (`VIEW3D_MT_mesh_paint_automasking_pie`)
