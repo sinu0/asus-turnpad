@@ -396,7 +396,7 @@ class ConfigTextTest(unittest.TestCase):
             '{"version": 2,': "not valid JSON",
             "[1, 2]": "no JSON object",
             json.dumps(valid): "missing 'geometry'",
-            "[" * 100000: "not usable JSON",
+            "[" * 100000: " JSON: ",  # too deep or incomplete, depending on the stack
             json.dumps({**_encoder(_default_config()), "profiles": 5}): '"profiles" must be a list',
             json.dumps({**_encoder(_default_config()), "gesture": 3}): "where an object belongs",
         }
@@ -405,6 +405,11 @@ class ConfigTextTest(unittest.TestCase):
                 with self.assertRaises(ConfigError) as caught:
                     config_from_text(text)
                 self.assertIn(message, str(caught.exception))
+
+    def test_explains_too_deep_nesting(self):
+        with patch("config.schema.json.loads", side_effect=RecursionError("too deep")):
+            with self.assertRaisesRegex(ConfigError, "not usable JSON: too deep"):
+                config_from_text("[]")
 
 
 if __name__ == "__main__":

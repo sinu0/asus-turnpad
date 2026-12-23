@@ -17,7 +17,7 @@
 ## Release
 
 - [x] Fine control: a rotation step of its own while Ctrl, Shift or Alt is held (#1)
-- [ ] Publish the first release with the .deb and .rpm packages
+- [x] Publish the first release with the .deb and .rpm packages
 - [ ] Publish the PKGBUILD on the AUR (needs the maintainer's AUR account)
 
 ## Code review 2026-12-23
