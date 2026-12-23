@@ -4,10 +4,10 @@ The short version is in the [README](README.md#install). This page has the detai
 
 | | Arch package | .deb / .rpm package | `install.sh` |
 | --- | --- | --- | --- |
-| Distributions | Arch Linux and derivatives (CachyOS, EndeavourOS, Manjaro) | Debian 13, Ubuntu 24.04 and newer; Fedora | Any distribution with systemd: Fedora, Ubuntu, Debian, openSUSE, Void, Gentoo, Solus, immutable Fedora |
+| Distributions | Arch Linux and derivatives (CachyOS, EndeavourOS, Manjaro) | Debian 13, Ubuntu 24.04 and newer; Fedora | Any distribution with systemd: Fedora, Ubuntu, Debian, openSUSE, Gentoo, Solus, immutable Fedora; Void and others [without systemd](#without-systemd) with a manual start |
 | Program | `/usr/share/asus-turnpad`, managed by pacman | `/usr/share/asus-turnpad`, managed by apt or dnf | `/opt/asus-turnpad` |
 | Python libraries | Distribution packages | Distribution packages | Distribution packages, installed by `install.sh` (no pip) |
-| Layout of your laptop | Picked when the driver starts (`auto`) | Picked when the driver starts (`auto`) | Picked during installation |
+| Layout of your laptop | Picked when the driver starts (`auto`) | Picked when the driver starts (`auto`) | Picked during installation, kept by updates |
 | Update | `git pull`, then `bash packaging/arch/build.sh` | `git pull`, build again, install the new file | `git pull`, then `bash install.sh` again |
 | Remove | `sudo pacman -R asus-turnpad-git` | `sudo apt remove asus-turnpad` / `sudo dnf remove asus-turnpad` | `bash uninstall.sh` |
 
@@ -56,14 +56,17 @@ The driver works on every desktop. The dial on the screen comes from a different
 | GNOME 45–51 | GNOME Shell extension | none extra | On a ProArt PX13 (GNOME 51) |
 | sway | Layer-shell dial, user service `asus-turnpad-overlay.service` | `gtk4-layer-shell` (Arch, Fedora), `gir1.2-gtk4layershell-1.0` (Debian 13, Ubuntu after 24.04), `typelib-1_0-Gtk4LayerShell-1_0` (openSUSE) | CI, every push: headless sway, screenshots compared with the GNOME dial, at 100 % and 200 % |
 | KDE Plasma 6 | Layer-shell dial, as for sway | as for sway | By hand: the same test on headless KWin 6.8 at 100 % and 200 % (KWin needs a GPU render node, which the CI machines do not have) |
-| Hyprland, niri, COSMIC | Layer-shell dial, as for sway | as for sway | Not tested |
+| COSMIC | Layer-shell dial, as for sway | as for sway | CI, every push: the same test on cosmic-comp at 100 % |
+| Hyprland, niri | Layer-shell dial, as for sway | as for sway | Not tested |
 | X11 sessions | The legacy window (`dialpad_ui.py`, PySide6) | PySide6 | Not tested |
 
-Ubuntu 24.04 does not package gtk4-layer-shell: there `install.sh` adds Ubuntu's newer 1.3.0 to the program directory; with the .deb package the dial is left out on non-GNOME desktops and the driver works without it. The layer-shell dial starts with the graphical session (`graphical-session.target`), which Plasma, COSMIC, niri (`niri-session`) and Hyprland with uwsm start for you. When sway or Hyprland is started without such a session, start the dial from its config instead:
+Ubuntu 24.04 does not package gtk4-layer-shell: there `install.sh` adds Ubuntu's newer 1.3.0 to the program directory; with the .deb package the dial is left out on non-GNOME desktops and the driver works without it. The layer-shell dial and the driver of the packages start with the graphical session (`graphical-session.target`), which Plasma, COSMIC, niri (`niri-session`) and Hyprland with uwsm start for you. When sway or Hyprland is started without such a session, start both from its config instead (this is the sway line; Hyprland: `exec-once = systemctl …`):
 
 ```
-exec systemctl --user import-environment WAYLAND_DISPLAY && systemctl --user start asus-turnpad-overlay
+exec systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY && systemctl --user restart asus-turnpad asus-turnpad-overlay
 ```
+
+`asus-turnpad-setup` prints this command when the session needs it, and one for X11 window managers. The driver installed by `install.sh` also starts with the login itself there, so only the dial needs the line.
 
 Logs: `journalctl --user -u asus-turnpad-overlay`. It shows on the output that has focus; `/usr/bin/python3 /opt/asus-turnpad/overlay/layer_shell.py --output eDP-1` (or `/usr/share/asus-turnpad/...` for the packages) pins it to one.
 
@@ -110,7 +113,7 @@ What the package installs:
 | `/usr/lib/systemd/user/asus-turnpad.service` | The driver as a user service (enabled per user by `asus-turnpad-setup`) |
 | `/usr/lib/systemd/user/asus-turnpad-overlay.service` | The on-screen dial on Wayland desktops other than GNOME (enabled per user by `asus-turnpad-setup`) |
 | `/usr/lib/systemd/user/asus-turnpad-screen.service` | The screen of a SpacePilot Pro (started by udev when the device is plugged in; needs `python-pyusb`) |
-| `/usr/lib/udev/rules.d/70-asus-turnpad.rules` | Access to uinput, the I2C buses, the DialPad touchpad's hidraw node and a SpacePilot Pro for the logged-in user |
+| `/usr/lib/udev/rules.d/70-asus-turnpad.rules` | Access to uinput, the I2C buses of touchpads, the DialPad touchpad's hidraw node and a SpacePilot Pro for the logged-in user (all I2C buses for the group `i2c`) |
 | `/usr/lib/modules-load.d/asus-turnpad.conf`, `/usr/lib/sysusers.d/asus-turnpad.conf` | Kernel modules `uinput` and `i2c-dev`; groups `i2c` and `uinput` |
 | `/usr/bin/asus-turnpad-setup` | The per-user setup above |
 
@@ -169,9 +172,9 @@ bash install.sh
 
 The installer needs `sudo`. It installs the required system packages with your package manager (apt, dnf, pacman, zypper, xbps, emerge, eopkg, rpm-ostree), the Python libraries included (see [Python](#python)), copies the program to `/opt/asus-turnpad`, adds you to the groups `input`, `i2c` and `uinput`, picks the layout of your laptop, and sets up the user service and the on-screen dial of your desktop (see [above](#the-on-screen-dial-on-your-desktop)). It asks no questions; `bash install.sh --interactive` lets you choose the layout, a co-activator key and the services yourself. Log out and back in afterwards.
 
-When your laptop is not in `laptop_touchpad_dialpad_layouts.csv`, the installer looks up the touchpad's vendor and product id on linux-hardware.org to find laptops with the same touchpad; if that also fails it uses `proartp16`, and you measure the dial with *Calibration → Guided calibration* in the app.
+The layout comes from `laptop_touchpad_dialpad_layouts.csv`, by the laptop's name and then by the touchpad's vendor and product id. When neither is listed, the driver starts with `proartp16`, and you measure the dial with *Calibration → Guided calibration* in the app.
 
-**Update:** `git pull`, then `bash install.sh` again.
+**Update:** `git pull`, then `bash install.sh` again. It keeps the layout of the installed driver; `LAYOUT_NAME=auto bash install.sh` lets the driver pick it again, a layout's name sets that one.
 
 ### Uninstall
 

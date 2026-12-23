@@ -24,13 +24,13 @@ sudo groupadd --system "input"
 sudo groupadd --system "i2c"
 sudo groupadd --system "uinput"
 
-sudo usermod -a -G "i2c,input,uinput,dialpad" $USER
+sudo usermod -a -G "i2c,input,uinput" $USER
 
 if [[ $? != 0 ]]; then
     echo "Something went wrong when adding the groups to current user"
     exit 1
 else
-    echo "Added groups input, i2c, uinput, dialpad to current user"
+    echo "Added groups input, i2c, uinput to current user"
 fi
 
 # workaround when is "failing" (return code is 0) adding of `input` group on BazziteOS using `usermod` or `ujust add-user-to-input-group`: https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/282
@@ -106,8 +106,12 @@ echo "  i2c:    SUBSYSTEM=$I2C_SUBSYSTEM"
 echo 'SUBSYSTEM=="'"$UINPUT_SUBSYSTEM"'", KERNEL=="'"$UINPUT_KERNEL"'", OPTIONS+="static_node=uinput", GROUP="uinput", MODE="0660"' \
   | sudo tee "$UDEV_RULE_UINPUT" >/dev/null || rule_write_failed "uinput udev rule"
 
-# create i2c udev rule
-echo 'ACTION!="remove", KERNEL=="i2c-[0-9]*", SUBSYSTEM=="'"$I2C_SUBSYSTEM"'", TAG+="uaccess", GROUP="i2c", MODE="0660"' \
+# create i2c udev rules: the logged-in user gets the bus controllers touchpads
+# sit on (Synopsys DesignWare on Intel and AMD), not the SMBus or the graphics
+# card's buses; the group i2c gets every bus, as with the i2c-tools packages
+printf '%s\n' \
+    'ACTION!="remove", KERNEL=="i2c-[0-9]*", SUBSYSTEM=="'"$I2C_SUBSYSTEM"'", GROUP="i2c", MODE="0660"' \
+    'ACTION!="remove", KERNEL=="i2c-[0-9]*", SUBSYSTEM=="'"$I2C_SUBSYSTEM"'", DRIVERS=="i2c_designware|i2c-designware-pci", TAG+="uaccess"' \
   | sudo tee "$UDEV_RULE_I2C" >/dev/null || rule_write_failed "i2c udev rule"
 
 # load uinput and i2c-dev at boot

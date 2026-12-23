@@ -38,6 +38,9 @@ Recommends:     gnome-shell
 Recommends:     gtk4-layer-shell
 # The screen of a 3Dconnexion SpacePilot Pro.
 Recommends:     python3-pyusb
+# X11 sessions: the driver does not start there without them.
+Recommends:     python3-xlib
+Recommends:     python3-xcffib
 
 %description
 Turnpad turns the DialPad of ASUS laptops, any other touchpad, a mouse

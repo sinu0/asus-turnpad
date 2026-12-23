@@ -29,6 +29,24 @@ fi
 
 RELOGIN=0
 
+WAYLAND=0
+if [[ "${XDG_SESSION_TYPE:-}" == wayland || -n "${WAYLAND_DISPLAY:-}" ]]; then
+    WAYLAND=1
+fi
+
+# sway, Hyprland or i3 started without a session manager: nothing starts
+# graphical-session.target, so the enabled services never start, and the
+# user's service manager knows neither the display nor the session type (the
+# compositor itself often has the type "tty").
+SESSION_COMMAND=""
+if ! systemctl --user is-active --quiet graphical-session.target 2>/dev/null; then
+    if (( WAYLAND )); then
+        SESSION_COMMAND="systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY && systemctl --user restart asus-turnpad asus-turnpad-overlay"
+    elif [[ "${XDG_SESSION_TYPE:-}" == x11 || -n "${DISPLAY:-}" ]]; then
+        SESSION_COMMAND="systemctl --user set-environment XDG_SESSION_TYPE=x11 && systemctl --user import-environment DISPLAY XAUTHORITY && systemctl --user restart asus-turnpad"
+    fi
+fi
+
 # input: reading the touchpad and keyboard. i2c and uinput: devices the udev
 # rules also open through the session (uaccess); the groups cover the rest.
 MISSING=()
@@ -44,11 +62,11 @@ if (( ${#MISSING[@]} )); then
 fi
 
 if systemctl --user enable "$SERVICE"; then
-    echo "Driver service enabled: it starts with every graphical login."
+    echo "Driver service enabled: it starts with the graphical session."
 else
     echo "WARNING: could not enable $SERVICE"
 fi
-if (( ! RELOGIN )); then
+if (( ! RELOGIN )) && [[ -z "$SESSION_COMMAND" ]]; then
     systemctl --user restart "$SERVICE" && echo "Driver started."
 fi
 
@@ -70,7 +88,7 @@ print(items)' "$ENABLED" "$GNOME_EXTENSION_UUID")"
         echo "GNOME extension will be enabled at the next login."
         RELOGIN=1
     fi
-elif [[ "${XDG_SESSION_TYPE:-}" == wayland ]]; then
+elif (( WAYLAND )); then
     # KDE Plasma 6, Hyprland, sway, niri, COSMIC: the dial on the overlay
     # layer (overlay/layer_shell.py), with gtk4-layer-shell.
     if ! python3 -c 'import gi; gi.require_version("Gtk4LayerShell", "1.0")' >/dev/null 2>&1; then
@@ -78,8 +96,8 @@ elif [[ "${XDG_SESSION_TYPE:-}" == wayland ]]; then
         echo "install gtk4-layer-shell (Arch, Fedora) or gir1.2-gtk4layershell-1.0 (Debian, Ubuntu; not in Ubuntu 24.04),"
         echo "then run asus-turnpad-setup again. The driver works without it."
     elif systemctl --user enable "$OVERLAY_SERVICE"; then
-        echo "On-screen dial enabled: it starts with every graphical login."
-        if (( ! RELOGIN )); then
+        echo "On-screen dial enabled: it starts with the graphical session."
+        if (( ! RELOGIN )) && [[ -z "$SESSION_COMMAND" ]]; then
             systemctl --user restart "$OVERLAY_SERVICE" && echo "On-screen dial started."
         fi
     else
@@ -97,6 +115,16 @@ for DEVICE in /sys/bus/usb/devices/*; do
         break
     fi
 done
+
+if [[ -n "$SESSION_COMMAND" ]]; then
+    echo
+    echo "This session does not start graphical-session.target, so the services above do not start by themselves."
+    echo "Let your compositor or window manager run this command at its start (sway, i3: exec <command>; Hyprland: exec-once = <command>):"
+    echo "  $SESSION_COMMAND"
+    if (( ! RELOGIN )); then
+        bash -c "$SESSION_COMMAND" && echo "Started for now."
+    fi
+fi
 
 echo
 if (( RELOGIN )); then

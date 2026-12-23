@@ -86,6 +86,8 @@ for group in input i2c uinput; do
 done
 # From a sway session: the layer-shell dial needs gtk4-layer-shell (recommended, left out above).
 sudo -u "$TESTER" -H env XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland asus-turnpad-setup > /tmp/setup-sway.log 2>&1
+# Nothing starts graphical-session.target here, as with sway from a console.
+grep -q "set-environment XDG_SESSION_TYPE=wayland" /tmp/setup-sway.log || { cat /tmp/setup-sway.log; echo "setup did not print the command for the compositor"; exit 1; }
 grep -q "needs gtk4-layer-shell" /tmp/setup-sway.log || { cat /tmp/setup-sway.log; echo "setup did not ask for gtk4-layer-shell"; exit 1; }
 # Ubuntu 24.04 only knows the name (from the Recommends), without a candidate.
 # (grep -q in a pipe would end apt-cache early, a failure under pipefail)

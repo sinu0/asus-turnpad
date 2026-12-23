@@ -82,6 +82,8 @@ for group in input i2c uinput; do
 done
 # From a sway session: the layer-shell dial needs gtk4-layer-shell (a weak dependency, left out above).
 sudo -u "$TESTER" -H env XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland asus-turnpad-setup > /tmp/setup-sway.log 2>&1
+# Nothing starts graphical-session.target here, as with sway from a console.
+grep -q "set-environment XDG_SESSION_TYPE=wayland" /tmp/setup-sway.log || { cat /tmp/setup-sway.log; echo "setup did not print the command for the compositor"; exit 1; }
 grep -q "needs gtk4-layer-shell" /tmp/setup-sway.log || { cat /tmp/setup-sway.log; echo "setup did not ask for gtk4-layer-shell"; exit 1; }
 dnf -y -q install gtk4-layer-shell >/dev/null
 # Now it enables the dial's service (only warns: no user service manager here).

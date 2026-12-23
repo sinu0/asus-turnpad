@@ -133,10 +133,13 @@ set -o pipefail
     remove_legacy_venv
 
     sudo mkdir -p "$INSTALL_DIR_PATH/layouts" "$INSTALL_DIR_PATH/config" "$INSTALL_DIR_PATH/config_app" "$INSTALL_DIR_PATH/desktop" "$INSTALL_DIR_PATH/overlay" "$INSTALL_DIR_PATH/screen" "$INSTALL_DIR_PATH/integrations/blender/turnpad" "$INSTALL_DIR_PATH/gnome/extension"
-    sudo install dialpad.py "$INSTALL_DIR_PATH"
-    sudo install dialpad_dbus.py "$INSTALL_DIR_PATH"
-    sudo install dial_gesture.py "$INSTALL_DIR_PATH"
-    sudo install -m 644 app_link.py app_suggest.py backlight.py dir_watch.py launch.py layout_detect.py mouse_dial.py physical_dial.py spacemouse_dial.py spacemouse_devices.py spacenav_client.py xkb.py laptop_touchpad_dialpad_layouts.csv "$INSTALL_DIR_PATH"
+    # Every module next to the driver; install_user_interface.sh copies the
+    # legacy window. packaging/install-files.sh does the same for the packages.
+    for module in *.py; do
+        [[ $module == dialpad_ui.py ]] || sudo install -m 644 "$module" "$INSTALL_DIR_PATH"
+    done
+    sudo chmod 755 "$INSTALL_DIR_PATH/dialpad.py"
+    sudo install -m 644 laptop_touchpad_dialpad_layouts.csv "$INSTALL_DIR_PATH"
     sudo install -t "$INSTALL_DIR_PATH/layouts" layouts/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/config" config/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/desktop" desktop/*.py
@@ -144,8 +147,8 @@ set -o pipefail
     sudo install -m 644 -t "$INSTALL_DIR_PATH/screen" screen/*.py
     # The Blender add-on (the settings app builds its zip from here).
     sudo install -m 644 -t "$INSTALL_DIR_PATH/integrations/blender/turnpad" integrations/blender/turnpad/*.py integrations/blender/turnpad/*.toml
-    sudo install -m 755 config_app/main.py "$INSTALL_DIR_PATH/config_app/main.py"
-    sudo install -m 644 config_app/__init__.py config_app/blender_addon.py config_app/commandline.py config_app/context_dialogs.py config_app/contexts.py config_app/device_dialogs.py config_app/hardware.py config_app/key_capture.py config_app/outline_editor.py config_app/recorder.py config_app/recorder_dialog.py config_app/screen_page.py config_app/spacemouse.py config_app/spacemouse_extra.py config_app/spacemouse_ui.py config_app/icon.svg config_app/style.css "config_app/$APP_ID.desktop" "$INSTALL_DIR_PATH/config_app/"
+    sudo install -m 644 config_app/*.py config_app/icon.svg config_app/style.css "config_app/$APP_ID.desktop" "$INSTALL_DIR_PATH/config_app/"
+    sudo chmod 755 "$INSTALL_DIR_PATH/config_app/main.py"
     sudo install -m 644 gnome/extension/extension.js gnome/extension/dial.js gnome/extension/layers.js gnome/extension/skins.json gnome/extension/metadata.json gnome/extension/stylesheet.css "$INSTALL_DIR_PATH/gnome/extension/"
 
     mkdir -p "$(dirname "$LAUNCHER_PATH")" "$(dirname "$ICON_PATH")"
@@ -186,6 +189,12 @@ set -o pipefail
 
     echo
 
+    # An update keeps the layout, which the user may have chosen and calibrated.
+    if [ -z "$LAYOUT_NAME" ] && [ "$INTERACTIVE" != "1" ]; then
+        LAYOUT_NAME=$(installed_layout)
+        [ -n "$LAYOUT_NAME" ] && echo "Keeping the installed layout: $LAYOUT_NAME"
+    fi
+
     if [ -z "$LAYOUT_NAME" ]; then
 
       source install_layout_auto_suggestion.sh
@@ -193,8 +202,8 @@ set -o pipefail
       echo
 
       if [ -z "$LAYOUT_NAME" ] && [ "$INTERACTIVE" != "1" ]; then
-        LAYOUT_NAME="proartp16"
-        echo "No known layout for this laptop; using $LAYOUT_NAME."
+        LAYOUT_NAME="auto"
+        echo "No known layout for this laptop; the driver starts with its default one."
         echo "Run Calibration -> Guided calibration in the Turnpad app after installing."
       fi
 

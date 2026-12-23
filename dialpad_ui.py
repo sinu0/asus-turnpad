@@ -2,6 +2,7 @@
 import sys
 import os
 os.environ.pop("QT_STYLE_OVERRIDE", None)
+import glob
 import json
 import socket
 from PySide6.QtWidgets import QApplication, QWidget
@@ -13,6 +14,13 @@ import signal
 import math
 
 from config.identity import SLUG, socket_path
+
+# SDDM names the X authority file anew at each login (/tmp/xauth_XXXXXX), the
+# service may still know an old one; dialpad.py does the same.
+if not os.path.exists(os.environ.get("XAUTHORITY", "")):
+    xauth_files = glob.glob("/tmp/xauth_*")
+    if xauth_files:
+        os.environ["XAUTHORITY"] = max(xauth_files, key=os.path.getmtime)
 
 SOCKET_PATH = socket_path()
 

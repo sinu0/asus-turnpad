@@ -1,11 +1,14 @@
-"""The installers copy files one by one; a module or extension file missing
+"""The installers copy directories and extension files by name; one missing
 there only fails on the next start or login. Libraries come from
 distribution packages only (install_packages.sh); a library imported
 without a package there only fails on the user's laptop."""
 
 import ast
+import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -91,7 +94,8 @@ class InstallTest(unittest.TestCase):
         for name in sorted(names):
             if (ROOT / f"{name}.py").exists():
                 with self.subTest(module=name):
-                    self.assertRegex(text, rf"install .*\b{name}\.py")
+                    self.assertIn("for module in *.py; do", text)
+                    self.assertNotIn(f"{name}.py ]]", text)  # not left out of the loop
             elif (ROOT / name / "__init__.py").exists():
                 with self.subTest(package=name):
                     self.assertIn(f"{name}/*.py", text)
@@ -99,19 +103,13 @@ class InstallTest(unittest.TestCase):
     def test_package_copies_what_the_installer_copies(self):
         packaged = (ROOT / "packaging" / "install-files.sh").read_text()  # shared by all packages
         installer = (ROOT / "install.sh").read_text()
-        for path in sorted(ROOT.glob("*.py")):
-            if path.name == "dialpad_ui.py":
-                # Legacy PySide overlay for desktops without the Shell extension.
-                continue
-            with self.subTest(module=path.name):
-                self.assertIn(path.name, installer)
-        # The packages take every module next to the driver but that one.
+        # Every module next to the driver but the legacy PySide window.
+        self.assertIn("for module in *.py; do\n        [[ $module == dialpad_ui.py ]] || sudo install -m 644 ", installer)
         self.assertIn("for module in *.py; do", packaged)
         self.assertIn("$module == dialpad_ui.py ]] || MODULES+=", packaged)
         for package in ("config", "config_app", "desktop", "layouts", "overlay", "screen"):
             with self.subTest(package=package):
-                if package != "config_app":  # listed one by one, see below
-                    self.assertIn(f"{package}/*.py", installer)
+                self.assertIn(f"{package}/*.py", installer)
                 self.assertRegex(packaged, rf"for dir in [^;]*\b{package}\b")
         for name in sorted(path.name for path in EXTENSION.iterdir() if path.suffix in {".js", ".json", ".css"}):
             with self.subTest(file=name):
@@ -153,11 +151,89 @@ class InstallTest(unittest.TestCase):
                 self.assertIn("\n#DEBHELPER#\n", path.read_text())
                 self.assertTrue(path.stat().st_mode & 0o111, "not executable")
 
-    def test_installer_copies_every_settings_app_module(self):
-        text = (ROOT / "install.sh").read_text()
-        for path in sorted((ROOT / "config_app").glob("*.py")):
-            with self.subTest(module=path.name):
-                self.assertIn(f"config_app/{path.name}", text)
+
+class InstallHelpersTest(unittest.TestCase):
+    """The functions of install_common.sh; sourcing it changes nothing."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.units = Path(directory.name)
+
+    def run_bash(self, script, **env):
+        base = {"PATH": os.environ["PATH"], "HOME": str(self.units), "SERVICE_INSTALL_DIR_PATH": str(self.units)}
+        result = subprocess.run(["bash", "-c", "source ./install_common.sh; source ./install_paths.sh; " + script],
+                                cwd=ROOT, env={**base, **env}, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.stderr, "")
+        return result.stdout.strip()
+
+    def test_update_keeps_the_installed_layout(self):
+        self.assertEqual(self.run_bash("installed_layout"), "")
+        for layout, kept in (("zenbookpro14", "zenbookpro14"), ("auto", "auto"), ("gone", "")):
+            (self.units / "asus-turnpad.service").write_text(
+                f"[Service]\nExecStart=/usr/bin/python3 /opt/asus-turnpad/dialpad.py {layout} /home/me/.config/asus-turnpad/\n")
+            with self.subTest(layout=layout):
+                self.assertEqual(self.run_bash("installed_layout"), kept)
+        installer = (ROOT / "install.sh").read_text()
+        self.assertLess(installer.index("LAYOUT_NAME=$(installed_layout)"), installer.index("source install_layout_auto_suggestion.sh"))
+        self.assertIn("LAYOUT_NAME=${LAYOUT_NAME:-auto}", (ROOT / "install_service.sh").read_text())
+
+    def test_session_type_of_an_unattended_install(self):
+        for env, expected in (
+            ({"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": "wayland-0"}, "x11"),
+            ({"XDG_SESSION_TYPE": "tty", "WAYLAND_DISPLAY": "wayland-1", "DISPLAY": ":0"}, "wayland"),
+            ({"XDG_SESSION_TYPE": "tty", "DISPLAY": ":0"}, "x11"),
+            ({}, "wayland"),
+            ({"DISPLAY": "localhost:10.0"}, "wayland"),  # ssh -X
+            ({"XDG_SESSION_TYPE": "tty", "INTERACTIVE": "1"}, "tty"),  # asks
+        ):
+            with self.subTest(env=env):
+                self.assertEqual(self.run_bash('echo "$XDG_SESSION_TYPE"', **env), expected)
+
+    def test_units_copy_only_what_the_session_does_not_provide(self):
+        def lines(manager, active=True):
+            fake = 'systemctl() { case "$*" in *is-active*) return %d ;; *) printf "%%s\\n" %s ;; esac; }; ' % (0 if active else 1, manager)
+            return self.run_bash(fake + "session_environment DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE",
+                                 WAYLAND_DISPLAY="wayland-1", XDG_SESSION_TYPE="wayland").splitlines()
+        copied = ['Environment="WAYLAND_DISPLAY=wayland-1"', 'Environment="XDG_SESSION_TYPE=wayland"']
+        self.assertEqual(lines("WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland"), [])
+        self.assertEqual(lines("WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=tty"), copied[1:])
+        # Without graphical-session.target the unit starts before the compositor.
+        self.assertEqual(lines("WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland", active=False), copied)
+        for unit in ("asus-turnpad.wayland.service", "asus-turnpad.x11.service", "asus-turnpad-ui.x11.service"):
+            with self.subTest(unit=unit):
+                text = (ROOT / unit).read_text()
+                self.assertIn("\n$SESSION_ENV_LINES\n", text)
+                self.assertIn("\nWantedBy=$WANTED_BY\n", text)
+                self.assertNotRegex(text, r'Environment="(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_|DBUS_)')
+        # remove_legacy_install() tells the X11 window's unit by this text.
+        self.assertIn("XAUTHORITY=", (ROOT / "asus-turnpad-ui.x11.service").read_text())
+
+    def test_co_activator_key(self):
+        config = self.units / "dialpad_dev"
+        for chosen, expected in (("", "Shift"), ("Alt", "Alt"), ("None", "")):
+            config.write_text("[main]\ntop_right_icon_coactivator_key = Shift\n")
+            with self.subTest(chosen=chosen):
+                # non_sudo_check.sh refuses root (CI containers); the script itself needs no rights.
+                self.run_bash("source() { :; }; . ./install_coactivator_select.sh",
+                              CONFIG_FILE_PATH=str(config), COACTIVATOR_KEY=chosen)
+                self.assertEqual(config.read_text().split("=")[1].strip(), expected)
+
+    def test_command_for_sessions_without_a_session_manager(self):
+        command = ("systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY"
+                   " && systemctl --user restart asus-turnpad asus-turnpad-overlay")
+        for path in ("INSTALL.md", "install_layer_shell_overlay.sh", "packaging/asus-turnpad-setup"):
+            with self.subTest(path=path):
+                self.assertIn(command, (ROOT / path).read_text())
+
+    def test_i2c_rules_open_only_touchpad_buses_to_the_session(self):
+        for path in ("install_user_groups.sh", "packaging/70-asus-turnpad.rules"):
+            rules = [line for line in (ROOT / path).read_text().splitlines() if 'KERNEL=="i2c-[0-9]*"' in line]
+            with self.subTest(path=path):
+                self.assertEqual(len(rules), 2)
+                self.assertIn('GROUP="i2c", MODE="0660"', rules[0])
+                self.assertNotIn("uaccess", rules[0])
+                self.assertIn('DRIVERS=="i2c_designware|i2c-designware-pci", TAG+="uaccess"', rules[1])
 
 
 class DistributionPackagesTest(unittest.TestCase):
@@ -172,6 +248,15 @@ class DistributionPackagesTest(unittest.TestCase):
                 if script.name != "install_migrate.sh":
                     self.assertNotRegex(text, r"/\.env\b")
         self.assertEqual(sorted(ROOT.glob("requirements*.txt")), [])
+
+    def test_packages_recommend_the_x11_libraries(self):
+        # The driver exits on X11 without them.
+        control = (ROOT / "packaging" / "deb" / "debian" / "control").read_text()
+        spec = (ROOT / "packaging" / "rpm" / "asus-turnpad.spec").read_text()
+        for name in package_groups()[("apt", "x11libs")]:
+            self.assertIn(f"\n {name},\n", control.split("Recommends:", 1)[1])
+        for name in package_groups()[("dnf", "x11libs")]:
+            self.assertRegex(spec, rf"(?m)^Recommends: +{name}$")
 
     def test_no_compiler_or_headers(self):
         for (manager, group), names in sorted(package_groups().items()):
@@ -306,15 +391,16 @@ class DistributionPackagesTest(unittest.TestCase):
                     self.assertIn(names[manager], installed)
 
     def test_native_libraries_and_tools(self):
-        # libxkbcommon (keyboard layouts), i2ctransfer, curl and xmllint
-        # (layout lookup), envsubst (service files).
+        # libxkbcommon (keyboard layouts), i2ctransfer, envsubst (service files).
         groups = package_groups()
         for manager in MANAGERS:
             required = " ".join(groups[(manager, "required")])
             with self.subTest(manager=manager):
-                for name in ("libxkbcommon", "i2c-tools", "curl", "libxml2"):
+                for name in ("libxkbcommon", "i2c-tools"):
                     self.assertIn(name, required)
                 self.assertRegex(required, r"gettext|envsubst")
+        # install_bundled_layer_shell.sh downloads on apt systems only.
+        self.assertIn("curl", groups[("apt", "required")])
 
 
 if __name__ == "__main__":
