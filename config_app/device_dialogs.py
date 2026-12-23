@@ -119,6 +119,7 @@ class KeyCaptureDialog:
 
     def _from_device(self, name):
         self._accept(name)
+        return self.finished
 
     def _key_pressed(self, _controller, keyval, keycode, _state):
         if keyval == Gdk.KEY_Escape:

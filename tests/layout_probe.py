@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import screenshot_settings as demo  # noqa: E402
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
-from config.schema import MacroStep, Profile, SpaceMouseAction, SpaceMouseButton, StepType  # noqa: E402
+from config.schema import MacroStep, Profile, Segment, SpaceMouseAction, SpaceMouseButton, StepType  # noqa: E402
 from config_app import blender_addon  # noqa: E402
 from config_app import spacemouse_extra as sx  # noqa: E402
 from spacemouse_devices import SPACEPILOT_PRO, PresentScreen  # noqa: E402
@@ -126,6 +126,18 @@ def dialogs(app, profile):
     app._show_skin_editor(None, {"name": "Probe", "base": "proart"})
     yield "skin editor"
     demo.close_dialogs(app)
+    # What an assistant may leave out or mistype.
+    app._show_skin_editor(None, {"name": 5, "shape": "custom", "outline": {"points": [1, 1.41, 1, 1.41]},
+                                 "tileSize": None, "background": {"opacity": None}, "palette": None})
+    yield "skin editor with an incomplete skin"
+    demo.close_dialogs(app)
+    app._show_step_dialog(Segment(title="Bevel", macro_cw=[MacroStep(
+        type=StepType.APP, command="mesh.extrude_region_move_along_the_normal", keys=["KEY_E"])]), "macro_cw", 0, lambda: None)
+    yield "action: a command of the application"
+    demo.close_dialogs(app)
+    app._show_config_problem("not valid JSON: Expecting property name enclosed in double quotes at line 212, column 3")
+    yield "unreadable config.json"
+    demo.close_dialogs(app)
     # A SpaceMouse button with a long macro and a function by name, for all
     # applications and for a profile.
     title = profile.segments[0].title
@@ -155,6 +167,73 @@ def dialogs(app, profile):
     app._refresh_spacemouse_page()
     yield from context_dialogs(app, profile)
     yield from spacemouse_extra_dialogs(app, profile)
+
+
+def editing_faults(app):
+    """What the dialogs do with the settings, on a profile of its own."""
+    from config.schema import ProfileContext
+    from config_app.context_dialogs import ContextEditor
+
+    faults = []
+
+    def check(ok, fault):
+        if not ok:
+            faults.append(fault)
+
+    def save_step(index):
+        app._show_step_dialog(segment, "macro_cw", index, lambda: None)
+        dialog = app._window.get_visible_dialog()
+        next(demo._descendants(dialog, Adw.EntryRow)).set_text("Edited")
+        next(button for button in demo._descendants(dialog, Gtk.Button) if button.get_label() == "Save").emit("clicked")
+        demo.close_dialogs(app)
+
+    segment = Segment(title="Probe", macro_cw=[
+        MacroStep(type=StepType.DELAY, duration=0.1), MacroStep(type=StepType.APP, command="mesh.bevel", keys=["KEY_B"]),
+        MacroStep(type=StepType.APP, command="mesh.inset"), MacroStep(type=StepType.DELAY, duration=0.1),
+    ])
+    for index in (1, 2, 3):
+        save_step(index)
+    check(segment.macro_cw == [
+        MacroStep(type=StepType.DELAY, duration=0.1),
+        MacroStep(type=StepType.APP, command="mesh.bevel", keys=["KEY_B"], title="Edited"),
+        MacroStep(type=StepType.APP, command="mesh.inset", title="Edited"),
+        MacroStep(type=StepType.DELAY, duration=0.1, title="Edited"),
+    ], f"edited steps are {segment.macro_cw}")
+
+    profiles = app.config.profiles
+    saved, selected = list(profiles), app._selected_profile
+    profile = Profile(name="Probe", app_id="probe.desktop", segments=[segment], mode="single", single_function="Probe")
+    context = ProfileContext("Probe", title="probe", segments=[Segment(title="Own")])
+    profile.contexts = [context]
+    profiles.insert(0, profile)
+    editor = ContextEditor(app, profile, context)
+    editor.menu_switch.set_active(False)
+    check(context.segments is None, "a context keeps its own menu when it is switched off")
+    editor.menu_switch.set_active(True)
+    check([item.title for item in context.segments or []] == ["Own"], "a context's own menu is lost when switched off and on")
+
+    default = app._default_profile()
+    app._duplicate_profile(profile)
+    check(app._default_profile() is default, "the copy of an application profile becomes the default profile")
+
+    text = demo.app_main.profile_json(profile)
+    app._paste_profiles(profile, type("Clipboard", (), {"read_text_finish": lambda *_args: text})(), None)
+    question = app._window.get_visible_dialog()
+    check(question.has_response("replace") and not question.has_response("add"),
+          "a second profile for the same application is offered")
+    demo.close_dialogs(app)
+    profiles[:] = saved
+    app._selected_profile = selected
+    app._refresh_all()
+
+    # Stored settings are no longer this window's changes (the screen service may change them).
+    app._screen_sync.mark("brightness")
+    saved_config = []
+    write, demo.app_main.save_config = demo.app_main.save_config, saved_config.append
+    app._store_config()
+    demo.app_main.save_config = write
+    check(saved_config == [app.config] and not app._screen_sync.dirty, "stored screen settings still count as changed")
+    return faults
 
 
 def context_dialogs(app, profile):
@@ -376,6 +455,7 @@ def steps(app, result, size_names):
     profile = app.config.profiles[0]
     result.extend(sidebar_faults(app))
     result.extend(visibility_faults(app))
+    result.extend(editing_faults(app))
     app._select_profile(profile)
     for size_name in size_names:
         width, height = SIZES[size_name]

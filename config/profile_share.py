@@ -10,7 +10,7 @@ import re
 from config.labels import parse_keys
 from config.schema import SPACEMOUSE_LAYER_MODES, SPACEMOUSE_LAYERS_MAX, SPACEMOUSE_MOTION_ACTIONS
 from config.schema import APP_COMMAND_MAX, CONTEXT_MODE_MAX, CONTEXT_NAME_MAX, CONTEXTS_MAX, context_title_error
-from config.schema import MACRO_FIELDS, MODIFIER_KEYS, SCREEN_PAGES, SCROLL_AXES, SPACEMOUSE_ACTION_TYPES, MacroStep, Profile, Segment, StepType, _decoder, _encoder
+from config.schema import MACRO_FIELDS, MODIFIER_KEYS, SCREEN_PAGES, SCROLL_AXES, SPACEMOUSE_ACTION_TYPES, MacroStep, Profile, Segment, StepType, _decoder, _encoder, _text
 
 PROFILE_FORMAT = """A Turnpad profile is one JSON object:
 - "name": shown in the settings app.
@@ -79,7 +79,7 @@ def _first_json(text: str):
     for match in re.finditer(r"[\[{]", text):
         try:
             value, _end = json.JSONDecoder().raw_decode(text, match.start())
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if _looks_like_profiles(value):
             return value
@@ -263,17 +263,14 @@ def _profile(data, number: int) -> Profile:
         raise ProfileTextError(f"{where} is not a JSON object.")
     if not isinstance(data.get("segments"), list):
         raise ProfileTextError(f"{where} has no \"segments\" list.")
-    data = {"name": "Imported profile", **data}
+    data = {**data, "name": _text(data.get("name"), "").strip() or "Imported profile"}
     _check_functions(data["segments"], where)
     _check_spacemouse(data.get("spacemouse_buttons"), where)
     _check_spacemouse_layers(data.get("spacemouse_layers"), where)
     _check_motion(data.get("spacemouse_motion"), where)
     _check_screen(data.get("screen"), where)
     _check_contexts(data.get("contexts"), where)
-    try:
-        profile = _decoder(data, Profile)
-    except (KeyError, TypeError, ValueError) as error:
-        raise ProfileTextError(f"{where} could not be read: {error}") from None
+    profile = _decoder(data, Profile)
     _clean_spacemouse(profile, where)
     _clean_contexts(profile, where)
 
@@ -289,7 +286,7 @@ def _profile(data, number: int) -> Profile:
 
 def _check_functions(segments, where: str, nested: bool = False) -> None:
     for index, segment in enumerate(segments, 1):
-        if not isinstance(segment, dict) or not str(segment.get("title") or "").strip():
+        if not isinstance(segment, dict) or not _text(segment.get("title"), "").strip():
             raise ProfileTextError(f"{where}, function {index} has no \"title\".")
         variants = segment.get("with_modifier") or {}
         if not isinstance(variants, dict) or any(
@@ -301,9 +298,11 @@ def _check_functions(segments, where: str, nested: bool = False) -> None:
             )
         holders = [segment, *variants.values()]
         for field in MACRO_FIELDS:
+            if any(not isinstance(holder.get(field) or [], list) for holder in holders):
+                raise ProfileTextError(f"{where}, “{segment['title']}”: \"{field}\" must be a list of steps.")
             for step in [step for holder in holders for step in holder.get(field) or []]:
                 kind = step.get("type") if isinstance(step, dict) else None
-                if kind not in {item.value for item in StepType}:
+                if kind not in [item.value for item in StepType]:
                     raise ProfileTextError(
                         f"{where}, “{segment['title']}”: unknown step type {kind!r}; use "
                         + ", ".join(item.value for item in StepType) + "."
@@ -353,4 +352,12 @@ def profiles_from_text(text: str) -> list[Profile]:
     items = data if isinstance(data, list) else [data]
     if not items:
         raise ProfileTextError("The JSON holds no profile.")
-    return [_profile(item, number) for number, item in enumerate(items, 1)]
+    profiles = []
+    for number, item in enumerate(items, 1):
+        try:
+            profiles.append(_profile(item, number))
+        except ProfileTextError:
+            raise
+        except (AttributeError, KeyError, TypeError, ValueError) as error:
+            raise ProfileTextError(f"Profile {number} could not be read: {error}") from None
+    return profiles

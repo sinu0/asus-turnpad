@@ -88,6 +88,22 @@ class EvdevWatcherTest(unittest.TestCase):
         self.assertEqual((opened, keys), (1, ["BTN_SIDE"]))
         self.assertEqual(watcher.count, 0)
 
+    def test_a_refused_key_keeps_it_listening(self):
+        self.opened["event2"] = FakeDevice([event(1, 272, 1), event(1, 275, 1), event(1, 183, 1)])
+        watcher = EvdevWatcher(["event2"], None, opener=self.opener)
+        keys = []
+
+        def on_key(name):
+            keys.append(name)
+            return name != "BTN_LEFT"
+
+        watcher.on_key = on_key
+        watcher.start()
+        self.wake_all()
+        while watcher.count:
+            GLib.MainContext.default().iteration(True)
+        self.assertEqual(keys, ["BTN_LEFT", "BTN_SIDE"])
+
     def test_unreadable_nodes_are_skipped(self):
         self.opened["event3"] = FakeDevice([event(1, 183, 1)])
         watcher = EvdevWatcher(["event99", "event3"], None, opener=self.opener)

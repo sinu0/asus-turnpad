@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import time
 from dataclasses import dataclass, field, fields, replace
 from enum import Enum
 from pathlib import Path
@@ -718,9 +719,43 @@ def _default_config() -> DialPadConfig:
 def _clamp(value, minimum, maximum, default):
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     return max(minimum, min(number, maximum))
+
+
+# Files written by hand or by an assistant hold a null or a wrong type now and
+# then: the decoders below repair such values, nothing behind them checks again.
+
+def _whole(value, minimum, maximum, default):
+    """_clamp() for whole numbers; a flag is no number."""
+    number = None if isinstance(value, bool) else _clamp(value, minimum, maximum, None)
+    return default if number is None else int(number)
+
+
+def _text(value, default=None):
+    """Text; a number counts as text ("title": 5), anything else is the default."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return value if isinstance(value, str) else default
+
+
+def _texts(value) -> list[str] | None:
+    """A list of texts without the entries that are none; one text is a list of it."""
+    if isinstance(value, str):
+        return [value] if value else []
+    if not isinstance(value, list):
+        return None
+    return [text for text in map(_text, value) if text is not None]
+
+
+def _decoded(values, cls: type, what: str) -> list:
+    """The decoded objects of a list; a missing or null list is empty."""
+    if not values:
+        return []
+    if not isinstance(values, list):
+        raise ValueError(f"{what} must be a list")
+    return [_decoder(value, cls) for value in values]
 
 
 def normalize_key_name(value, default):
@@ -853,28 +888,44 @@ def _known(d: dict, cls: type) -> dict:
 
 
 def _decoder(d: dict, cls: type):
+    if d is None or (cls is ScreenConfig and not isinstance(d, dict)):
+        d = {}
+    if not isinstance(d, dict):
+        raise ValueError(f"{str(d)[:40]!r} where an object belongs")
     if cls is DialPadConfig:
         return DialPadConfig(
-            version=d.get("version", 2),
-            device_name=d.get("device_name", ""),
+            version=_whole(d.get("version"), 1, 1000, 2),
+            device_name=_text(d.get("device_name"), ""),
             geometry=_decoder(d["geometry"], TouchGeometry),
-            activation=_decoder(d.get("activation", {}), ActivationConfig),
-            gesture=_decoder(d.get("gesture", {}), GestureConfig),
-            overlay=_decoder(d.get("overlay", {}), OverlayConfig),
-            backlight=_decoder(d.get("backlight", {}), BacklightConfig),
-            emulation=_decoder(d.get("emulation", {}), EmulationConfig),
-            mouse=_decoder(d.get("mouse", {}), MouseConfig),
-            spacemouse=_decoder(d.get("spacemouse", {}), SpaceMouseConfig),
-            screen=_decoder(d.get("screen", {}), ScreenConfig),
-            profiles=[_decoder(p, Profile) for p in d.get("profiles", [])],
+            activation=_decoder(d.get("activation"), ActivationConfig),
+            gesture=_decoder(d.get("gesture"), GestureConfig),
+            overlay=_decoder(d.get("overlay"), OverlayConfig),
+            backlight=_decoder(d.get("backlight"), BacklightConfig),
+            emulation=_decoder(d.get("emulation"), EmulationConfig),
+            mouse=_decoder(d.get("mouse"), MouseConfig),
+            spacemouse=_decoder(d.get("spacemouse"), SpaceMouseConfig),
+            screen=_decoder(d.get("screen"), ScreenConfig),
+            profiles=_decoded(d.get("profiles"), Profile, "\"profiles\""),
             setup_done=bool(d.get("setup_done", True)),
         )
     if cls is TouchGeometry:
-        return TouchGeometry(**_known(d, TouchGeometry))
+        usual = DialPadConfig().geometry
+        return TouchGeometry(**{
+            item.name: _whole(d.get(item.name), 1, 100000, getattr(usual, item.name)) for item in fields(TouchGeometry)
+        })
     if cls is ActivationConfig:
-        return ActivationConfig(**_known(d, ActivationConfig))
+        return ActivationConfig(
+            activation_time=_clamp(d.get("activation_time"), 0.0, 60.0, 1.0),
+            coactivator_keys=_texts(d.get("coactivator_keys")) or [],
+        )
     if cls is GestureConfig:
-        return GestureConfig(**_known(d, GestureConfig))
+        return GestureConfig(
+            default_threshold=_whole(d.get("default_threshold"), 1, 3600, 90),
+            slices_minimum_count=_whole(d.get("slices_minimum_count"), 1, 64, 4),
+            hysteresis=_whole(d.get("hysteresis"), 0, 360, 5),
+            disable_inactivity_time=_whole(d.get("disable_inactivity_time"), 0, 10**9, 120),
+            center_hold_time=_clamp(d.get("center_hold_time"), 0.2, 60.0, 0.5),
+        )
     if cls is OverlayConfig:
         overlay = OverlayConfig(**_known(d, OverlayConfig))
         overlay.scale = _clamp(overlay.scale, 0.6, 1.6, 1.0)
@@ -892,7 +943,11 @@ def _decoder(d: dict, cls: type):
             overlay.skin = "glass"
         if not isinstance(overlay.skin_light, str) or not overlay.skin_light.strip():
             overlay.skin_light = "frost"
-        overlay.follow_system_style = bool(overlay.follow_system_style)
+        for name in ("follow_system_style", "show_hints", "show_pointer"):
+            setattr(overlay, name, bool(getattr(overlay, name)))
+        overlay.accent = _text(overlay.accent, "#e7b98d")
+        overlay.hide_delay_ms = _whole(overlay.hide_delay_ms, 0, 10000, 1500)
+        overlay.progress_above_degrees = _whole(overlay.progress_above_degrees, 0, 3600, 120)
         return overlay
     if cls is BacklightConfig:
         return BacklightConfig(
@@ -917,11 +972,11 @@ def _decoder(d: dict, cls: type):
     if cls is Profile:
         mode = d.get("mode", "multi")
         return Profile(
-            name=d["name"],
-            app_id=d.get("app_id"),
-            segments=[_decoder(s, Segment) for s in d.get("segments", [])],
+            name=_text(d["name"], "Unnamed profile"),
+            app_id=_text(d.get("app_id")),
+            segments=_decoded(d.get("segments"), Segment, "\"segments\""),
             mode=mode if mode in PROFILE_MODES else "multi",
-            single_function=d.get("single_function"),
+            single_function=_text(d.get("single_function")),
             sensitivity=_clamp(d.get("sensitivity", 1.0), 0.25, 4.0, 1.0),
             scroll_speed=_clamp(d.get("scroll_speed", 1.0), 0.25, 4.0, 1.0),
             remember_last=bool(d.get("remember_last", True)),
@@ -947,8 +1002,6 @@ def _decoder(d: dict, cls: type):
             screen=screen_rule(d.get("screen")),
         )
     if cls is ScreenConfig:
-        if not isinstance(d, dict):
-            d = {}
         pages = screen_pages(d.get("pages")) or list(SCREEN_PAGES)
         start = d.get("start_page")
         theme = d.get("theme")
@@ -992,16 +1045,14 @@ def _decoder(d: dict, cls: type):
     if cls is Segment:
         items = d.get("items")
         return Segment(
-            title=d["title"],
-            icon_url=d.get("icon_url"),
-            treshold=d.get("treshold"),
-            macro_cw=[_decoder(m, MacroStep) for m in d.get("macro_cw", [])],
-            macro_ccw=[_decoder(m, MacroStep) for m in d.get("macro_ccw", [])],
-            macro_center=[_decoder(m, MacroStep) for m in d.get("macro_center", [])],
-            value_command=d.get("value_command"),
-            unit=d.get("unit"),
+            title=_text(d["title"], "Unnamed function"),
+            icon_url=_text(d.get("icon_url")),
+            treshold=_treshold(d),
+            **_macros(d),
+            value_command=_text(d.get("value_command")),
+            unit=_text(d.get("unit")),
             enabled=bool(d.get("enabled", True)),
-            color=d.get("color"),
+            color=_text(d.get("color")),
             overlay=overlay_rule(d.get("overlay")),
             with_modifier=_modifier_variants(d.get("with_modifier")),
             # One level only: the items of an item are dropped.
@@ -1010,10 +1061,24 @@ def _decoder(d: dict, cls: type):
             ] if isinstance(items, list) else None,
         )
     if cls is MacroStep:
-        values = _known(d, MacroStep)
-        values["type"] = StepType(d["type"])
-        return MacroStep(**values)
+        return MacroStep(
+            type=StepType(d["type"]),
+            value=_whole(d.get("value"), -100000, 100000, None),
+            duration=_clamp(d.get("duration"), 0.0, 3600.0, None),
+            **{name: _texts(d.get(name)) for name in ("keys", "args", "modifiers")},
+            **{name: _text(d.get(name)) for name in ("direction", "program", "script", "title", "axis", "command")},
+        )
     raise TypeError(f"Unknown class: {cls}")
+
+
+def _macros(d: dict) -> dict:
+    """The step lists of a function, or of its variant for a held key."""
+    return {name: _decoded(d.get(name), MacroStep, f"\"{name}\"") for name in MACRO_FIELDS}
+
+
+def _treshold(d: dict) -> int | None:
+    # 0 in a file means what it does in the settings app: no value of its own.
+    return _whole(d.get("treshold") or None, 1, 3600, None)
 
 
 def _axis_pair(value, default, axes=True):
@@ -1278,10 +1343,7 @@ def _modifier_variants(values) -> dict[str, ModifierActions]:
         actions = values.get(name)
         if not isinstance(actions, dict):
             continue
-        variant = ModifierActions(**{
-            field_name: [_decoder(m, MacroStep) for m in actions.get(field_name) or []]
-            for field_name in MACRO_FIELDS
-        }, treshold=actions.get("treshold"))
+        variant = ModifierActions(**_macros(actions), treshold=_treshold(actions))
         if not variant.is_empty():
             variants[name] = variant
     return variants
@@ -1291,14 +1353,22 @@ class ConfigError(ValueError):
     """config.json cannot be used; the message says why."""
 
 
-def config_from_text(text: str) -> DialPadConfig:
-    """The configuration in a config.json document; raises ConfigError."""
+def _json_object(text: str) -> dict:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as error:
         raise ConfigError(f"not valid JSON: {error.msg} at line {error.lineno}, column {error.colno}") from None
+    except (ValueError, RecursionError) as error:
+        # A number of thousands of digits, or brackets nested too deep.
+        raise ConfigError(f"not usable JSON: {error}") from None
     if not isinstance(data, dict):
         raise ConfigError("the file holds no JSON object")
+    return data
+
+
+def config_from_text(text: str) -> DialPadConfig:
+    """The configuration in a config.json document; raises ConfigError."""
+    data = _json_object(text)
     try:
         return _decoder(data, DialPadConfig)
     except KeyError as error:
@@ -1379,12 +1449,7 @@ def settings_from_text(text: str) -> dict:
     Raises ConfigError with a readable reason for anything else, including a
     profile export (which has its own import on the Apps & Profiles page).
     The values are checked when they are merged (``merge_portable``)."""
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise ConfigError(f"not valid JSON: {error.msg} at line {error.lineno}, column {error.colno}") from None
-    if not isinstance(data, dict):
-        raise ConfigError("the file holds no JSON object")
+    data = _json_object(text)
     if "dialpad_profiles" in data:
         raise ConfigError("this is an export of profiles: import it on the Apps & Profiles page")
     if SETTINGS_MARKER in data:
@@ -1439,6 +1504,13 @@ def load_config() -> DialPadConfig:
         return cfg
 
     return config_from_text(CONFIG_FILE.read_text())
+
+
+def set_config_aside() -> Path:
+    """Rename a config.json nobody can read, so a new one can take its place."""
+    backup = CONFIG_FILE.with_name(f"config.broken-{time.strftime('%Y%m%d-%H%M%S')}.json")
+    CONFIG_FILE.rename(backup)
+    return backup
 
 
 def save_config(cfg: DialPadConfig) -> None:

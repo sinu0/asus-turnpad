@@ -33,7 +33,8 @@ def open_node(node):
 
 class EvdevWatcher:
     """Calls ``on_key(name)`` in the main loop for the first key or button
-    pressed on any of the ``nodes``. ``opener(node)`` returns (file, device);
+    pressed on any of the ``nodes``, and for the next one while it returns
+    False (a key that cannot be used). ``opener(node)`` returns (file, device);
     the device has ``events()`` yielding evdev events (tests give their own;
     the default is looked up when ``start()`` runs)."""
 
@@ -73,13 +74,13 @@ class EvdevWatcher:
                 raise OSError("the device went away")
             for event in entry["device"].events():
                 name = key_event_name(event.type.value, event.code.value, event.value)
-                if name is not None and not self._done:
-                    self._done = True
-                    # This source ends by returning SOURCE_REMOVE.
-                    entry["watch"] = 0
-                    self.stop()
-                    self.on_key(name)
-                    return GLib.SOURCE_REMOVE
+                if name is None or self._done or self.on_key(name) is False:
+                    continue
+                self._done = True
+                # This source ends by returning SOURCE_REMOVE.
+                entry["watch"] = 0
+                self.stop()
+                return GLib.SOURCE_REMOVE
         except OSError:
             self._close(entry, remove_watch=False)
             return GLib.SOURCE_REMOVE

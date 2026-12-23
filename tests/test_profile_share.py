@@ -183,7 +183,21 @@ class ProfileShareTest(unittest.TestCase):
                     "with_modifier": {"Ctrl": {"treshold": given}},
                 }]})
                 (profile,) = profiles_from_text(text)
-                self.assertEqual(profile.segments[0].with_modifier["Ctrl"].treshold, kept)
+                held = profile.segments[0].with_modifier.get("Ctrl")
+                self.assertEqual(held and held.treshold, kept)
+
+    def test_wrong_types_are_repaired_or_explained(self):
+        (profile,) = profiles_from_text('{"name": null, "segments": [{"title": 5, "color": 5, "icon_url": []}]}')
+        self.assertEqual((profile.name, profile.segments[0].title), ("Imported profile", "5"))
+        self.assertEqual((profile.segments[0].color, profile.segments[0].icon_url), (None, None))
+        for function in (
+            {"title": ["x"]}, {"title": "A", "macro_cw": 5}, {"title": "A", "macro_cw": [{"type": ["shell"]}]},
+            {"title": "A", "macro_center": [{"type": "shell", "script": {"a": 1}}]},
+        ):
+            with self.subTest(function=function), self.assertRaises(ProfileTextError):
+                profiles_from_text(json.dumps({"name": "P", "segments": [function]}))
+        with self.assertRaises(ProfileTextError):
+            profiles_from_text("[" * 20000)
 
     def test_format_describes_held_keys(self):
         self.assertIn('"with_modifier"', ai_prompt(Profile(name="P")))

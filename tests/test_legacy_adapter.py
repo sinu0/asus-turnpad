@@ -1,7 +1,10 @@
 import json
 import os
 import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -19,6 +22,7 @@ from config.schema import (  # noqa: E402
     _encoder,
     overlay_rule,
     config_from_text,
+    set_config_aside,
     shell_commands,
 )
 
@@ -331,6 +335,60 @@ class ConfigTextTest(unittest.TestCase):
         text = json.dumps(_encoder(_default_config()))
         self.assertEqual(config_from_text(text).profiles[0].name, "Default")
 
+    def test_a_null_or_a_wrong_type_becomes_the_default(self):
+        plain = _encoder(_default_config())
+        for section, values in plain.items():
+            if not isinstance(values, dict):
+                continue
+            for name in values:
+                for bad in (None, [], {}, "x", True, 10**400):
+                    with self.subTest(section=section, name=name, bad=str(bad)[:9]):
+                        data = json.loads(json.dumps(plain))
+                        data[section][name] = bad
+                        config = config_from_text(json.dumps(data))
+                        self.assertEqual(config_from_text(json.dumps(_encoder(config))), config)
+                        # What the driver computes when it applies the settings.
+                        self.assertGreaterEqual(max(0, config.gesture.hysteresis), 0)
+                        self.assertGreaterEqual(float(config.gesture.center_hold_time), 0.2)
+                        self.assertGreaterEqual(int(config.overlay.progress_above_degrees), 0)
+        plain["gesture"].update({"hysteresis": None, "default_threshold": "45", "center_hold_time": "x"})
+        plain["geometry"]["center_x"] = None
+        plain["activation"] = None
+        config = config_from_text(json.dumps(plain))
+        self.assertEqual((config.gesture.hysteresis, config.gesture.default_threshold, config.gesture.center_hold_time),
+                         (5, 45, 0.5))
+        self.assertEqual((config.geometry.center_x, config.activation.activation_time), (586, 1.0))
+
+    def test_profiles_with_wrong_types_are_repaired(self):
+        data = _encoder(_default_config())
+        step = {"type": "command", "program": "ls", "args": [1, None, "-l"], "title": {}, "value": "7", "duration": None}
+        data["profiles"] = [{"name": None, "app_id": 5, "segments": [{
+            "title": 5, "icon_url": [], "unit": 3, "color": 5, "treshold": 0, "macro_cw": [step], "macro_ccw": None,
+        }]}]
+        config = config_from_text(json.dumps(data))
+        (profile,) = config.profiles
+        (segment,) = profile.segments
+        self.assertEqual((profile.name, profile.app_id), ("Unnamed profile", "5"))
+        self.assertEqual((segment.title, segment.icon_url, segment.unit, segment.treshold), ("5", None, "3", None))
+        self.assertEqual(segment.macro_cw, [MacroStep(type=StepType.COMMAND, program="ls", args=["1", "-l"], value=7)])
+        self.assertEqual(shell_commands(config.profiles), [("Unnamed profile", "5", "ls 1 -l")])
+        self.assertIn("5", shortcuts_from_config(config))
+
+    def test_a_function_cannot_take_a_key_of_the_driver(self):
+        segments = [Segment(title="center"), Segment(title="_meta"), Segment(title="Zoom")]
+        menu = shortcuts_from_config(DialPadConfig(profiles=[Profile(name="P", segments=segments)]))["none"]
+        self.assertEqual(list(menu), ["_meta", "center", "Center", "meta", "Zoom"])
+        self.assertEqual((menu["_meta"]["name"], menu["center"]), ("P", []))
+
+    def test_an_unreadable_file_is_kept_under_another_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text("{broken")
+            with patch("config.schema.CONFIG_FILE", path):
+                backup = set_config_aside()
+            self.assertFalse(path.exists())
+            self.assertEqual((backup.parent, backup.read_text()), (path.parent, "{broken"))
+
     def test_explains_unusable_files(self):
         valid = _encoder(_default_config())
         del valid["geometry"]
@@ -338,6 +396,9 @@ class ConfigTextTest(unittest.TestCase):
             '{"version": 2,': "not valid JSON",
             "[1, 2]": "no JSON object",
             json.dumps(valid): "missing 'geometry'",
+            "[" * 100000: "not usable JSON",
+            json.dumps({**_encoder(_default_config()), "profiles": 5}): '"profiles" must be a list',
+            json.dumps({**_encoder(_default_config()), "gesture": 3}): "where an object belongs",
         }
         for text, message in cases.items():
             with self.subTest(text=text[:30]):
