@@ -41,7 +41,8 @@ if grep -q "^input:" /etc/group; then
     
     # is current user already a member of group `input`?
     if ! echo "$current_members" | grep -qw "$USER"; then
-        sudo sed -i "s/^input:\([^:]*:[^:]*:[^:]*\)/input:\1,$USER/" /etc/group
+        # the comma only after an existing member
+        sudo sed -i "s/^input:[^:]*:[^:]*:.*/&,$USER/; s/^\(input:[^:]*:[^:]*:\),/\1/" /etc/group
     fi
 else
     # if group `input` does not exist in `/etc/group`` at all

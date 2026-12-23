@@ -259,6 +259,15 @@ class InstallHelpersTest(unittest.TestCase):
             self.assertIn(frozenset(part for part in rule if not part.startswith("KERNELS==")), actions)
         self.assertEqual((self.units / "modules").read_text().split(), ["uinput", "i2c-dev"])
 
+    def test_user_joins_the_group_input_in_etc_group(self):
+        expression = re.search(r'sudo sed -i ("s/\^input.*") /etc/group', (ROOT / "install_user_groups.sh").read_text())[1]
+        for line, expected in (("input:x:104:", "input:x:104:tester"),
+                               ("input:x:104:anna", "input:x:104:anna,tester"),
+                               ("input:x:104:anna,jan", "input:x:104:anna,jan,tester"),
+                               ("inputs:x:105:", "inputs:x:105:")):
+            with self.subTest(line=line):
+                self.assertEqual(self.run_bash(f'sed {expression} <<< "{line}"', USER="tester"), expected)
+
 
 class DistributionPackagesTest(unittest.TestCase):
     def test_no_python_environment_or_pip(self):
