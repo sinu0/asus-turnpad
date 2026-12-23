@@ -8,8 +8,11 @@ opened, so the rest of the package works without it.
 from __future__ import annotations
 
 import errno
+import logging
 
 from spacemouse_devices import PresentScreen, screens_present
+
+log = logging.getLogger("turnpad-screen")
 
 
 class UsbMissing(Exception):
@@ -133,9 +136,9 @@ class ScreenDevice:
         self.closed = True
         try:
             self._usb.util.release_interface(self._dev, self.screen.usb_interface)
-        except Exception:
-            pass
+        except (self._usb.core.USBError, ValueError, OSError) as error:
+            log.debug("the screen's interface was not released: %s", error)
         try:
             self._usb.util.dispose_resources(self._dev)
-        except Exception:
-            pass
+        except (self._usb.core.USBError, ValueError, OSError) as error:
+            log.debug("the screen's handle was not closed: %s", error)

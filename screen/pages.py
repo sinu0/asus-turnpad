@@ -9,6 +9,7 @@ Icons come from screen.icons; without them the pages simply have none.
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -36,6 +37,8 @@ from screen.content import (
     resolve,
 )
 from screen.ui import PAGE_NAMES, UIView
+
+log = logging.getLogger("turnpad-screen")
 
 FONT = "Adwaita Sans"
 SAFE_BOTTOM = 238
@@ -297,7 +300,8 @@ def default_skin(config: DialPadConfig):
 
     try:
         return resolve_skin(load_skins(), look.skin_id(overlay_appearance(config), True))
-    except Exception:
+    except Exception:  # a user's skin file can hold anything
+        log.warning("the skin cannot be used, showing the default one", exc_info=True)
         return resolve_skin({}, DEFAULT_SKIN)
 
 
@@ -877,6 +881,8 @@ def paint(cr, scene: Scene) -> None:
             paint_settings(pen, scene)
         paint_toast(pen, scene)
     except Exception as error:  # a broken page must not stop the screen
+        # Up to 30 times a second; the picture itself says what is wrong.
+        log.debug("could not paint the page %s", scene.view.page, exc_info=True)
         cr.reset_clip()
         paint_error(cr, theme, f"{type(error).__name__}: {error}")
     if scene.view.power == "off":

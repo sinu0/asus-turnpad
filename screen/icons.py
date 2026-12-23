@@ -8,15 +8,18 @@ the icon nothing is drawn.
 
 from __future__ import annotations
 
+import logging
 import os
 
 try:
     import gi
 
     gi.require_version("Rsvg", "2.0")
-    from gi.repository import Rsvg
+    from gi.repository import GLib, Rsvg
 except (ImportError, ValueError):
     Rsvg = None
+
+log = logging.getLogger("turnpad-screen")
 
 THEME_DIRS = ("Adwaita", "AdwaitaLegacy", "hicolor")
 # Directories of a theme that can hold symbolic icons, in the order tried.
@@ -68,8 +71,8 @@ def _handle(name):
     if Rsvg is not None and path:
         try:
             handle = Rsvg.Handle.new_from_file(path)
-        except Exception:
-            handle = None
+        except GLib.Error as error:
+            log.debug("icon %s cannot be read: %s", path, error.message)
     _handles[name] = handle
     return handle
 
@@ -89,8 +92,8 @@ def draw_icon(cr, name, x, y, size, color) -> None:
         viewport = Rsvg.Rectangle()
         viewport.x, viewport.y, viewport.width, viewport.height = x, y, size, size
         handle.render_document(cr, viewport)
-    except Exception:
-        pass
+    except GLib.Error as error:
+        log.debug("icon %s cannot be drawn: %s", name, error.message)
     mask = cr.pop_group()
     cr.save()
     cr.set_source_rgba(*(tuple(color) + (1,) if len(color) == 3 else color))

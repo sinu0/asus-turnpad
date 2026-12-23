@@ -5,10 +5,12 @@ window to pick the application profile. Each backend is a function that
 returns that pair or raises; the first backend that answers wins.
 
 Adding a desktop: write a function taking a Context, decorate it with
-@backend(name, sessions) and keep it cheap. Backends that fail are skipped
-after max_failures attempts so a missing tool costs one try, not one per
-frame. On GNOME the Shell extension also pushes the focused app over D-Bus
-(SetActiveApplication), which takes precedence over polling.
+@backend(name, sessions) and keep it cheap; read a program's answer with
+_output(), which waits at most TIMEOUT_S. A backend that fails rests 2 s, then
+4, 8 ... up to MAX_REST_S after each further failure in a row: one hiccup does
+not end the switching of profiles, and a missing tool costs one try in half a
+minute, not two per second. On GNOME the Shell extension also pushes the
+focused app over D-Bus (SetActiveWindow), which takes precedence over polling.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import logging
 import os
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -26,6 +29,10 @@ from config.identity import SLUG
 log = logging.getLogger(SLUG)
 
 WindowInfo = tuple  # (binary path or None, title or None)
+
+# The longest a backend may hold up the poll thread, and rest after failures.
+TIMEOUT_S = 2
+MAX_REST_S = 30
 
 
 @dataclass
@@ -44,16 +51,16 @@ class Backend:
     name: str
     sessions: tuple[str, ...]
     query: Callable[[Context], WindowInfo]
-    # None retries forever (X11 errors are transient).
-    max_failures: int | None = 1
+    # False: asked again at the next poll (X11 errors are transient).
+    rests: bool = True
 
 
 BACKENDS: list[Backend] = []
 
 
-def backend(name: str, sessions: tuple[str, ...], max_failures: int | None = 1):
+def backend(name: str, sessions: tuple[str, ...], rests: bool = True):
     def register(function):
-        BACKENDS.append(Backend(name, sessions, function, max_failures))
+        BACKENDS.append(Backend(name, sessions, function, rests))
         return function
 
     return register
@@ -62,18 +69,18 @@ def backend(name: str, sessions: tuple[str, ...], max_failures: int | None = 1):
 def binary_from_pid(pid):
     try:
         return os.readlink(f"/proc/{pid}/exe")
-    except Exception:
+    except OSError:  # the process is gone or belongs to another user
         return None
 
 
 def _output(command):
-    return subprocess.check_output(command, stderr=subprocess.DEVNULL).decode().strip()
+    return subprocess.check_output(command, stderr=subprocess.DEVNULL, timeout=TIMEOUT_S).decode().strip()
 
 
 # --- backends, tried in this order -----------------------------------------
 
 
-@backend("x11", ("x11",), max_failures=None)
+@backend("x11", ("x11",), rests=False)
 def x11(context: Context) -> WindowInfo:
     import Xlib.X
 
@@ -127,11 +134,10 @@ def _session_connection():
 def gnome(_context: Context) -> WindowInfo:
     from gi.repository import Gio, GLib
 
-    # Default timeout (-1, 25 s), as the dbus-python call had.
     reply = _session_connection().call_sync(
         "org.gnome.Shell", "/org/gnome/Shell", "org.freedesktop.DBus.Properties", "Get",
         GLib.Variant("(ss)", ("org.gnome.Shell", "focusWindow")), GLib.VariantType("(v)"),
-        Gio.DBusCallFlags.NONE, -1, None,
+        Gio.DBusCallFlags.NO_AUTO_START, TIMEOUT_S * 1000, None,
     )
     return None, reply.unpack()[0].get("title", None)
 
@@ -170,10 +176,14 @@ def hyprland(_context: Context) -> WindowInfo:
 
 
 class ActiveWindow:
-    def __init__(self, context: Context, backends: list[Backend] | None = None):
+    def __init__(self, context: Context, backends: list[Backend] | None = None,
+                 clock: Callable[[], float] = time.monotonic):
         self.context = context
         self.backends = list(BACKENDS if backends is None else backends)
+        self.clock = clock
+        # Failures in a row, and when a resting backend is asked again.
         self.failures = {item.name: 0 for item in self.backends}
+        self.resting_until = {item.name: 0.0 for item in self.backends}
 
     def query(self) -> WindowInfo:
         # As before the split: X11 only with an open display, everything
@@ -183,14 +193,18 @@ class ActiveWindow:
         for item in self.backends:
             if session not in item.sessions:
                 continue
-            if item.max_failures is not None and self.failures[item.name] >= item.max_failures:
+            if self.clock() < self.resting_until[item.name]:
                 continue
             try:
                 binary, title = item.query(self.context)
-            except Exception as error:
+            except Exception as error:  # whatever a backend raises, the next one is asked
                 self.failures[item.name] += 1
+                if item.rests:
+                    rest = min(2 ** self.failures[item.name], MAX_REST_S)
+                    self.resting_until[item.name] = self.clock() + rest
                 log.debug("%s window lookup failed (%d): %s", item.name, self.failures[item.name], error)
                 continue
+            self.failures[item.name] = 0
             if binary or title:
                 return binary, title
         log.debug("No desktop backend reported the focused window.")

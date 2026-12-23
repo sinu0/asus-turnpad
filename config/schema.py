@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field, fields, replace
@@ -1517,9 +1518,16 @@ def save_config(cfg: DialPadConfig) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 
     # Write atomically: the driver and the Shell extension watch this file
-    # and must never read a half-written document.
-    temporary = CONFIG_FILE.with_suffix(".json.tmp")
-    with open(temporary, "w") as f:
-        json.dump(_encoder(cfg), f, indent=2)
-        f.write("\n")
-    temporary.replace(CONFIG_FILE)
+    # and must never read a half-written document. The settings app and the
+    # screen service both save, so each process has a temporary file of its own.
+    temporary = CONFIG_FILE.with_name(f".{CONFIG_FILE.name}.{os.getpid()}.tmp")
+    try:
+        with open(temporary, "w") as f:
+            json.dump(_encoder(cfg), f, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        temporary.replace(CONFIG_FILE)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
