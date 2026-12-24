@@ -1,9 +1,12 @@
-"""Saving in the settings app when config.json cannot be written (full disk, read-only home)."""
+"""Saving in the settings app when config.json cannot be written (full disk, read-only
+home), and restarting the driver after a save."""
 
 import errno
 import importlib
 import os
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -53,6 +56,26 @@ class FailedSaveTest(unittest.TestCase):
         self.assertEqual((len(self.spawned), self.calls), (1, []))
         self.app._save_config()
         self.assertEqual((len(self.spawned), self.calls), (1, ["ReloadConfig"]))
+
+    def test_driver_restarts_after_the_window_has_closed(self):
+        # No main loop runs here, as after closing. The PATH has nothing but a
+        # stand-in for systemctl.
+        self.save.side_effect = None
+        del self.app._spawn
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "log"
+            Path(directory, "sh").symlink_to("/bin/sh")
+            systemctl = Path(directory) / "systemctl"
+            systemctl.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 1\n')
+            systemctl.chmod(0o755)
+            with mock.patch.dict(os.environ, PATH=directory), \
+                    mock.patch.object(app_main, "DRIVER_SERVICE", "turnpad-test.service"):
+                self.app._restart_driver()
+                end = time.monotonic() + 5
+                while time.monotonic() < end and "restart" not in (log.read_text() if log.exists() else "").split():
+                    time.sleep(0.02)
+            self.assertEqual(log.read_text().splitlines(), [
+                "--user reset-failed turnpad-test.service", "--user restart turnpad-test.service"])
 
 
 if __name__ == "__main__":

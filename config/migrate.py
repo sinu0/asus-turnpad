@@ -15,7 +15,6 @@ from config.schema import (
     Segment,
     StepType,
     TouchGeometry,
-    save_config,
 )
 
 _KEY_TYPE_EV_KEY = 1
@@ -328,6 +327,7 @@ def migrate_old_format(
     config_dir: str = "",
     layouts_path: str = "",
 ) -> DialPadConfig:
+    """The settings of a first start, not saved yet."""
     geometry = TouchGeometry(
         width=250,
         height=250,
@@ -433,5 +433,4 @@ def migrate_old_format(
         profiles=profiles,
     )
 
-    save_config(cfg)
     return cfg

@@ -159,7 +159,8 @@ class Application(
 
         if self._config_problem is not None:
             return
-        if CONFIG_FILE.exists():
+        first_start = not CONFIG_FILE.exists()
+        if not first_start:
             try:
                 self.config = load_config()
             except (OSError, ValueError) as error:
@@ -218,6 +219,9 @@ class Application(
         self._window.set_content(self._toasts)
         self._window.connect("notify::is-active", self._on_window_active)
         self._refresh_all()
+        if first_start:
+            # Now that a home that cannot be written has a window to say so in.
+            self._store_config()
         self._watch_config_file()
         self._window.present()
         self._refresh_diagnostics()
@@ -259,7 +263,7 @@ class Application(
         """--add-profile APP_ID: open Apps & Profiles and add a profile for that application."""
         add_profile, error = parse_command_line(command_line.get_arguments()[1:])
         if error:
-            command_line.printerr(f"{error}\nUsage: main.py [--add-profile APP_ID]\n")
+            command_line.printerr_literal(f"{error}\nUsage: main.py [--add-profile APP_ID]\n")
             return 2
         self.activate()
         if add_profile and self.config is not None:
@@ -458,12 +462,12 @@ class Application(
             self._toast("Driver restarted")
             GLib.timeout_add(1500, lambda: self._refresh_diagnostics() or GLib.SOURCE_REMOVE)
 
-        failed = f"Restart {DRIVER_SERVICE} to apply the change"
         # Without a DialPad touchpad the driver kept failing until now; a
         # unit past its start limit only starts again after reset-failed.
+        # One process for both, so it also ends well when the window closes meanwhile.
         self._spawn(
-            ["systemctl", "--user", "reset-failed", DRIVER_SERVICE], failed,
-            lambda _ok: self._spawn(["systemctl", "--user", "restart", DRIVER_SERVICE], failed, finished),
+            ["sh", "-c", 'systemctl --user reset-failed "$0"; exec systemctl --user restart "$0"', DRIVER_SERVICE],
+            f"Restart {DRIVER_SERVICE} to apply the change", finished,
         )
 
     def _reload_driver(self):

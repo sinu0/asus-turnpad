@@ -2,6 +2,7 @@
 assistant and exporting or importing all settings."""
 
 import json
+import threading
 from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib, Gtk
@@ -18,6 +19,7 @@ from config.schema import (
     settings_from_text,
     shell_commands,
 )
+from config_app import diagnostics_report
 from config_app import hardware as hw
 from config_app import screen_page as sp
 from config_app.device_dialogs import MousePicker, SetupAssistant
@@ -101,8 +103,40 @@ class DriverPage:
         import_button.connect("clicked", lambda _button: self._import_settings())
         import_row.add_suffix(import_button)
         tools.add(import_row)
+        report_row = Adw.ActionRow(
+            title="Diagnostic report",
+            subtitle="Versions, devices, services and the driver's last messages for a bug report; nothing is sent",
+        )
+        report_row.set_subtitle_lines(0)
+        report_button = Gtk.Button(label="Copy diagnostic report")
+        report_button.set_valign(Gtk.Align.CENTER)
+        report_button.connect("clicked", self._copy_diagnostic_report)
+        report_row.add_suffix(report_button)
+        tools.add(report_row)
         content.append(tools)
         return self._scrolled_content(content)
+
+    def _copy_diagnostic_report(self, button):
+        """Collecting it asks other programs and can take a few seconds: not in the main loop."""
+        button.set_sensitive(False)
+
+        def work():
+            try:
+                report, error = diagnostics_report.build_report(), None
+            except Exception as failure:
+                report, error = None, failure
+            GLib.idle_add(finished, report, error)
+
+        def finished(report, error):
+            button.set_sensitive(True)
+            if error is not None:
+                self._toast(f"The report could not be made: {error or type(error).__name__}")
+                return GLib.SOURCE_REMOVE
+            self._window.get_display().get_clipboard().set(report)
+            self._toast("Report copied. Read it before you post it")
+            return GLib.SOURCE_REMOVE
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _devices_group(self):
         """Detecting the hardware again and which pages to show."""

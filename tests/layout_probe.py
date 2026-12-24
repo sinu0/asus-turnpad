@@ -13,11 +13,13 @@ shrink to the size.
 """
 
 import copy
+import errno
 import json
 import os
 import sys
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -28,7 +30,7 @@ from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 from config.profile_share import profile_json  # noqa: E402
 from config.schema import MacroStep, Profile, Segment, SpaceMouseAction, SpaceMouseButton, StepType  # noqa: E402
-from config_app import blender_addon, hardware  # noqa: E402
+from config_app import blender_addon, diagnostics_report, hardware  # noqa: E402
 from config_app import spacemouse_extra as sx  # noqa: E402
 from config_app.function_dialogs import ACTION_TYPES  # noqa: E402
 from spacemouse_devices import SPACEPILOT_PRO, PresentScreen  # noqa: E402
@@ -67,8 +69,8 @@ def overflowing(window):
     found = []
 
     def walk(widget):
-        # Overlay scrollbars sit on the edge on purpose.
-        if not widget.get_mapped() or isinstance(widget, Gtk.Scrollbar):
+        # Overlay scrollbars sit on the edge on purpose; a toast that comes or goes has no place yet.
+        if not widget.get_mapped() or isinstance(widget, Gtk.Scrollbar) or type(widget).__name__ == "AdwToastWidget":
             return
         ok, bounds = widget.compute_bounds(window)
         if ok:
@@ -228,6 +230,11 @@ def editing_faults(app):
     profiles[:] = saved
     app._selected_profile = selected
     app._refresh_all()
+
+    # Another subscription would handle every step of a calibration twice.
+    subscribed = app._calibration_signal
+    app._rebuild_page("calibration")
+    check(subscribed and app._calibration_signal == subscribed, "a rebuilt calibration page listens once more")
 
     # Stored settings are no longer this window's changes (the screen service may change them).
     app._screen_sync.mark("brightness")
@@ -424,6 +431,37 @@ def show_foreign_texts(app):
     app._on_calibration_progress(None, None, None, None, None, GLib.Variant("(s)", (json.dumps({"error": text}),)))
 
 
+def report_faults(app, result):
+    """Copy diagnostic report: the text reaches the clipboard, and a report that
+    fails gives the button back. No command of this computer runs."""
+    def broken():
+        raise RuntimeError("R&D <x>")
+
+    toasts, copied = [], []
+    app._toast = toasts.append
+    # Without a focused window the compositor refuses the real clipboard.
+    clipboard = SimpleNamespace(set=copied.append)
+    app._window.get_display = lambda: SimpleNamespace(get_clipboard=lambda: clipboard)
+    build_report = diagnostics_report.build_report
+    button = next(button for button in demo._descendants(app._page_bins["diagnostics"], Gtk.Button)
+                  if button.get_label() == "Copy diagnostic report")
+    for source in (lambda: "a report", broken):
+        diagnostics_report.build_report = source
+        button.emit("clicked")
+        if button.get_sensitive():
+            result.append("the report can be asked for twice at once")
+        for _tick in range(20):
+            yield
+            if button.get_sensitive():
+                break
+    diagnostics_report.build_report = build_report
+    del app._toast, app._window.get_display
+    if copied != ["a report"] or not button.get_sensitive():
+        result.append(f"the clipboard has {copied} instead of the report")
+    if len(toasts) != 2 or "Read it" not in toasts[0] or "R&D <x>" not in toasts[1]:
+        result.append(f"the toasts about the report are {toasts}")
+
+
 def visibility_faults(app):
     """Pages the hardware does not need are hidden, Show all pages brings them back."""
     faults = []
@@ -475,10 +513,13 @@ def sidebar_faults(app):
 def steps(app, result, size_names):
     window = app._window
     profile = app.config.profiles[0]
+    if not app._unsaved:
+        result.append("the first start did not try to save the settings")
     result.extend(sidebar_faults(app))
     result.extend(visibility_faults(app))
     result.extend(editing_faults(app))
     show_foreign_texts(app)
+    yield from report_faults(app, result)
     app._select_profile(profile)
     for size_name in size_names:
         width, height = SIZES[size_name]
@@ -543,8 +584,13 @@ def main():
     # Both openers on: the Driver page shows its hint.
     config.mouse.enabled = True
     config.spacemouse.enabled = True
+    # The first start in a home that cannot be written: the window opens all the same.
+    def read_only(_config):
+        raise OSError(errno.EROFS, os.strerror(errno.EROFS))
+
     demo.replace_in_app(
-        CONFIG_FILE=Path(__file__), load_config=lambda: config, load_skins=demo.builtin_skins,
+        CONFIG_FILE=output.with_name("read-only") / "config.json", migrate_old_format=lambda **_layout: config,
+        save_config=read_only, load_skins=demo.builtin_skins,
         # The Screen page shows only with a SpacePilot Pro plugged in.
         screens_present=lambda: [PresentScreen(SPACEPILOT_PRO, 1, 4, "/probe")],
     )

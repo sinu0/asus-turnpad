@@ -53,7 +53,8 @@ class CalibrationPage:
         content.append(guided)
 
         connection = self._get_session_bus()
-        if connection is not None:
+        # Once: the page is built again after an import.
+        if connection is not None and not self._calibration_signal:
             self._calibration_signal = connection.signal_subscribe(
                 DBUS_NAME, DBUS_INTERFACE, "CalibrationProgress", DBUS_PATH, None,
                 Gio.DBusSignalFlags.NONE, self._on_calibration_progress,
