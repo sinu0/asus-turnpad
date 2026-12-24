@@ -8,7 +8,7 @@ elif ! command -v gnome-extensions >/dev/null 2>&1; then
     echo "gnome-extensions is not available; skipping GNOME extension installation."
 else
     mkdir -p "$GNOME_EXTENSION_DIR"
-    install -m 644 "$INSTALL_DIR_PATH/gnome/extension/extension.js" "$INSTALL_DIR_PATH/gnome/extension/dial.js" "$INSTALL_DIR_PATH/gnome/extension/layers.js" "$INSTALL_DIR_PATH/gnome/extension/skins.json" "$INSTALL_DIR_PATH/gnome/extension/metadata.json" "$INSTALL_DIR_PATH/gnome/extension/stylesheet.css" "$GNOME_EXTENSION_DIR/"
+    install -m 644 "$INSTALL_DIR_PATH/gnome/extension/extension.js" "$INSTALL_DIR_PATH/gnome/extension/dial.js" "$INSTALL_DIR_PATH/gnome/extension/dial_spec.json" "$INSTALL_DIR_PATH/gnome/extension/layers.js" "$INSTALL_DIR_PATH/gnome/extension/skins.json" "$INSTALL_DIR_PATH/gnome/extension/metadata.json" "$INSTALL_DIR_PATH/gnome/extension/stylesheet.css" "$GNOME_EXTENSION_DIR/"
 
     # A newly installed extension is only known to GNOME Shell after the
     # next login; enabling it in settings makes the Shell load it then.

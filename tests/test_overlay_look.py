@@ -1,23 +1,27 @@
 """overlay/look.py decides like the GNOME extension.
 
 The same inputs go through the JavaScript originals in dial.js (run in gjs)
-and their Python twins; the results must be equal. Constants of dial.js and
-extension.js are read from the source.
+and their Python twins; the results must be equal. Plain numbers and names
+come from one file, gnome/extension/dial_spec.json.
 """
 
+import dataclasses
 import itertools
-import json
 import re
 import shutil
-import subprocess
-import tempfile
+import sys
 import unittest
 from pathlib import Path
 
-from config.skins import builtin_skins, resolve_skin
-from overlay import look
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+
+from config import schema  # noqa: E402
+from config.dial_spec import SPEC  # noqa: E402
+from config.skins import builtin_skins, resolve_skin  # noqa: E402
+from dial_cases import normal, run_gjs  # noqa: E402
+from overlay import look  # noqa: E402
+
 DIAL_JS = ROOT / "gnome" / "extension" / "dial.js"
 EXTENSION_JS = ROOT / "gnome" / "extension" / "extension.js"
 
@@ -133,7 +137,7 @@ def views():
 
 SCRIPT = """
 import GLib from 'gi://GLib';
-import { effectiveLook, iconLayout, overlayPlacement, parseColor, pillContent, pillPlacement,
+import { effectiveLook, iconLayout, overlayPlacement, parseColor, pillContent, pillPlacement, pillSizes,
          pointerPlacement, isSelectedMode, segmentState, iconNameFor, openSubmenu, submenuLayout,
          submenuPlacement, submenuSize } from '%s';
 const input = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(ARGV[0])[1]));
@@ -159,22 +163,11 @@ out.lists = input.lists.map(([w, h, scale, position, custom, pointer, side, gap,
     const size = submenuSize(count, hints);
     return { size, placed: submenuPlacement(monitor, dial, scale, size, preferRight) };
 });
+out.pillSizes = input.pillScales.map(pillSizes);
 out.colors = input.colors.map(text => parseColor(text, [9, 9, 9, 9]));
 out.iconNames = input.titles.map(iconNameFor);
 print(JSON.stringify(out));
 """
-
-
-def normal(value):
-    """JSON-comparable: tuples become lists, floats are rounded, -0 is 0."""
-    if isinstance(value, dict):
-        return {key: normal(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [normal(item) for item in value]
-    if isinstance(value, float):
-        rounded = round(value, 9)
-        return 0 if rounded == 0 else (int(rounded) if rounded.is_integer() else rounded)
-    return value
 
 
 @unittest.skipUnless(shutil.which("gjs"), "gjs is not installed")
@@ -213,17 +206,11 @@ class LookTwinsTest(unittest.TestCase):
                     [1, 3, 7, 12], [True, False], [True, False])
             ],
             "colors": ["#e7b98d", "E7B98D", " #102030 ", "#12345", "#1234567", None, 7, "#gggggg"],
-            "titles": ["Volume", "Brush size", "Lock screen", "Terminal", "", "Something else"],
+            "pillScales": [*SCALES, 0.7, 1.1],
+            "titles": ["Volume", "Brush size", "Lock screen", "Terminal", "", "Something else",
+                       *(word for words, _icon in SPEC["iconRules"] for word in words)],
         }
-        with tempfile.NamedTemporaryFile("w", suffix=".js") as script, \
-                tempfile.NamedTemporaryFile("w", suffix=".json") as data:
-            script.write(SCRIPT % DIAL_JS.as_uri())
-            script.flush()
-            json.dump(cls.input, data)
-            data.flush()
-            result = subprocess.run(["gjs", "-m", script.name, data.name],
-                                    capture_output=True, text=True, check=True, timeout=60)
-        cls.js = json.loads(result.stdout.strip().splitlines()[-1])
+        cls.js = run_gjs(SCRIPT % DIAL_JS.as_uri(), cls.input)
 
     def test_overlay_placement(self):
         for args, expected in zip(self.input["placements"], self.js["placements"]):
@@ -242,6 +229,12 @@ class LookTwinsTest(unittest.TestCase):
             w, h, scale, rule, pw, ph, pointer = args
             with self.subTest(args=args):
                 self.assertEqual(look.pill_placement({"width": w, "height": h}, scale, rule, pw, ph, pointer), expected)
+
+    def test_pill_sizes(self):
+        for scale, expected in zip(self.input["pillScales"], self.js["pillSizes"]):
+            self.assertEqual(look.pill_sizes(scale), expected, scale)
+        # Halves go up like Math.round(), not to the even number.
+        self.assertEqual(look.pill_sizes(1.1)["font"], 17)
 
     def test_views(self):
         for view, expected in zip(self.input["views"], self.js["views"]):
@@ -281,63 +274,28 @@ class LookTwinsTest(unittest.TestCase):
             self.assertEqual(look.icon_name_for(title), expected)
 
 
-def js_constants(path):
-    """const NAME = <number>; at the top level of a JavaScript file."""
-    text = path.read_text()
-    return {name: float(value) for name, value in re.findall(r"^(?:export )?const (\w+) = ([\d.]+);", text, re.M)}
+class SpecTest(unittest.TestCase):
+    """dial_spec.json is the only place of the values both dials use."""
 
+    def test_both_dials_read_every_value(self):
+        read = {}
+        for path in (DIAL_JS, EXTENSION_JS):
+            for names, section in re.findall(r"const \{([^}]*)\} = SPEC\.(\w+);", path.read_text()):
+                read.setdefault(section, set()).update(re.findall(r"\w+", names))
+        python = "".join((ROOT / path).read_text() for path in ("overlay/look.py", "overlay/painter.py", "config/skins.py"))
+        for section in ("dial", "list", "timing", "look", "skins"):
+            with self.subTest(section=section):
+                # A name dial.js misspells would be undefined, not an error.
+                self.assertEqual(read[section], set(SPEC[section]))
+                self.assertEqual([name for name in SPEC[section] if f'["{name}"]' not in python], [])
 
-class ConstantsTest(unittest.TestCase):
-    def test_dial_geometry(self):
-        constants = js_constants(DIAL_JS)
-        for name in ("DIAL_D", "HINT_H", "ICON_R", "HIGHLIGHT_R", "GAUGE_R", "POINTER_GLOW_R", "ICON_SIZE",
-                     "CENTER_ICON_SIZE", "LIST_W", "LIST_ROW_H", "LIST_HEADER_H", "LIST_FOOTER_H", "LIST_PAD",
-                     "LIST_MARGIN", "LIST_ICON_SIZE", "LIST_ROWS_MAX", "LIST_SCALE_MIN"):
-            self.assertEqual(getattr(look, name), constants[name], name)
-
-    def test_painter_geometry(self):
-        from overlay import painter
-
-        constants = js_constants(DIAL_JS)
-        for name in ("DIAL_D", "OUTER_R", "ICON_R", "BUBBLE_R", "HIGHLIGHT_R", "GAUGE_R", "GAUGE_W", "CENTER_R",
-                     "LIST_W", "LIST_ROW_H", "LIST_HEADER_H", "LIST_FOOTER_H", "LIST_PAD", "LIST_MARGIN",
-                     "LIST_RADIUS", "LIST_ICON_SIZE", "LIST_ROWS_MAX"):
-            self.assertEqual(getattr(painter, name), constants[name], name)
-        footer = re.search(r"^const LIST_FOOTER = '(.*)';", DIAL_JS.read_text(), re.M).group(1)
-        self.assertEqual(painter.LIST_FOOTER, footer)
-
-    def test_extension_timing(self):
-        constants = js_constants(EXTENSION_JS)
-        for name in ("FADE_IN_MS", "FADE_OUT_MS", "FADE_AFTER_MS", "FADE_SLOW_MS", "PILL_ICON_SIZE",
-                     "LIST_OPEN_MS", "LIST_CLOSE_MS", "LIST_SLIDE"):
-            self.assertEqual(getattr(look, name), constants[name], name)
-
-    def test_positions_and_pointer_sides(self):
-        from config import schema
-
-        text = DIAL_JS.read_text()
-
-        def js_list(name):
-            return json.loads(re.search(rf"const {name} = (\[.*?\]);", text).group(1).replace("'", '"'))
-
-        self.assertEqual(js_list("LOOK_POSITIONS"), list(look.LOOK_POSITIONS))
-        self.assertEqual(list(schema.OVERLAY_POSITIONS), list(look.LOOK_POSITIONS))
-        self.assertEqual(js_list("POINTER_SIDES"), list(look.POINTER_SIDES))
-        self.assertEqual(list(schema.POINTER_SIDES), list(look.POINTER_SIDES))
-        constants = js_constants(DIAL_JS)
-        self.assertEqual((constants["POINTER_GAP"], constants["POINTER_GAP_MAX"]),
-                         (look.POINTER_GAP, look.POINTER_GAP_MAX))
+    def test_config_schema_allows_the_same(self):
+        self.assertEqual(schema.OVERLAY_POSITIONS, look.LOOK_POSITIONS)
+        self.assertEqual(schema.OVERLAY_VISIBILITIES, look.LOOK_VISIBILITIES)
+        self.assertEqual(schema.POINTER_SIDES, look.POINTER_SIDES)
         self.assertEqual(schema.POINTER_GAP_MAX, look.POINTER_GAP_MAX)
-        self.assertEqual((schema.OverlayConfig().pointer_side, schema.OverlayConfig().pointer_gap),
-                         (look.POINTER_SIDES[0], look.POINTER_GAP))
-
-    def test_extension_defaults(self):
-        text = EXTENSION_JS.read_text()
-        block = re.search(r"const DEFAULT_APPEARANCE = \{(.*?)\n\};", text, re.S).group(1)
-        defaults = {}
-        for key, value in re.findall(r"^\s*(\w+): (.+),$", block, re.M):
-            defaults[key] = "glass" if value == "DEFAULT_SKIN" else json.loads(value.replace("'", '"'))
-        self.assertEqual(defaults, look.DEFAULT_APPEARANCE)
+        defaults = dataclasses.asdict(schema.OverlayConfig())
+        self.assertEqual({key: defaults[key] for key in look.DEFAULT_APPEARANCE}, look.DEFAULT_APPEARANCE)
 
 
 class AppearanceTest(unittest.TestCase):

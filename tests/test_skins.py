@@ -1,19 +1,18 @@
 import json
-import re
 import tempfile
 import unittest
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+
 from config.schema import OverlayConfig, _decoder
 from config.skins import (
     BUILTIN_SKINS_FILE,
-    DIAL_SHAPES,
     DIR_KEY,
     FALLBACK_SKIN,
     OUTLINE_BOX,
     OUTLINE_RADIUS_MIN,
     PALETTE_KEYS,
-    TILE_SHAPES,
     TILE_SIZE_MAX,
     color_to_hex,
     load_skins,
@@ -27,8 +26,7 @@ from config.skins import (
     without_private_keys,
 )
 
-DIAL_JS = Path(__file__).resolve().parents[1] / "gnome" / "extension" / "dial.js"
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "skins"
+EXAMPLES = ROOT / "examples" / "skins"
 
 
 class BuiltinSkinsTest(unittest.TestCase):
@@ -44,22 +42,8 @@ class BuiltinSkinsTest(unittest.TestCase):
                 self.assertIn(skin["menu"], ("bubbles", "segments"))
                 self.assertTrue(skin["name"])
 
-    def test_fallback_matches_glass_and_dial_js(self):
+    def test_fallback_matches_glass(self):
         self.assertEqual(FALLBACK_SKIN["palette"], self.skins["glass"]["palette"])
-        source = DIAL_JS.read_text()
-        block = source[source.index("export const FALLBACK_SKIN"):source.index("};", source.index("export const FALLBACK_SKIN"))]
-        js_keys = set(re.findall(r"^\s+(\w+): ", block, re.MULTILINE)) - {"name", "menu", "palette"}
-        self.assertEqual(js_keys, set(FALLBACK_SKIN["palette"]) | {"shape", "tile", "tileSize"})
-
-
-def js_list(name):
-    source = DIAL_JS.read_text()
-    match = re.search(rf"export const {name} = \[([^\]]*)\];", source)
-    return tuple(re.findall(r"'([^']+)'", match.group(1)))
-
-
-def js_number(name):
-    return float(re.search(rf"export const {name} = ([\d.]+);", DIAL_JS.read_text()).group(1))
 
 
 class ShapeTest(unittest.TestCase):
@@ -67,13 +51,6 @@ class ShapeTest(unittest.TestCase):
         skins = load_skins(Path(tempfile.mkdtemp()))
         skins["test"] = {"base": "glass", DIR_KEY: "/skins", **skin}
         return skins
-
-    def test_shapes_and_limits_match_dial_js(self):
-        self.assertEqual(js_list("DIAL_SHAPES"), DIAL_SHAPES)
-        self.assertEqual(js_list("TILE_SHAPES"), TILE_SHAPES)
-        self.assertEqual(js_number("OUTLINE_BOX"), OUTLINE_BOX)
-        self.assertEqual(js_number("OUTLINE_RADIUS_MIN"), OUTLINE_RADIUS_MIN)
-        self.assertEqual(js_number("TILE_SIZE_MAX"), TILE_SIZE_MAX)
 
     def test_shape_and_tiles_resolve_and_clamp(self):
         skin = resolve_skin(self.skins(shape="octagon", tile="hexagon", tileSize=9), "test")

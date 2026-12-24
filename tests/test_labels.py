@@ -1,13 +1,10 @@
 import os
-import re
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config.labels import ICON_RULES, keys_to_text, order_keys, parse_keys  # noqa: E402
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from config.labels import icon_for_title, keys_to_text, order_keys, parse_keys  # noqa: E402
 
 
 class ParseKeysTest(unittest.TestCase):
@@ -36,15 +33,11 @@ class ParseKeysTest(unittest.TestCase):
 
 
 class IconRulesTest(unittest.TestCase):
-    def test_overlay_uses_the_same_rules(self):
-        with open(os.path.join(ROOT, "gnome", "extension", "dial.js")) as handle:
-            source = handle.read()
-        block = source[source.index("const ICON_RULES = ["):source.index("];", source.index("const ICON_RULES"))]
-        rules = tuple(
-            (tuple(re.findall(r"'([^']+)'", words)), icon)
-            for words, icon in re.findall(r"\[\[([^\]]*)\], '([^']+)'\]", block)
-        )
-        self.assertEqual(rules, ICON_RULES)
+    # tests/test_overlay_look.py compares every rule with the Shell's dial.
+    def test_first_rule_wins(self):
+        self.assertEqual(icon_for_title("Lock screen"), "system-lock-screen-symbolic")
+        self.assertEqual(icon_for_title("Mute volume"), "audio-volume-muted-symbolic")
+        self.assertEqual(icon_for_title("Something else"), "input-dialpad-symbolic")
 
 
 if __name__ == "__main__":

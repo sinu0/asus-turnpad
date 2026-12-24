@@ -9,33 +9,36 @@ one. The format is described in ``SKINS.md``. Resolution mirrors
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 
+from config.dial_spec import SPEC
 from config.schema import CONFIG_DIR
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BUILTIN_SKINS_FILE = PROJECT_ROOT / "gnome" / "extension" / "skins.json"
 SKINS_DIR = CONFIG_DIR / "skins"
-DEFAULT_SKIN = "glass"
-MENU_STYLES = ("bubbles", "segments")
-# Twins of DIAL_SHAPES, TILE_SHAPES and the limits in dial.js.
-DIAL_SHAPES = ("circle", "square", "octagon", "knurled", "scalloped", "custom")
-TILE_SHAPES = ("circle", "square", "diamond", "hexagon")
-TILE_SIZE_MIN, TILE_SIZE_MAX = 0.75, 1.25
-OUTLINE_POINTS_MIN, OUTLINE_POINTS_MAX = 3, 24
-OUTLINE_RADIUS_MIN = 0.5
+DEFAULT_SKIN = SPEC["appearance"]["skin"]
+# The names and limits dial.js reads from the same dial_spec.json.
+_SKINS = SPEC["skins"]
+MENU_STYLES = tuple(_SKINS["MENU_STYLES"])
+DIAL_SHAPES = tuple(_SKINS["DIAL_SHAPES"])
+TILE_SHAPES = tuple(_SKINS["TILE_SHAPES"])
+TILE_SIZE_MIN, TILE_SIZE_MAX = _SKINS["TILE_SIZE_MIN"], _SKINS["TILE_SIZE_MAX"]
+OUTLINE_POINTS_MIN, OUTLINE_POINTS_MAX = _SKINS["OUTLINE_POINTS_MIN"], _SKINS["OUTLINE_POINTS_MAX"]
+OUTLINE_RADIUS_MIN = _SKINS["OUTLINE_RADIUS_MIN"]
 # Points may reach the corners of the dial's square (half its width is
 # OUTLINE_BOX times the radius), so a full-size square fits.
-OUTLINE_BOX = 1.08
+OUTLINE_BOX = _SKINS["OUTLINE_BOX"]
 
 
 def outline_limit(index: int, count: int) -> float:
     """Farthest a point at this position may go, as a fraction of the radius."""
-    import math
-
     angle = index / count * 2 * math.pi - math.pi / 2
     return min(1.5, OUTLINE_BOX / max(abs(math.cos(angle)), abs(math.sin(angle))))
+
+
 # A background picture is a PNG next to the skin file, named plainly.
 IMAGE_NAME = re.compile(r"^[\w.-]+\.png$", re.IGNORECASE)
 # Loaders note each skin file's directory here; never saved.
@@ -64,31 +67,7 @@ PALETTE_KEYS = (
 )
 COLOR_KEYS = tuple(key for key, _label, _help in PALETTE_KEYS if key != "shadow")
 
-FALLBACK_SKIN = {
-    "name": "Dark glass",
-    "menu": "bubbles",
-    "shape": "circle",
-    "tile": "circle",
-    "tileSize": 1,
-    "palette": {
-        "surfaceTop": [0.17, 0.175, 0.205, 0.97],
-        "surfaceBottom": [0.085, 0.09, 0.105, 0.97],
-        "rim": [1, 1, 1, 0.09],
-        "bubble": [1, 1, 1, 0.07],
-        "segment": [1, 1, 1, 0.06],
-        "track": [1, 1, 1, 0.08],
-        "detent": [1, 1, 1, 0.16],
-        "freeSlot": [1, 1, 1, 0.14],
-        "centerTop": [0.205, 0.21, 0.245, 1],
-        "centerBottom": [0.125, 0.13, 0.15, 1],
-        "text": [0.96, 0.95, 0.93, 1],
-        "muted": [0.70, 0.69, 0.67, 1],
-        "icon": [0.86, 0.85, 0.83, 0.85],
-        "iconOnColor": [0.08, 0.08, 0.09, 1],
-        "pointer": [1, 1, 1, 0.95],
-        "shadow": 0.45,
-    },
-}
+FALLBACK_SKIN = _SKINS["FALLBACK_SKIN"]
 
 _HEX = re.compile(r"^#?([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$")
 

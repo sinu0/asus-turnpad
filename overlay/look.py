@@ -19,73 +19,52 @@ import math
 import os
 import re
 
+from config.dial_spec import SPEC
 from config.labels import icon_for_title
 
-# Logical geometry, twins of the constants in dial.js.
-DIAL_D = 360
+# What dial.js and extension.js read from the same dial_spec.json; see there
+# for what each value means.
+_DIAL, _LIST, _TIMING, _LOOK = (SPEC[section] for section in ("dial", "list", "timing", "look"))
+DIAL_D = _DIAL["DIAL_D"]
 DIAL_R = DIAL_D / 2
-HINT_H = 46
-ICON_R = 113
-HIGHLIGHT_R = 152
-GAUGE_R = 136
-POINTER_GLOW_R = 15
+HINT_H = _DIAL["HINT_H"]
+ICON_R = _DIAL["ICON_R"]
+HIGHLIGHT_R = _DIAL["HIGHLIGHT_R"]
+GAUGE_R = _DIAL["GAUGE_R"]
+POINTER_GLOW_R = _DIAL["POINTER_GLOW_R"]
 POINTER_SIZE = 2 * POINTER_GLOW_R
-ICON_SIZE = 20
-CENTER_ICON_SIZE = 26
-# A group's list beside the dial (the LIST_* constants of dial.js).
-LIST_W = 232
-LIST_ROW_H = 40
-LIST_HEADER_H = 34
-LIST_FOOTER_H = 22
-LIST_PAD = 8
-LIST_MARGIN = 12
-LIST_ICON_SIZE = 18
-LIST_ROWS_MAX = 7
-LIST_SCALE_MIN = 0.6
+ICON_SIZE = _DIAL["ICON_SIZE"]
+CENTER_ICON_SIZE = _DIAL["CENTER_ICON_SIZE"]
+DEFAULT_ACCENT = tuple(_DIAL["DEFAULT_ACCENT"])
+# A group's list beside the dial.
+LIST_W = _LIST["LIST_W"]
+LIST_ROW_H = _LIST["LIST_ROW_H"]
+LIST_HEADER_H = _LIST["LIST_HEADER_H"]
+LIST_FOOTER_H = _LIST["LIST_FOOTER_H"]
+LIST_PAD = _LIST["LIST_PAD"]
+LIST_MARGIN = _LIST["LIST_MARGIN"]
+LIST_ICON_SIZE = _LIST["LIST_ICON_SIZE"]
+LIST_ROWS_MAX = _LIST["LIST_ROWS_MAX"]
+LIST_SCALE_MIN = _LIST["LIST_SCALE_MIN"]
 
-# Timing and sizes from extension.js.
-FADE_IN_MS = 120
-FADE_OUT_MS = 260
-# Visibility "fade": full this long after a touch, then fading slowly.
-FADE_AFTER_MS = 1000
-FADE_SLOW_MS = 600
-PILL_ICON_SIZE = 18
-# A group's list slides out from the dial.
-LIST_OPEN_MS = 180
-LIST_CLOSE_MS = 120
-LIST_SLIDE = 24
+FADE_IN_MS = _TIMING["FADE_IN_MS"]
+FADE_OUT_MS = _TIMING["FADE_OUT_MS"]
+FADE_AFTER_MS = _TIMING["FADE_AFTER_MS"]
+FADE_SLOW_MS = _TIMING["FADE_SLOW_MS"]
+LIST_OPEN_MS = _TIMING["LIST_OPEN_MS"]
+LIST_CLOSE_MS = _TIMING["LIST_CLOSE_MS"]
+LIST_SLIDE = _TIMING["LIST_SLIDE"]
 
-DEFAULT_SKIN = "glass"
-DEFAULT_ACCENT = (0.906, 0.725, 0.553, 1)
-# The overlay section of config.json the dial reads, with the extension's
-# defaults (DEFAULT_APPEARANCE in extension.js).
-DEFAULT_APPEARANCE = {
-    "scale": 1.0,
-    "position": "lower",
-    "hide_delay_ms": 1500,
-    "show_hints": True,
-    "show_pointer": True,
-    "accent": "#e7b98d",
-    "skin": DEFAULT_SKIN,
-    "skin_light": "frost",
-    "follow_system_style": False,
-    "custom_x": 0.5,
-    "custom_y": 0.5,
-    "visibility": "full",
-    "fade_opacity": 35,
-    "pointer_side": "below-right",
-    "pointer_gap": 24,
-}
+# The overlay section of config.json the dial reads.
+DEFAULT_APPEARANCE = SPEC["appearance"]
+DEFAULT_SKIN = DEFAULT_APPEARANCE["skin"]
 
-LOOK_POSITIONS = ("center", "lower", "bottom", "top", "custom", "pointer")
-LOOK_VISIBILITIES = ("full", "fade", "pill")
-# Position "pointer": the dial's side of the pointer and its distance in
-# logical pixels (not multiplied by the scale).
-POINTER_SIDES = ("below-right", "below-left", "above-right", "above-left", "right", "left", "above", "below")
-POINTER_GAP = 24
-POINTER_GAP_MAX = 400
-# [vertical, horizontal] of each side: 1 below or right, -1 above or left.
-_POINTER_DIRECTIONS = ((1, 1), (1, -1), (-1, 1), (-1, -1), (0, 1), (0, -1), (-1, 0), (1, 0))
+LOOK_POSITIONS = tuple(_LOOK["LOOK_POSITIONS"])
+LOOK_VISIBILITIES = tuple(_LOOK["LOOK_VISIBILITIES"])
+# Position "pointer": the dial's side of the pointer.
+POINTER_SIDES = tuple(_LOOK["POINTER_SIDES"])
+POINTER_DIRECTIONS = _LOOK["POINTER_DIRECTIONS"]
+POINTER_GAP_MAX = _LOOK["POINTER_GAP_MAX"]
 
 
 # --- JavaScript arithmetic --------------------------------------------------
@@ -164,7 +143,7 @@ def beside_pointer(monitor, pointer, side, gap, width, height, middle) -> dict:
     """besidePointer(): a box next to the pointer ([x, y] on the monitor),
     on the given side or the first one with room, kept on the monitor."""
     px, py = pointer
-    v, h = _POINTER_DIRECTIONS[POINTER_SIDES.index(side) if side in POINTER_SIDES else 0]
+    v, h = POINTER_DIRECTIONS[POINTER_SIDES.index(side) if side in POINTER_SIDES else 0]
     if v and h:
         candidates = ((v, h), (v, -h), (-v, h), (-v, -h))
     elif v:
@@ -193,7 +172,7 @@ def beside_pointer(monitor, pointer, side, gap, width, height, middle) -> dict:
 
 
 def overlay_placement(monitor, scale, position, custom=None, pointer=None,
-                      side=POINTER_SIDES[0], gap=POINTER_GAP) -> dict:
+                      side=DEFAULT_APPEARANCE["pointer_side"], gap=DEFAULT_APPEARANCE["pointer_gap"]) -> dict:
     """overlayPlacement(): where the dial goes on a monitor ({"width",
     "height"} in logical pixels), relative to the monitor's corner;
     pointer: [x, y] on the monitor for position "pointer"."""
@@ -278,13 +257,10 @@ def submenu_placement(monitor, dial, scale, size, prefer_right=True) -> dict:
 def effective_look(appearance, look) -> dict:
     """effectiveLook(): config.json defaults with the profile's and
     function's overrides from the driver on top; invalid values fall back."""
-    levels = [look if isinstance(look, dict) else {}, appearance or {}, {}]
+    levels = [look if isinstance(look, dict) else {}, appearance or {}, DEFAULT_APPEARANCE]
 
-    def pick(key, valid, fallback):
-        for level in levels:
-            if key in level and valid(level[key]):
-                return level[key]
-        return fallback
+    def pick(key, valid):
+        return next(level[key] for level in levels if key in level and valid(level[key]))
 
     def fraction(value):
         return _is_number(value) and 0 <= value <= 1
@@ -293,13 +269,12 @@ def effective_look(appearance, look) -> dict:
         return lambda value: isinstance(value, str) and value in choices
 
     return {
-        "position": pick("position", member(LOOK_POSITIONS), "lower"),
-        "custom": [pick("custom_x", fraction, 0.5), pick("custom_y", fraction, 0.5)],
-        "visibility": pick("visibility", member(LOOK_VISIBILITIES), "full"),
-        "fadeOpacity": pick("fade_opacity", lambda value: _is_number(value) and 0 <= value <= 100, 35) / 100,
-        "pointerSide": pick("pointer_side", member(POINTER_SIDES), POINTER_SIDES[0]),
-        "pointerGap": pick("pointer_gap", lambda value: _is_number(value) and 0 <= value <= POINTER_GAP_MAX,
-                           POINTER_GAP),
+        "position": pick("position", member(LOOK_POSITIONS)),
+        "custom": [pick("custom_x", fraction), pick("custom_y", fraction)],
+        "visibility": pick("visibility", member(LOOK_VISIBILITIES)),
+        "fadeOpacity": pick("fade_opacity", lambda value: _is_number(value) and 0 <= value <= 100) / 100,
+        "pointerSide": pick("pointer_side", member(POINTER_SIDES)),
+        "pointerGap": pick("pointer_gap", lambda value: _is_number(value) and 0 <= value <= POINTER_GAP_MAX),
     }
 
 
@@ -317,6 +292,11 @@ def pill_placement(monitor, scale, look, width, height, pointer=None) -> dict:
         return max(0, min(maximum, js_round(value)))
 
     return {"x": clamp(cx - width / 2, monitor["width"] - width), "y": clamp(cy - height / 2, monitor["height"] - height)}
+
+
+def pill_sizes(scale) -> dict:
+    """pillSizes(): the pill's text, icon and frame at a scale."""
+    return {name: js_round(size * scale) for name, size in SPEC["pill"].items()}
 
 
 # --- driver state -----------------------------------------------------------
