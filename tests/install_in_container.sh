@@ -110,26 +110,15 @@ test ! -e "$UNITS/asus-turnpad-overlay.service" || { echo "layer-shell dial inst
 
 echo "== the driver's libraries with $PY"
 "$PY" - <<'EOF'
-import ast, importlib, pathlib, sys
+import importlib, pathlib, sys
 app = pathlib.Path("/opt/asus-turnpad")
 sys.path.insert(0, str(app))
-# What dialpad.py imports outside try blocks is required.
-tree = ast.parse((app / "dialpad.py").read_text())
-required = set()
-for node in tree.body:
-    if isinstance(node, ast.Import):
-        required |= {alias.name for alias in node.names}
-    elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-        required.add(node.module)
-for name in sorted(required):
-    importlib.import_module(name)
-# The project's own modules (dialpad.py and the legacy window run on import).
+# The project's own modules (the legacy window runs on import); dialpad.py imports
+# all of the driver, and what that needs outside try blocks is required.
 for path in sorted(app.glob("*.py")):
-    if path.stem not in ("dialpad", "dialpad_ui"):
+    if path.stem != "dialpad_ui":
         importlib.import_module(path.stem)
-import config.schema, config.legacy_adapter, config.runtime, desktop.active_window
-from gi.repository import Gio, GLib
-print("driver imports ok:", ", ".join(sorted(required)))
+print("driver imports ok")
 optional = []
 for name in ("pywayland.client", "systemd.journal", "periphery", "pyatspi"):
     try:

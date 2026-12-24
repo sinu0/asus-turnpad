@@ -18,6 +18,9 @@ from config.schema import (  # noqa: E402
     DialPadConfig, MacroStep, Profile, SpaceMouseAction, SpaceMouseButton, SpaceMouseConfig, StepType,
     _decoder, _encoder, spacemouse_macros,
 )
+from driver import actions, publish, remote, spacemouse, virtual_device  # noqa: E402
+from driver.state import state  # noqa: E402
+from tests.driver_case import set_state  # noqa: E402
 from tests.test_contexts import FakeLink  # noqa: E402
 from tests.test_driver_control import DriverCase  # noqa: E402
 
@@ -123,16 +126,16 @@ class DriverAppCommandTest(DriverCase):
         super().setUp()
         self.link = FakeLink()
         self.pressed = []
-        self.driver["app_link"] = self.link
-        self.driver["window_binary"] = "org.blender.blender.desktop"
-        self.driver["resolve_evdev_key"] = lambda name: name
-        self.driver["send_key_event"] = lambda keys, *a, **k: self.pressed.append(keys)
+        state.app_link = self.link
+        state.window_binary = "org.blender.blender.desktop"
+        self.replace(virtual_device, resolve_evdev_key=lambda name: name)
+        self.replace(virtual_device, send_key_event=lambda keys, *a, **k: self.pressed.append(keys))
 
     def run_command(self, command="mesh.extrude", keys=None):
-        return self.driver["run_app_command"](command, keys)
+        return actions.run_app_command(command, keys)
 
     def notice(self):
-        return self.driver["driver_state"]()["notice"]
+        return publish.driver_state()["notice"]
 
     def test_a_connected_add_on_gets_the_command_for_the_focused_window(self):
         self.assertTrue(self.run_command("mesh.extrude", ["KEY_E"]))
@@ -173,46 +176,46 @@ class DriverAppCommandTest(DriverCase):
         self.link.outcome = (app_link.NO_CLIENT, "")
         self.run_command("mesh.extrude")
         self.assertTrue(self.notice())
-        self.driver["app_notice"]["until"] = 0.0
+        state.app_notice["until"] = 0.0
         self.assertEqual(self.notice(), {})
 
     def test_a_failed_command_is_reported_by_the_add_on(self):
-        self.driver["on_app_link_result"]("blender", "mesh.extrude", False, "poll failed")
+        remote.on_app_link_result("blender", "mesh.extrude", False, "poll failed")
         self.assertIn("poll failed", self.notice()["text"])
         before = self.notice()
-        self.driver["on_app_link_result"]("blender", "mesh.extrude", True, "")
+        remote.on_app_link_result("blender", "mesh.extrude", True, "")
         self.assertEqual(self.notice(), before)
 
     def test_no_link_at_all_is_the_same_as_no_client(self):
-        self.driver["app_link"] = None
+        state.app_link = None
         self.assertFalse(self.run_command("mesh.extrude", ["KEY_E"]))
         self.assertEqual(self.pressed, ["KEY_E"])
 
     def test_the_spacemouse_app_action_runs_like_a_macro_on_the_action_thread(self):
         action = SpaceMouseAction("app", command="view3d.view_selected", keys=["KEY_KPDOT"])
         ran = []
-        self.driver["execute_config_macro"] = lambda steps: ran.append(steps)
-        self.driver["run_spacemouse_action"](action)
+        self.replace(actions, execute_config_macro=lambda steps: ran.append(steps))
+        spacemouse.run_spacemouse_action(action)
         self.assertEqual(len(self.queued), 1)
         self.queued.pop()()
         self.assertEqual(ran, [[MacroStep(type=StepType.APP, command="view3d.view_selected", keys=["KEY_KPDOT"])]])
 
     def test_get_app_commands_answers_json(self):
-        answer = json.loads(self.driver["on_dbus_app_commands"]("blender"))
+        answer = json.loads(remote.on_dbus_app_commands("blender"))
         self.assertEqual((answer["app"], answer["connected"]), ("blender", True))
-        self.driver["app_link"] = None
-        answer = json.loads(self.driver["on_dbus_app_commands"]("blender"))
+        state.app_link = None
+        answer = json.loads(remote.on_dbus_app_commands("blender"))
         self.assertEqual((answer["connected"], answer["commands"]), (False, []))
 
     def test_driver_state_tells_whether_the_focused_application_is_linked(self):
         self.link.context = {"mode": "OBJECT", "label": "Object Mode", "detail": ""}
-        state = self.driver["driver_state"]()
-        self.assertTrue(state["app_link"])
-        self.assertEqual(state["app_context"]["mode"], "OBJECT")
-        self.driver["window_binary"] = "org.kde.krita.desktop"
-        state = self.driver["driver_state"]()
-        self.assertEqual((state["app_link"], state["app_context"]), (False, {}))
-        json.dumps(state)
+        shown = publish.driver_state()
+        self.assertTrue(shown["app_link"])
+        self.assertEqual(shown["app_context"]["mode"], "OBJECT")
+        state.window_binary = "org.kde.krita.desktop"
+        shown = publish.driver_state()
+        self.assertEqual((shown["app_link"], shown["app_context"]), (False, {}))
+        json.dumps(shown)
 
 
 class EndToEndTest(DriverCase):
@@ -227,7 +230,7 @@ class EndToEndTest(DriverCase):
         self.addCleanup(self.directory.cleanup)
         self.link = app_link.AppLink(
             os.path.join(self.directory.name, "asus-turnpad-apps.sock"),
-            on_change=self.driver["on_app_link_change"], on_result=self.driver["on_app_link_result"],
+            on_change=remote.on_app_link_change, on_result=remote.on_app_link_result,
         )
         self.assertTrue(self.link.start())
         self.addCleanup(self.link.stop)
@@ -237,34 +240,37 @@ class EndToEndTest(DriverCase):
         self.client.send({"commands": [entry("view3d.view_selected", keys="KP_DOT")]})
         self.client.send({"context": {"mode": "EDIT_MESH", "label": "Edit Mesh", "detail": "Vertex"}})
         self.assertTrue(wait_for(lambda: self.link.context_for("blender") != {}))
-        self.driver.update(app_link=self.link, window_binary="org.blender.blender.desktop",
-                           resolve_evdev_key=lambda name: name, send_key_event=lambda keys, *a, **k: self.pressed.append(keys))
+        set_state(app_link=self.link, window_binary="org.blender.blender.desktop")
+        self.replace(
+            virtual_device,
+            resolve_evdev_key=lambda name: name, send_key_event=lambda keys, *a, **k: self.pressed.append(keys),
+        )
         self.pressed = []
 
     def test_command_known_to_the_add_on_goes_over_the_socket_and_its_failure_comes_back(self):
-        self.assertTrue(self.driver["run_app_command"]("view3d.view_selected", ["KEY_KPDOT"]))
+        self.assertTrue(actions.run_app_command("view3d.view_selected", ["KEY_KPDOT"]))
         messages = self.client.read(2)
         run = messages[-1]["run"]
         self.assertEqual(run["id"], "view3d.view_selected")
         self.client.send({"result": {"seq": run["seq"], "ok": False, "error": "no 3D view"}})
         from tests.test_app_link import wait_for
-        self.assertTrue(wait_for(lambda: self.driver["driver_state"]()["notice"] != {}))
-        self.assertIn("no 3D view", self.driver["driver_state"]()["notice"]["text"])
+        self.assertTrue(wait_for(lambda: publish.driver_state()["notice"] != {}))
+        self.assertIn("no 3D view", publish.driver_state()["notice"]["text"])
 
     def test_a_command_the_add_on_never_announced_uses_the_shortcut(self):
-        self.assertFalse(self.driver["run_app_command"]("wm.quit_blender", ["KEY_Q"]))
+        self.assertFalse(actions.run_app_command("wm.quit_blender", ["KEY_Q"]))
         self.assertEqual(self.pressed, ["KEY_Q"])
         self.client.read(1, timeout=0.3)
         self.assertFalse([m for m in self.client.received if "run" in m])
 
     def test_the_state_follows_the_add_on(self):
-        state = self.driver["driver_state"]()
-        self.assertTrue(state["app_link"])
-        self.assertEqual(state["app_context"]["detail"], "Vertex")
+        shown = publish.driver_state()
+        self.assertTrue(shown["app_link"])
+        self.assertEqual(shown["app_context"]["detail"], "Vertex")
         self.client.close()
         from tests.test_app_link import wait_for
-        self.assertTrue(wait_for(lambda: not self.driver["driver_state"]()["app_link"]))
-        self.assertTrue(self.driver["pending_context_refresh"])
+        self.assertTrue(wait_for(lambda: not publish.driver_state()["app_link"]))
+        self.assertTrue(state.pending_context_refresh)
 
 
 if __name__ == "__main__":

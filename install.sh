@@ -133,7 +133,7 @@ set -o pipefail
     # The program now runs with the system Python.
     remove_legacy_venv
 
-    sudo mkdir -p "$INSTALL_DIR_PATH/layouts" "$INSTALL_DIR_PATH/config" "$INSTALL_DIR_PATH/config_app" "$INSTALL_DIR_PATH/desktop" "$INSTALL_DIR_PATH/overlay" "$INSTALL_DIR_PATH/screen" "$INSTALL_DIR_PATH/integrations/blender/turnpad" "$INSTALL_DIR_PATH/gnome/extension"
+    sudo mkdir -p "$INSTALL_DIR_PATH/layouts" "$INSTALL_DIR_PATH/config" "$INSTALL_DIR_PATH/config_app" "$INSTALL_DIR_PATH/desktop" "$INSTALL_DIR_PATH/driver" "$INSTALL_DIR_PATH/overlay" "$INSTALL_DIR_PATH/screen" "$INSTALL_DIR_PATH/integrations/blender/turnpad" "$INSTALL_DIR_PATH/gnome/extension"
     # Every module next to the driver; install_user_interface.sh copies the
     # legacy window. packaging/install-files.sh does the same for the packages.
     for module in *.py; do
@@ -151,6 +151,7 @@ set -o pipefail
     sudo install -t "$INSTALL_DIR_PATH/layouts" layouts/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/config" config/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/desktop" desktop/*.py
+    sudo install -m 644 -t "$INSTALL_DIR_PATH/driver" driver/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/overlay" overlay/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/screen" screen/*.py
     # The Blender add-on (the settings app builds its zip from here).

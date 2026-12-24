@@ -1,6 +1,5 @@
 """The physical ASUS Dial: finding its hidraw node, its reports, tap and hold."""
 
-import ast
 import os
 import sys
 import tempfile
@@ -11,6 +10,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import physical_dial  # noqa: E402
+from driver import loops, updates, worker  # noqa: E402
+from driver.state import state  # noqa: E402
+from tests.driver_case import DriverTestCase, set_state  # noqa: E402
 
 STUDIOBOOK = "ProArt StudioBook H5600QM_H5600QM"
 
@@ -79,15 +81,12 @@ class ButtonTest(unittest.TestCase):
         self.assertIsNone(button.update(False, 1.0))
 
 
-class ListenerTest(unittest.TestCase):
-    """listen_physical_dial_events() of dialpad.py with a scripted device: each
+class ListenerTest(DriverTestCase):
+    """listen_physical_dial_events() of the driver with a scripted device: each
     pass of the loop takes one step (bytes = a report, an OSError, None = nothing)
     and 0.05 s."""
 
     def run_loop(self, steps, find=lambda: "/dev/hidraw1", opens=None, pending=lambda: False, room=lambda: True):
-        with open(os.path.join(ROOT, "dialpad.py"), encoding="utf-8") as source:
-            tree = ast.parse(source.read())
-        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "listen_physical_dial_events"]
         steps = list(steps)
         log, clock, closed, opened = [], [100.0], [], []
         opens = list(opens or [])
@@ -95,7 +94,7 @@ class ListenerTest(unittest.TestCase):
         def select(read, _write, _error, timeout):
             clock[0] += timeout
             if not steps:
-                driver["stop_threads"] = True
+                state.stop_threads = True
             elif read and steps[0] is not None:
                 return read, [], []
             else:
@@ -119,22 +118,22 @@ class ListenerTest(unittest.TestCase):
             log.append(text % args)
 
         done = []
-        driver = {
-            "physical_dial": SimpleNamespace(
+        set_state(stop_threads=False, center_hold_time=0.5, action_queue=SimpleNamespace(empty=room))
+        self.replace(worker, enqueue_action=lambda job: job())
+        self.replace(updates, driver_updates_pending=pending,
+                     process_pending_driver_updates=lambda: done.append("updates"))
+        self.replace(
+            loops,
+            physical_dial=SimpleNamespace(
                 DialButton=physical_dial.DialButton, parse_report=physical_dial.parse_report,
                 REPORT_SIZE=physical_dial.REPORT_SIZE, find_hidraw=find),
-            "os": SimpleNamespace(open=open_node, read=read, close=closed.append, O_RDONLY=0, O_NONBLOCK=0),
-            "select": SimpleNamespace(select=select), "time": lambda: clock[0],
-            "log": SimpleNamespace(info=lambda *_args: None, error=note),
-            "stop_threads": False, "center_hold_time": 0.5, "INPUT_POLL_SECONDS": 0.05,
-            "action_queue": SimpleNamespace(empty=room), "enqueue_action": lambda job: job(),
-            "driver_updates_pending": pending,
-            "process_pending_driver_updates": lambda: done.append("updates"),
-            "physical_dial_event": lambda *args: done.append(args),
-            "physical_dial_rested": lambda: done.append("rested"),
-        }
-        exec(compile(ast.Module(body=nodes, type_ignores=[]), "dialpad.py", "exec"), driver)
-        driver["listen_physical_dial_events"]()
+            os=SimpleNamespace(open=open_node, read=read, close=closed.append, O_RDONLY=0, O_NONBLOCK=0),
+            select=SimpleNamespace(select=select), time=lambda: clock[0],
+            log=SimpleNamespace(info=lambda *_args: None, error=note),
+            physical_dial_event=lambda *args: done.append(args),
+            physical_dial_rested=lambda: done.append("rested"),
+        )
+        loops.listen_physical_dial_events()
         self.assertEqual(len(closed), len(opened))
         return done, opened, log
 

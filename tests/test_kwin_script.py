@@ -17,8 +17,12 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH  # noqa: E402
+from config.presets import vertical_scroll, volume, zoom_wheel  # noqa: E402
+from config.schema import DialPadConfig, Profile  # noqa: E402
 from desktop import kwin_script  # noqa: E402
-import test_driver_state  # noqa: E402
+from driver import window  # noqa: E402
+from driver.state import state  # noqa: E402
+from tests.driver_case import DialCase, DriverTestCase, set_state  # noqa: E402
 
 try:
     from gi.repository import Gio, GLib
@@ -205,16 +209,11 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(loaded, ["dialpad-kwin"] * 2)
 
 
-class DriverHookTest(unittest.TestCase):
-    """start_kwin_script() and stop_kwin_script() of dialpad.py."""
+class DriverHookTest(DriverTestCase):
+    """start_kwin_script() and stop_kwin_script() of the driver."""
 
     def hooks(self, session="wayland", desktop="KDE", runtime="/run/user/1", on_load=None):
-        import ast
-        with open(os.path.join(ROOT, "dialpad.py"), encoding="utf-8") as source:
-            tree = ast.parse(source.read())
-        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("start_kwin_script", "stop_kwin_script")]
         events = []
-        driver_ref = {}
 
         class Script:
             def __init__(self, _bus):
@@ -223,7 +222,7 @@ class DriverHookTest(unittest.TestCase):
             def load(self):
                 events.append("load")
                 if on_load:
-                    on_load(driver_ref["ns"])
+                    on_load()
 
             def unload(self):
                 events.append("unload")
@@ -233,38 +232,33 @@ class DriverHookTest(unittest.TestCase):
             "script_path": staticmethod(lambda: Path(runtime) if runtime else None),
             "KWinScript": Script, "GioBus": staticmethod(lambda: None),
         })
-        noop = staticmethod(lambda *a, **k: None)
-        namespace = {
-            "kwin_script": fake_module, "xdg_session_type": session, "kde_script": None, "kde_script_closed": False,
-            "log": type("Log", (), {"warning": noop, "info": noop, "debug": noop})(),
-        }
-        driver_ref["ns"] = namespace
-        exec(compile(ast.Module(body=nodes, type_ignores=[]), "dialpad.py", "exec"), namespace)
-        return namespace, events
+        set_state(xdg_session_type=session, kde_script=None, kde_script_closed=False)
+        self.replace(window, kwin_script=fake_module)
+        return events
 
     def test_loaded_on_kde_wayland_only(self):
         for kwargs in ({}, {"session": "x11"}, {"desktop": "GNOME"}, {"runtime": ""}):
             with self.subTest(kwargs=kwargs):
-                namespace, events = self.hooks(**kwargs)
-                namespace["start_kwin_script"]()
+                events = self.hooks(**kwargs)
+                window.start_kwin_script()
                 self.assertEqual(events, ["load"] if not kwargs else [])
 
     def test_stop_unloads(self):
-        namespace, events = self.hooks()
-        namespace["start_kwin_script"]()
-        namespace["stop_kwin_script"]()
+        events = self.hooks()
+        window.start_kwin_script()
+        window.stop_kwin_script()
         self.assertEqual(events, ["load", "unload"])
 
     def test_a_driver_stopped_while_the_script_loads_unloads_it(self):
-        namespace, events = self.hooks(on_load=lambda ns: ns["stop_kwin_script"]())
-        namespace["start_kwin_script"]()
+        events = self.hooks(on_load=window.stop_kwin_script)
+        window.start_kwin_script()
         self.assertEqual(events, ["load", "unload"])
-        self.assertIsNone(namespace["kde_script"])
+        self.assertIsNone(state.kde_script)
 
     def test_a_failed_load_is_tried_again_and_a_stop_meanwhile_still_unloads(self):
         for stopped in (False, True):
             with self.subTest(stopped=stopped), tempfile.TemporaryDirectory() as directory:
-                namespace, _events = self.hooks()
+                self.hooks()
                 path = Path(directory) / "asus-turnpad" / "kwin-active-window.js"
                 bus = FakeBus(fail="loadScript")
                 pauses = []
@@ -274,15 +268,15 @@ class DriverHookTest(unittest.TestCase):
                     if len(pauses) == 2:
                         bus.fail = None  # KWin answers now
                         if stopped:
-                            namespace["stop_kwin_script"]()
+                            window.stop_kwin_script()
 
-                namespace["kwin_script"].KWinScript = lambda _bus: kwin_script.KWinScript(bus, path)
+                window.kwin_script.KWinScript = lambda _bus: kwin_script.KWinScript(bus, path)
                 with mock.patch.object(kwin_script.time, "sleep", sleep):
-                    namespace["start_kwin_script"]()
+                    window.start_kwin_script()
                 self.assertEqual(pauses, [2, 5])
                 methods = [call[3] for call in bus.calls]
                 self.assertEqual(methods, ["unloadScript", "loadScript"] * 3 + ["start"] + ["unloadScript"] * stopped)
-                self.assertEqual((namespace["kde_script"] is None, path.exists()), (stopped, not stopped))
+                self.assertEqual((state.kde_script is None, path.exists()), (stopped, not stopped))
 
     def test_a_load_that_never_works_gives_up(self):
         bus = FakeBus(fail="start")
@@ -294,32 +288,29 @@ class DriverHookTest(unittest.TestCase):
         self.assertEqual([call[3] for call in bus.calls], ["unloadScript", "loadScript", "start", "unloadScript"] * 4)
 
     def test_a_driver_already_stopped_does_not_load(self):
-        namespace, events = self.hooks()
-        namespace["stop_kwin_script"]()
-        namespace["start_kwin_script"]()
+        events = self.hooks()
+        window.stop_kwin_script()
+        window.start_kwin_script()
         self.assertEqual(events, [])
 
 
-class BlenderIdTest(unittest.TestCase):
+class BlenderIdTest(DialCase):
     """SetActiveApplication gets the window's desktop file name as KWin knows it."""
 
     def test_both_forms_of_the_blender_id_select_the_blender_profile(self):
-        from config.legacy_adapter import shortcuts_from_config
-        from config.schema import DialPadConfig, Profile
-
         config = DialPadConfig(profiles=[
-            Profile(name="Default", segments=[test_driver_state.volume(), test_driver_state.vertical_scroll()]),
+            Profile(name="Default", segments=[volume(), vertical_scroll()]),
             Profile(name="Blender", app_id="org.blender.Blender.desktop",
-                    segments=[test_driver_state.zoom_wheel(), test_driver_state.volume()]),
+                    segments=[zoom_wheel(), volume()]),
         ])
-        driver, _sent, _queued = test_driver_state.load_driver_state(shortcuts_from_config(config))
+        self.load_dial(config)
         for window_id in ("blender", "org.blender.blender", "org.blender.Blender", "org.blender.Blender.desktop"):
             with self.subTest(window_id=window_id):
-                driver["app_name"] = None
-                driver["window_was_changed"](window_id.lower())
-                self.assertEqual(driver["app_name"], "org.blender.Blender.desktop")
-        driver["window_was_changed"]("firefox")
-        self.assertEqual(driver["app_name"], "none")
+                state.app_name = None
+                window.window_was_changed(window_id.lower())
+                self.assertEqual(state.app_name, "org.blender.Blender.desktop")
+        window.window_was_changed("firefox")
+        self.assertEqual(state.app_name, "none")
 
 
 if __name__ == "__main__":

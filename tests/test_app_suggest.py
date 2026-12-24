@@ -16,6 +16,8 @@ import launch  # noqa: E402
 from app_suggest import Suggester  # noqa: E402
 from config.presets import pack_for_app  # noqa: E402
 from config.schema import Profile  # noqa: E402
+from driver import publish, window  # noqa: E402
+from driver.state import state  # noqa: E402
 from tests.test_driver_control import DriverCase  # noqa: E402
 
 try:
@@ -202,57 +204,57 @@ class DriverSuggestionTest(DriverCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         FakeThreading.started = []
-        self.driver["threading"] = FakeThreading
-        self.driver["suggester"] = Suggester(Path(self.directory.name) / "suggested.json")
+        self.replace(window, threading=FakeThreading)
+        state.suggester = Suggester(Path(self.directory.name) / "suggested.json")
 
     def state(self):
-        return self.driver["driver_state"]()
+        return publish.driver_state()
 
     def test_focusing_an_application_with_a_pack_offers_the_profile_once(self):
-        self.driver["window_was_changed"]("org.freecad.freecad.desktop")
+        window.window_was_changed("org.freecad.freecad.desktop")
         self.assertEqual(self.state()["suggest"], "FreeCAD")
         self.assertEqual([thread.name for thread in FakeThreading.started], ["dialpad-offer"])
         suggestion = FakeThreading.started[0].args[0]
         self.assertEqual(suggestion.app_id, "org.freecad.freecad.desktop")
         # Coming back to it, or a configuration reload, offers nothing new.
-        self.driver["window_was_changed"]("org.kde.krita.desktop")
-        self.driver["window_was_changed"]("org.freecad.freecad.desktop")
-        self.driver["window_was_changed"]("org.freecad.freecad.desktop", force=True)
+        window.window_was_changed("org.kde.krita.desktop")
+        window.window_was_changed("org.freecad.freecad.desktop")
+        window.window_was_changed("org.freecad.freecad.desktop", force=True)
         self.assertEqual(len(FakeThreading.started), 1)
 
     def test_an_empty_profile_of_the_application_also_prevents_the_offer(self):
         # Without functions or buttons the shortcut sets leave the profile out ("none" stays in force).
         self.config.profiles.append(Profile(name="FreeCAD", app_id="org.freecad.FreeCAD.desktop"))
-        self.driver["window_was_changed"]("org.freecad.freecad.desktop")
+        window.window_was_changed("org.freecad.freecad.desktop")
         self.assertEqual(FakeThreading.started, [])
         self.assertEqual(self.state()["suggest"], "")
-        self.assertTrue(self.driver["profile_exists_for_window"]("org.freecad.freecad.desktop"))
-        self.assertFalse(self.driver["profile_exists_for_window"]("org.blender.blender.desktop"))
+        self.assertTrue(window.profile_exists_for_window("org.freecad.freecad.desktop"))
+        self.assertFalse(window.profile_exists_for_window("org.blender.blender.desktop"))
 
     def test_the_offer_shows_for_a_while_only(self):
-        self.driver["window_was_changed"]("org.freecad.freecad.desktop")
+        window.window_was_changed("org.freecad.freecad.desktop")
         self.assertEqual(self.state()["suggest"], "FreeCAD")
-        self.driver["suggestion_shown"] = ("FreeCAD", 0.0)
+        state.suggestion_shown = ("FreeCAD", 0.0)
         self.assertEqual(self.state()["suggest"], "")
 
     def test_applications_with_a_profile_or_without_a_pack_get_no_offer(self):
-        for window in ("org.kde.krita.desktop", "org.gnome.Calculator.desktop"):
-            self.driver["window_was_changed"](window)
+        for app_id in ("org.kde.krita.desktop", "org.gnome.Calculator.desktop"):
+            window.window_was_changed(app_id)
         self.assertEqual(FakeThreading.started, [])
         self.assertEqual(self.state()["suggest"], "")
 
     def test_a_reload_while_focused_offers_nothing(self):
-        self.driver["window_was_changed"]("org.freecad.freecad.desktop", force=True)
+        window.window_was_changed("org.freecad.freecad.desktop", force=True)
         self.assertEqual(FakeThreading.started, [])
 
     def test_no_configuration_no_offer(self):
-        self.driver["gui_config"] = None
-        self.driver["window_was_changed"]("org.freecad.freecad.desktop")
+        state.gui_config = None
+        window.window_was_changed("org.freecad.freecad.desktop")
         self.assertEqual(FakeThreading.started, [])
 
     def test_the_button_starts_the_settings_app_with_the_application(self):
         suggestion = app_suggest.Suggestion("FreeCAD", "org.freecad.FreeCAD.desktop", "freecad")
-        self.driver["open_add_profile"](suggestion)
+        window.open_add_profile(suggestion)
         thread = FakeThreading.started[0]
         argv = thread.args[0]
         self.assertEqual(argv[1:], [os.path.join(ROOT, "config_app", "main.py"), "--add-profile=org.freecad.FreeCAD.desktop"])
@@ -268,10 +270,10 @@ class DriverSuggestionTest(DriverCase):
                 on_action("other")
 
         opened = []
-        self.driver["notifications"] = type("N", (), {"ActionNotifier": Notifier})
-        self.driver["open_add_profile"] = opened.append
+        self.replace(window, notifications=type("N", (), {"ActionNotifier": Notifier}))
+        self.replace(window, open_add_profile=opened.append)
         suggestion = app_suggest.Suggestion("FreeCAD", "org.freecad.FreeCAD.desktop", "freecad")
-        self.driver["send_profile_offer"](suggestion)
+        window.send_profile_offer(suggestion)
         self.assertEqual(sent, [("Ready profile for FreeCAD", [("create", "Create profile")], "io.github.sinu0.AsusTurnpad")])
         self.assertEqual(opened, [suggestion])
 
@@ -281,10 +283,10 @@ class DriverSuggestionTest(DriverCase):
                 raise OSError("no service")
 
         taken_back = []
-        self.driver["notifications"] = type("N", (), {"ActionNotifier": Broken})
-        self.driver["suggester"] = type("S", (), {"unsent": staticmethod(taken_back.append)})
+        self.replace(window, notifications=type("N", (), {"ActionNotifier": Broken}))
+        state.suggester = type("S", (), {"unsent": staticmethod(taken_back.append)})
         suggestion = app_suggest.Suggestion("FreeCAD", "x.desktop", "x")
-        self.driver["send_profile_offer"](suggestion)
+        window.send_profile_offer(suggestion)
         self.assertEqual(taken_back, [suggestion])
 
 
