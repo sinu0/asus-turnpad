@@ -2,6 +2,7 @@
 export and import, and building a profile with an assistant."""
 
 import copy
+import itertools
 import json
 from pathlib import Path
 
@@ -138,7 +139,9 @@ class ProfilesPage:
 
     def _duplicate_profile(self, profile):
         clone = copy.deepcopy(profile)
-        clone.name = f"{profile.name} (copy)"
+        names = {known.name for known in self.config.profiles}
+        copies = (f"{profile.name} (copy{f' {number}' if number > 1 else ''})" for number in itertools.count(1))
+        clone.name = next(name for name in copies if name not in names)
         # A copy of an application profile would shadow the original.
         clone.app_id = None
         # The first default profile is the active one: the copy of another profile goes last.
@@ -159,8 +162,9 @@ class ProfilesPage:
         dialog.set_close_response("cancel")
 
         def respond(_dialog, response):
-            if response == "remove" and profile in self.config.profiles:
-                self.config.profiles.remove(profile)
+            if response == "remove":
+                # The object itself: a copy of it is equal.
+                self.config.profiles[:] = [known for known in self.config.profiles if known is not profile]
                 if self._selected_profile is profile:
                     self._selected_profile = self._default_profile()
                 self._changed()

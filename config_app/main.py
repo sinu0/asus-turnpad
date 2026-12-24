@@ -505,7 +505,8 @@ class Application(
     def _current_profile(self):
         if self.config is None:
             return None
-        if self._selected_profile in self.config.profiles:
+        # The object itself: a copy of a profile is equal to it.
+        if any(profile is self._selected_profile for profile in self.config.profiles):
             return self._selected_profile
         self._selected_profile = self._default_profile()
         return self._selected_profile
