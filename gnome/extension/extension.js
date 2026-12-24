@@ -63,7 +63,9 @@ export default class DialPadExtension extends Extension {
         this._configMonitors = [];
         this._configReloadId = 0;
         this._interfaceSettings = null;
-        this._styleChangedId = 0;
+        this._interfaceSignals = [];
+        this._geometryIdleId = 0;
+        this._scaleFactorId = 0;
         this._overlay = null;
         this._layers = null;
         this._iconLayer = null;
@@ -186,7 +188,8 @@ export default class DialPadExtension extends Extension {
         return this._interfaceSettings?.get_string('color-scheme') === 'prefer-dark';
     }
 
-    // Follows the GNOME light/dark style switch for follow_system_style.
+    // Follows the GNOME light/dark style switch for follow_system_style, and
+    // the text size.
     _watchStyle() {
         try {
             this._interfaceSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
@@ -194,22 +197,32 @@ export default class DialPadExtension extends Extension {
             this._interfaceSettings = null;
             return;
         }
-        this._styleChangedId = this._interfaceSettings.connect('changed::color-scheme', () => {
-            if (!this._appearance.follow_system_style)
-                return;
-            this._applySkin();
-            this._updateIcons();
-            this._layers?.invalidate();
-            this._listKey = '';
-            this._updateSubmenu();
-        });
+        this._interfaceSignals = [
+            this._interfaceSettings.connect('changed::color-scheme', () => this._onStyleChanged()),
+            this._interfaceSettings.connect('changed::text-scaling-factor', () => this._applyGeometry()),
+        ];
+    }
+
+    _onStyleChanged() {
+        if (!this._appearance.follow_system_style)
+            return;
+        this._applySkin();
+        this._updateIcons();
+        this._layers?.invalidate();
+        this._updatePill();
+        this._listKey = '';
+        this._updateSubmenu();
     }
 
     _unwatchStyle() {
-        if (this._interfaceSettings && this._styleChangedId)
-            this._interfaceSettings.disconnect(this._styleChangedId);
+        for (const id of this._interfaceSignals)
+            this._interfaceSettings.disconnect(id);
+        this._interfaceSignals = [];
         this._interfaceSettings = null;
-        this._styleChangedId = 0;
+    }
+
+    _textScale() {
+        return this._interfaceSettings?.get_double('text-scaling-factor') ?? 1;
     }
 
     _readJson(path) {
@@ -346,13 +359,18 @@ export default class DialPadExtension extends Extension {
             this._pointer = null;
             this._applyGeometry();
         });
-        GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+        this._geometryIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._geometryIdleId = 0;
             this._applyGeometry();
             return GLib.SOURCE_REMOVE;
         });
     }
 
     _destroyOverlay() {
+        if (this._geometryIdleId) {
+            GLib.source_remove(this._geometryIdleId);
+            this._geometryIdleId = 0;
+        }
         if (this._monitorsId) {
             Main.layoutManager.disconnect(this._monitorsId);
             this._monitorsId = 0;
@@ -362,6 +380,7 @@ export default class DialPadExtension extends Extension {
             this._themeContext.disconnect(this._scaleFactorId);
             this._scaleFactorId = 0;
         }
+        this._themeContext = null;
         if (!this._overlay)
             return;
         if (this._overlay.get_parent())
@@ -371,6 +390,9 @@ export default class DialPadExtension extends Extension {
         this._overlay = null;
         this._pill?.destroy();
         this._pill = null;
+        this._pillIcon = null;
+        this._pillTitle = null;
+        this._pillValue = null;
         this._pillKey = '';
         this._shownActor = null;
         this._monitor = null;
@@ -472,13 +494,14 @@ export default class DialPadExtension extends Extension {
         const content = pillContent(this._view());
         // The driver signals every few degrees; restyle only on a change.
         const pointer = this._dialPointer();
-        const key = JSON.stringify([content, this._scale(), palette.surfaceTop, palette.rim, palette.text, this._lookKey,
+        const textScale = this._textScale();
+        const key = JSON.stringify([content, this._scale(), textScale, palette.surfaceTop, palette.rim, palette.text, this._lookKey,
             monitor.x, monitor.y, monitor.width, monitor.height, pointer]);
         if (key === this._pillKey)
             return;
         this._pillKey = key;
         const rgba = ([r, g, b, a = 1]) => `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${a})`;
-        const { font, icon, radius, padX, padY, spacing } = pillSizes(this._appearance.scale);
+        const { font, icon, radius, padX, padY, spacing } = pillSizes(this._appearance.scale, textScale);
         pill.set_style(
             `background-color: ${rgba(palette.surfaceTop)}; border: 1px solid ${rgba(palette.rim)}; ` +
             `border-radius: ${radius}px; padding: ${padY}px ${padX}px; spacing: ${spacing}px;`);
@@ -489,7 +512,7 @@ export default class DialPadExtension extends Extension {
         this._pillTitle.set_style(`color: ${rgba(palette.text)}; font-weight: bold; font-size: ${font}px;`);
         this._pillValue.text = content.value;
         this._pillValue.visible = Boolean(content.value);
-        this._pillValue.set_style(`color: ${rgba(content.color)}; font-weight: bold; font-size: ${font}px;`);
+        this._pillValue.set_style(`color: ${rgba(palette.text)}; font-weight: bold; font-size: ${font}px;`);
         const [, width] = pill.get_preferred_width(-1);
         const [, height] = pill.get_preferred_height(width);
         const { x, y } = pillPlacement(monitor, this._scale(), this._look(), width, height, pointer);
@@ -588,10 +611,15 @@ export default class DialPadExtension extends Extension {
         this._detailsSignalId = Gio.DBus.session.signal_subscribe(
             BUS_NAME, BUS_IFACE, 'OverlayDetails', BUS_PATH, null,
             Gio.DBusSignalFlags.NONE, this._onOverlayDetails.bind(this));
-        // Details now and whenever the driver (re)starts.
+        // Now and whenever the driver (re)starts: its details for the dial,
+        // the focused window for the driver.
         this._driverWatchId = Gio.bus_watch_name_on_connection(
             Gio.DBus.session, BUS_NAME, Gio.BusNameWatcherFlags.NONE,
-            () => this._fetchDetails(), () => this._onDriverGone());
+            () => {
+                this._fetchDetails();
+                this._onFocusWindow();
+            },
+            () => this._onDriverGone());
     }
 
     _disconnectDBus() {
@@ -890,6 +918,7 @@ export default class DialPadExtension extends Extension {
             appearance: { ...this._appearance, scale: this._scale() },
             accent: this._accent,
             skin: this._skin,
+            textScale: this._textScale(),
         };
     }
 

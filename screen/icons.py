@@ -1,26 +1,17 @@
 """Symbolic icons for the screen's pages, looked up by name in the icon themes.
 
 The theme directories are searched for ``<name>.svg`` (Adwaita and hicolor
-keep their symbolic icons under ``symbolic/<category>/``), rendered with Rsvg
-and recoloured through a mask like the dial does. Without librsvg or without
-the icon nothing is drawn.
+keep their symbolic icons under ``symbolic/<category>/``) and painted like on
+the dial (overlay/pictures.py). Without librsvg or without the icon nothing is
+drawn.
 """
 
 from __future__ import annotations
 
-import logging
 import os
 import time
 
-try:
-    import gi
-
-    gi.require_version("Rsvg", "2.0")
-    from gi.repository import GLib, Rsvg
-except (ImportError, ValueError):
-    Rsvg = None
-
-log = logging.getLogger("turnpad-screen")
+from overlay import pictures
 
 THEME_DIRS = ("Adwaita", "AdwaitaLegacy", "hicolor")
 # Directories of a theme that can hold symbolic icons, in the order tried.
@@ -43,12 +34,12 @@ def _data_dirs():
 
 
 def find_icon(name: str) -> str | None:
-    """The path of an icon (a theme name or an absolute .svg path), or None."""
+    """The path of an icon (a theme name or an absolute path), or None."""
     if not name:
         return None
     found = None
     if name.startswith("/"):
-        found = name if name.endswith(".svg") and os.path.isfile(name) else None
+        found = name if os.path.isfile(name) else None
     else:
         stem = name if name.endswith(".svg") else f"{name}.svg"
         for data in _data_dirs():
@@ -71,13 +62,8 @@ def _handle(name):
     now = time.monotonic()
     if name in _missed and now - _missed[name] < MISS_S:
         return None
-    handle = None
     path = find_icon(name)
-    if Rsvg is not None and path:
-        try:
-            handle = Rsvg.Handle.new_from_file(path)
-        except GLib.Error as error:
-            log.debug("icon %s cannot be read: %s", path, error.message)
+    handle = pictures.load_icon(path) if path else None
     if handle is None:
         _missed[name] = now
     else:
@@ -86,24 +72,12 @@ def _handle(name):
 
 
 def available() -> bool:
-    return Rsvg is not None
+    return pictures.Rsvg is not None
 
 
 def draw_icon(cr, name, x, y, size, color) -> None:
-    """Paint a symbolic icon at x, y (size x size) in ``color`` (r, g, b[, a]);
-    nothing when it cannot be found or rendered."""
+    """Paint an icon at x, y (size x size), a symbolic one in ``color``
+    (r, g, b[, a]); nothing when it cannot be found or rendered."""
     handle = _handle(name)
-    if handle is None:
-        return
-    cr.push_group()
-    try:
-        viewport = Rsvg.Rectangle()
-        viewport.x, viewport.y, viewport.width, viewport.height = x, y, size, size
-        handle.render_document(cr, viewport)
-    except GLib.Error as error:
-        log.debug("icon %s cannot be drawn: %s", name, error.message)
-    mask = cr.pop_group()
-    cr.save()
-    cr.set_source_rgba(*(tuple(color) + (1,) if len(color) == 3 else color))
-    cr.mask(mask)
-    cr.restore()
+    if handle is not None:
+        handle.draw(cr, x, y, size, color)

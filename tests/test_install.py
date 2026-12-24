@@ -50,6 +50,9 @@ TYPELIBS = {
     "Gtk": ("required", {"apt": "gir1.2-gtk-4.0", "dnf": "gtk4", "pacman": "gtk4", "zypper": "typelib-1_0-Gtk-4_0"}),
     "Gdk": ("required", {"apt": "gir1.2-gtk-4.0", "dnf": "gtk4", "pacman": "gtk4", "zypper": "typelib-1_0-Gtk-4_0"}),
     "GdkPixbuf": ("required", {"apt": "gir1.2-gtk-4.0", "dnf": "gtk4", "pacman": "gtk4", "zypper": "typelib-1_0-Gtk-4_0"}),
+    # Pango draws the dial's texts; GTK 4 needs its typelibs.
+    "Pango": ("required", {"apt": "gir1.2-gtk-4.0", "dnf": "gtk4", "pacman": "gtk4", "zypper": "typelib-1_0-Gtk-4_0"}),
+    "PangoCairo": ("required", {"apt": "gir1.2-gtk-4.0", "dnf": "gtk4", "pacman": "gtk4", "zypper": "typelib-1_0-Gtk-4_0"}),
     "Adw": ("required", {"apt": "gir1.2-adw-1", "dnf": "libadwaita", "pacman": "libadwaita", "zypper": "typelib-1_0-Adw-1"}),
     # Optional on Debian and Ubuntu (overlay/gtk_icons.py works without it);
     # elsewhere the required librsvg has it.

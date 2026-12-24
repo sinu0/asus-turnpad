@@ -2,7 +2,6 @@
 """The driver: ``dialpad.py [layout] [config dir]``. This file starts and stops
 it, the package driver/ does the work."""
 
-import glob
 import importlib
 import logging
 import os
@@ -16,6 +15,7 @@ from backlight import KeyboardBacklight
 from config.identity import SLUG
 from desktop.active_window import ActiveWindow, Context as ActiveWindowContext
 from desktop.touchpad_events import switches_for
+from desktop.xauthority import newest_xauth_file
 from dir_watch import DirectoryWatcher
 from driver import (
     config_file,
@@ -64,19 +64,6 @@ def setup_logging():
         )
     if journal:
         logging.getLogger().addHandler(journal)
-
-
-def newest_xauth_file(pattern='/tmp/xauth_*'):
-    """The newest of these files that belongs to the user (anyone can put one into /tmp), or None."""
-    own = []
-    for path in glob.glob(pattern):
-        try:
-            entry = os.lstat(path)
-        except OSError:
-            continue
-        if entry.st_uid == os.getuid():
-            own.append((entry.st_mtime, path))
-    return max(own)[1] if own else None
 
 
 def load_layout(model):

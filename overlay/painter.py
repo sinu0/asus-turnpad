@@ -1,4 +1,4 @@
-"""Cairo painting of the on-screen dial, independent of any toolkit.
+"""Cairo painting of the on-screen dial, independent of any widget toolkit.
 
 A port of gnome/extension/dial.js (keep geometry and drawing order in sync)
 used by the settings app previews and meant for overlays on other desktops:
@@ -8,13 +8,14 @@ are drawn by a callback, e.g. overlay.gtk_icons.draw_icon for GTK.
 
 import math
 import os
+from functools import partial
 
 import cairo
 
 from config.dial_spec import SPEC
 from config.labels import icon_for_title
 from config.skins import parse_color
-from overlay import look
+from overlay import look, text
 from overlay.look import (
     CENTER_ICON_SIZE,
     DEFAULT_ACCENT,
@@ -33,6 +34,7 @@ from overlay.look import (
     LIST_ROWS_MAX,
     LIST_W,
 )
+from overlay.pictures import load_png
 
 # What only the painting needs from dial_spec.json, as in dial.js.
 _DIAL = SPEC["dial"]
@@ -42,7 +44,10 @@ GAUGE_W = _DIAL["GAUGE_W"]
 GAUGE_STEPS = _DIAL["GAUGE_STEPS"]
 CENTER_R = _DIAL["CENTER_R"]
 HINT_W = _DIAL["HINT_W"]
-FONT = _DIAL["FONT"]
+HINT_TEXT_W = _DIAL["HINT_TEXT_W"]
+NOTE_SIZE = _DIAL["NOTE_SIZE"]
+TITLE_W = _DIAL["TITLE_W"]
+NOTE_W = _DIAL["NOTE_W"]
 LIST_RADIUS = SPEC["list"]["LIST_RADIUS"]
 LIST_FOOTER = SPEC["list"]["LIST_FOOTER"]
 GAUGE_START = 0.75 * math.pi
@@ -220,11 +225,7 @@ def _image(path):
         return None
     cached = _images.get(path)
     if cached is None or cached[0] != stamp:
-        try:
-            cached = (stamp, cairo.ImageSurface.create_from_png(path))
-        except (cairo.Error, OSError):
-            cached = (stamp, None)
-        _images[path] = cached
+        cached = _images[path] = (stamp, load_png(path))
     return cached[1]
 
 
@@ -342,6 +343,9 @@ def _surface(cr, view):
 
 def _bubbles(cr, view):
     palette = view.palette
+    tile = view.skin.get("tile", "circle")
+    # Many functions get smaller bubbles, which never touch their neighbours.
+    radius = min(BUBBLE_R * view.skin.get("tileSize", 1), ICON_R * math.sin(math.pi / view.count) - 1)
     cr.set_line_cap(1)  # round
     for index, label, active, start, end, mid in _slices(view):
         x = DIAL_R + math.cos(mid) * ICON_R
@@ -362,8 +366,6 @@ def _bubbles(cr, view):
             cr.set_source_rgba(*color)
             cr.arc(DIAL_R, DIAL_R, HIGHLIGHT_R, start + 0.1, end - 0.1)
             cr.stroke()
-        tile = view.skin.get("tile", "circle")
-        radius = BUBBLE_R * view.skin.get("tileSize", 1)
         _tile_path(cr, x, y, radius, tile)
         if active:
             cr.set_source_rgba(*color)
@@ -475,28 +477,42 @@ def _center(cr, view, draw_icon):
     title = view.title
     profile = view.profile.upper()
     color = view.color_of(title)
-    if view.selected:
+    if title:
         index = view.titles.index(title) if title in view.titles else -1
-        icon = view.icons[index] if index >= 0 and view.icons[index] else icon_for_title(title)
-        draw_icon(cr, icon, DIAL_R - CENTER_ICON_SIZE / 2, DIAL_R - 34 - CENTER_ICON_SIZE / 2, CENTER_ICON_SIZE, color)
-        _text(cr, _truncate(title, 14), DIAL_R + 2, 13 if len(title) > 10 else 16, palette["text"], True)
-        if view.unit and view.value is not None:
-            _text(cr, f"{view.value}{view.unit}", DIAL_R + 27, 18, color, True)
-        elif profile:
-            _text(cr, _truncate(profile, 16), DIAL_R + 26, 8.5, palette["muted"], False)
-    elif title:
-        index = view.titles.index(title) if title in view.titles else -1
-        icon = view.icons[index] if index >= 0 and view.icons[index] else icon_for_title(title)
+        icon = view.icons[index] if index >= 0 else ""
         submenu = open_submenu(view)
         if submenu:
-            icon = submenu.icons[submenu.selected] or icon_for_title(title)
+            icon = submenu.icons[submenu.selected]
             color = submenu.colors[submenu.selected]
-        draw_icon(cr, icon, DIAL_R - CENTER_ICON_SIZE / 2, DIAL_R - 26 - CENTER_ICON_SIZE / 2, CENTER_ICON_SIZE, color)
-        _text(cr, _truncate(title, 14), DIAL_R + 10, 13 if len(title) > 10 else 16, palette["text"], True)
-        _text(cr, "Tap to choose" if submenu else "Release to select", DIAL_R + 32, 8.5, palette["muted"], False)
+        top = DIAL_R - (34 if view.selected else 26) - CENTER_ICON_SIZE / 2
+        draw_icon(cr, icon or icon_for_title(title), DIAL_R - CENTER_ICON_SIZE / 2, top, CENTER_ICON_SIZE, color)
+    value = f"{view.value}{view.unit}" if view.unit and view.value is not None else ""
+    _center_texts(cr, palette, title, profile, view.selected, value, open_submenu(view) is not None)
+
+
+def _center_texts(cr, palette, title, profile, selected, value, choosing, text_scale=1):
+    """The texts of the centre disc (drawCenter() in dial.js); title is ""
+    while nothing is chosen, choosing: from a group's list."""
+    def name(string, y, large, small):
+        text.draw(cr, string, DIAL_R, y, small if len(string) > 10 else large, palette["text"], TITLE_W, bold=True,
+                  text_scale=text_scale)
+
+    def note(string, y, room=NOTE_W):
+        text.draw(cr, string, DIAL_R, y, NOTE_SIZE, palette["muted"], room, text_scale=text_scale)
+
+    if selected:
+        name(title, DIAL_R + 2, 16, 13)
+        # In the text's colour: the function's own can be hard to read.
+        if value:
+            text.draw(cr, value, DIAL_R, DIAL_R + 27, 18, palette["text"], NOTE_W, bold=True, text_scale=text_scale)
+        elif profile:
+            note(profile, DIAL_R + 26)
+    elif title:
+        name(title, DIAL_R + 10, 16, 13)
+        note("Tap to choose" if choosing else "Release to select", DIAL_R + 32)
     else:
-        _text(cr, _truncate(profile or "DIAL", 14), DIAL_R - 8, 11 if len(profile) > 10 else 13, palette["text"], True)
-        _text(cr, "Choose a function", DIAL_R + 14, 9, palette["muted"], False)
+        name(profile or "DIAL", DIAL_R - 8, 13, 11)
+        note("Choose a function", DIAL_R + 14, TITLE_W)
 
 
 def paint_submenu(cr, view, x, y, scale, side="right", draw_icon=None, hints=True):
@@ -520,7 +536,7 @@ def paint_submenu(cr, view, x, y, scale, side="right", draw_icon=None, hints=Tru
     cr.restore()
 
 
-def _draw_list(cr, palette, submenu, group_color, side, hints, row_icon=None):
+def _draw_list(cr, palette, submenu, group_color, side, hints, row_icon=None, text_scale=1):
     """drawSubmenu() in dial.js, unscaled; submenu as OpenSubmenu has it.
     row_icon(cr, position, x, y, selected) paints a row's icon inside the
     row, so it fades with it (the previews); the Shell's icons are actors."""
@@ -555,11 +571,12 @@ def _draw_list(cr, palette, submenu, group_color, side, hints, row_icon=None):
     cr.line_to(edge, top + panel_h - LIST_RADIUS - 4)
     cr.stroke()
 
+    note = partial(text.draw, cr, size=NOTE_SIZE, color=palette["muted"], text_scale=text_scale)
     header_y = top + LIST_HEADER_H / 2 + 1
-    _aligned_text(cr, _truncate(submenu.title.upper(), 22), left + 18, header_y, 9.5, palette["muted"], "left", True)
-    if len(submenu.items) > submenu.rows:
-        _aligned_text(cr, f"{submenu.selected + 1} / {len(submenu.items)}", left + panel_w - 18, header_y, 9.5,
-                      palette["muted"], "right")
+    scrolls = len(submenu.items) > submenu.rows
+    note(submenu.title.upper(), left + 18, header_y, align="left", bold=True, room=panel_w - (98 if scrolls else 36))
+    if scrolls:
+        note(f"{submenu.selected + 1} / {len(submenu.items)}", left + panel_w - 18, header_y, align="right", room=56)
 
     for row in range(submenu.rows):
         position = submenu.first + row
@@ -584,8 +601,8 @@ def _draw_list(cr, palette, submenu, group_color, side, hints, row_icon=None):
             cr.set_line_width(1.5)
             cr.set_source_rgba(color[0], color[1], color[2], 0.75)
             cr.stroke()
-        _aligned_text(cr, _truncate(submenu.items[position], 20), box_x + 44, middle, 13,
-                      palette["iconOnColor" if selected else "text"], "left", selected)
+        text.draw(cr, submenu.items[position], box_x + 44, middle, 13,
+                  palette["iconOnColor" if selected else "text"], box_w - 54, "left", selected, text_scale)
         if row_icon is not None:
             row_icon(cr, position, icon_x, middle, selected)
         cr.pop_group_to_source()
@@ -593,35 +610,7 @@ def _draw_list(cr, palette, submenu, group_color, side, hints, row_icon=None):
 
     if hints:
         footer_y = top + LIST_HEADER_H + submenu.rows * LIST_ROW_H + LIST_FOOTER_H / 2
-        _aligned_text(cr, LIST_FOOTER, left + panel_w / 2, footer_y, 8.5, palette["muted"], "center")
-    cr.restore()
-
-
-def _aligned_text(cr, text, x, y, size, color, align, bold=False):
-    cr.save()
-    cr.select_font_face(FONT, 0, 1 if bold else 0)
-    cr.set_font_size(size)
-    extents = cr.text_extents(text)
-    shift = {"right": extents.width, "center": extents.width / 2}.get(align, 0)
-    cr.move_to(x - shift - extents.x_bearing, y + extents.height / 2)
-    cr.set_source_rgba(*color)
-    cr.show_text(text)
-    cr.restore()
-
-
-def _truncate(text, length):
-    text = str(text or "")
-    return text[: length - 1] + "…" if len(text) > length else text
-
-
-def _text(cr, text, y, size, color, bold):
-    cr.save()
-    cr.select_font_face(FONT, 0, 1 if bold else 0)
-    cr.set_font_size(size)
-    extents = cr.text_extents(text)
-    cr.move_to(DIAL_R - extents.width / 2 - extents.x_bearing, y + extents.height / 2)
-    cr.set_source_rgba(*color)
-    cr.show_text(text)
+        note(LIST_FOOTER, left + panel_w / 2, footer_y, room=panel_w - 16)
     cr.restore()
 
 
@@ -745,7 +734,7 @@ def paint_live_submenu(cr, view, side="right", scale=None, draw_icon=None):
     cr.save()
     cr.scale(scale, scale)
     _draw_list(cr, view["skin"]["palette"], _LiveSubmenu(submenu), group_color, side,
-               view["appearance"].get("show_hints") is not False)
+               view["appearance"].get("show_hints") is not False, text_scale=view.get("textScale", 1))
     cr.restore()
     cr.new_path()
     if draw_icon is not None:
@@ -862,24 +851,12 @@ def _live_center(cr, view, cache):
     cr.set_source_rgba(*(accent if state["centerPressed"] else palette["rim"]))
     cr.stroke()
 
-    title = state["title"]
-    profile = (details.get("profile") or "").upper()
-    if selected:
-        value = ""
-        if not state["valueShowOnlyProgress"] and state["unit"]:
-            value = f"{look.format_value(state['value'])}{state['unit']}"
-        _text(cr, _truncate(title, 14), DIAL_R + 2, 13 if len(title) > 10 else 16, palette["text"], True)
-        if value:
-            _text(cr, value, DIAL_R + 27, 18, accent, True)
-        elif profile:
-            _text(cr, _truncate(profile, 16), DIAL_R + 26, 8.5, palette["muted"], False)
-    elif title and title != "Menu":
-        _text(cr, _truncate(title, 14), DIAL_R + 10, 13 if len(title) > 10 else 16, palette["text"], True)
-        action = "Tap to choose" if look.open_submenu(view) else "Release to select"
-        _text(cr, action, DIAL_R + 32, 8.5, palette["muted"], False)
-    else:
-        _text(cr, _truncate(profile or "DIAL", 14), DIAL_R - 8, 11 if len(profile) > 10 else 13, palette["text"], True)
-        _text(cr, "Choose a function", DIAL_R + 14, 9, palette["muted"], False)
+    title = "" if state["title"] == "Menu" else state["title"]
+    value = ""
+    if not state["valueShowOnlyProgress"] and state["unit"]:
+        value = f"{look.format_value(state['value'])}{state['unit']}"
+    _center_texts(cr, palette, title, (details.get("profile") or "").upper(), selected, value,
+                  look.open_submenu(view) is not None, view.get("textScale", 1))
     cr.restore()
 
 
@@ -891,14 +868,13 @@ def _hints(cr, view):
     hints = view["details"].get("hints")
     hints = hints if isinstance(hints, dict) else {}
     multi = view["details"].get("mode") != "single"
-    ccw = _truncate(hints.get("ccw"), 20)
-    cw = _truncate(hints.get("cw"), 20)
+    ccw = str(hints.get("ccw") or "")
+    cw = str(hints.get("cw") or "")
     # A function of a group goes back to the group's list.
     back = "back" if view["details"].get("parent") else "menu"
     center = ""
     if hints.get("center"):
-        action = _truncate(hints["center"], 26)
-        center = f"Tap: {action}  ·  Hold: {back}" if multi else f"Tap: {action}"
+        center = f"Tap: {hints['center']}  ·  Hold: {back}" if multi else f"Tap: {hints['center']}"
     elif multi:
         center = f"Tap centre: {back}"
     if not ccw and not cw and not center:
@@ -916,19 +892,20 @@ def _hints(cr, view):
     cr.set_source_rgba(*palette["rim"])
     cr.stroke()
     arrow = look.function_color(view)
+    write = partial(text.draw, cr, text_scale=view.get("textScale", 1))
     if ccw:
         _turn_arrow(cr, left + 18, top + 12, False, arrow)
-        _aligned_text(cr, ccw, left + 30, top + 12, 11, palette["text"], "left")
+        write(ccw, left + 30, top + 12, 11, palette["text"], HINT_TEXT_W, "left")
     if cw:
         _turn_arrow(cr, right - 18, top + 12, True, arrow)
-        _aligned_text(cr, cw, right - 30, top + 12, 11, palette["text"], "right")
+        write(cw, right - 30, top + 12, 11, palette["text"], HINT_TEXT_W, "right")
     if center:
-        _text(cr, center, top + 29, 9, palette["muted"], False)
+        write(center, DIAL_R, top + 29, NOTE_SIZE, palette["muted"], HINT_W - 24)
     cr.restore()
 
 
 def _turn_arrow(cr, x, y, clockwise, color):
-    """Drawn instead of ↺/↻, which the Cairo toy font cannot render."""
+    """Drawn instead of ↺/↻, which look different in every font."""
     radius = 5.5
     start = -math.pi * 0.85 if clockwise else -math.pi * 0.15
     end = math.pi * 0.45 if clockwise else math.pi * 0.55

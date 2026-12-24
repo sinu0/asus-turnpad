@@ -111,7 +111,7 @@ def case_view(case):
     look.apply_overlay_state(state, case["signal"])
     look.merge_details(details, json.dumps(case["details"]))
     skin = resolve_skin(builtin_skins(), look.skin_id(appearance, True))
-    return look.make_view(state, details, appearance, skin)
+    return look.make_view(state, details, appearance, skin, case.get("textScale", 1))
 
 
 def reference_cases(cases=None, monitor=None):
@@ -123,7 +123,7 @@ def reference_cases(cases=None, monitor=None):
         entries.append({
             "name": case["name"], "skin": look.skin_id(view["appearance"], True),
             "accent": view["appearance"]["accent"], "appearance": view["appearance"],
-            "state": view["state"], "details": view["details"], "monitor": monitor or MONITOR,
+            "state": view["state"], "details": view["details"], "textScale": view["textScale"], "monitor": monitor or MONITOR,
         })
     return entries
 

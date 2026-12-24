@@ -163,7 +163,7 @@ out.lists = input.lists.map(([w, h, scale, position, custom, pointer, side, gap,
     const size = submenuSize(count, hints);
     return { size, placed: submenuPlacement(monitor, dial, scale, size, preferRight) };
 });
-out.pillSizes = input.pillScales.map(pillSizes);
+out.pillSizes = input.pillScales.map(scales => pillSizes(...scales));
 out.colors = input.colors.map(text => parseColor(text, [9, 9, 9, 9]));
 out.iconNames = input.titles.map(iconNameFor);
 print(JSON.stringify(out));
@@ -206,7 +206,7 @@ class LookTwinsTest(unittest.TestCase):
                     [1, 3, 7, 12], [True, False], [True, False])
             ],
             "colors": ["#e7b98d", "E7B98D", " #102030 ", "#12345", "#1234567", None, 7, "#gggggg"],
-            "pillScales": [*SCALES, 0.7, 1.1],
+            "pillScales": [*([scale] for scale in [*SCALES, 0.7, 1.1]), [1, 1.25], [1.6, 1.3], [1, 0.8], [1, 3]],
             "titles": ["Volume", "Brush size", "Lock screen", "Terminal", "", "Something else",
                        *(word for words, _icon in SPEC["iconRules"] for word in words)],
         }
@@ -231,8 +231,11 @@ class LookTwinsTest(unittest.TestCase):
                 self.assertEqual(look.pill_placement({"width": w, "height": h}, scale, rule, pw, ph, pointer), expected)
 
     def test_pill_sizes(self):
-        for scale, expected in zip(self.input["pillScales"], self.js["pillSizes"]):
-            self.assertEqual(look.pill_sizes(scale), expected, scale)
+        for scales, expected in zip(self.input["pillScales"], self.js["pillSizes"]):
+            self.assertEqual(look.pill_sizes(*scales), expected, scales)
+        # Only the text follows the desktop's text size, and never below its own.
+        self.assertEqual(look.pill_sizes(1, 1.25), {**look.pill_sizes(1), "font": 19})
+        self.assertEqual(look.pill_sizes(1, 0.8), look.pill_sizes(1))
         # Halves go up like Math.round(), not to the even number.
         self.assertEqual(look.pill_sizes(1.1)["font"], 17)
 
@@ -282,7 +285,7 @@ class SpecTest(unittest.TestCase):
         for path in (DIAL_JS, EXTENSION_JS):
             for names, section in re.findall(r"const \{([^}]*)\} = SPEC\.(\w+);", path.read_text()):
                 read.setdefault(section, set()).update(re.findall(r"\w+", names))
-        python = "".join((ROOT / path).read_text() for path in ("overlay/look.py", "overlay/painter.py", "config/skins.py"))
+        python = "".join((ROOT / path).read_text() for path in ("overlay/look.py", "overlay/painter.py", "overlay/text.py", "overlay/pictures.py", "config/skins.py"))
         for section in ("dial", "list", "timing", "look", "skins"):
             with self.subTest(section=section):
                 # A name dial.js misspells would be undefined, not an error.
@@ -350,6 +353,14 @@ class DriverStateTest(unittest.TestCase):
         self.assertEqual(details["profile"], "Krita")
         self.assertEqual(details["pointer"], 90)
         self.assertEqual(details["mode"], "multi")
+
+    def test_content_key_covers_the_icons(self):
+        # The layer-shell dial paints them into the content layer.
+        appearance, skin = look.load_appearance({}), {}
+        keys = {look.content_key(look.make_view({**look.new_state(), **state}, {**look.new_details(), **details},
+                                                appearance, skin))
+                for state, details in [({}, {}), ({"icons": ["a"]}, {}), ({"menuIcons": ["a"]}, {}), ({}, {"icon": "a"})]}
+        self.assertEqual(len(keys), 4)
 
     def test_icon_source(self):
         self.assertEqual(look.icon_source("Volume", ""), "audio-volume-high-symbolic")

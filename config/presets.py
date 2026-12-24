@@ -919,7 +919,7 @@ def kdenlive_advanced_segments() -> list[Segment]:
         _tap("Lift", ("Lift the zone", "KEY_Z"), color=COLORS["history"], icon="go-up-symbolic"),
         _tap("Extract", ("Extract the zone", SHIFT, "KEY_X"), color=COLORS["cut"], icon="edit-cut-symbolic"),
         undo_redo(),
-    ], icon="edit-cut-symbolic")
+    ], icon="document-edit-symbolic")
     return [
         _look(frame_step(), TIMELINE),
         _look(_turn("Edit points", ("Next snap point", ALT, "KEY_RIGHT"), ("Previous snap point", ALT, "KEY_LEFT"),
@@ -978,7 +978,7 @@ def audacity_advanced_segments() -> list[Segment]:
         _tap("Trim", ("Trim outside the selection", CTRL, "KEY_T"), color=COLORS["cut"], icon="edit-cut-symbolic"),
         _tap("Silence", ("Silence the selection", CTRL, "KEY_L"), color=COLORS["audio"], icon="audio-volume-muted-symbolic"),
         _tap("Duplicate", ("Duplicate", CTRL, "KEY_D"), color=COLORS["history"], icon="edit-copy-symbolic"),
-    ], icon="edit-cut-symbolic")
+    ], icon="document-edit-symbolic")
     return [
         _turn("Cursor", ("Jump right", "KEY_DOT"), ("Jump left", "KEY_COMMA"),
               ("Play / Stop", "KEY_SPACE"), color=COLORS["time"], treshold=20),
@@ -1006,7 +1006,7 @@ def krita_advanced_segments() -> list[Segment]:
                     ("Last used preset", "KEY_SLASH"), color=COLORS["brush"], treshold=60), CANVAS),
         _tap("Eraser", ("Toggle the eraser", "KEY_E"), color=COLORS["history"], icon="edit-clear-symbolic"),
         _tap("Reset colours", ("Black and white", "KEY_D"), color=COLORS["navigate"], icon="color-select-symbolic"),
-    ], icon="document-edit-symbolic")
+    ], icon="color-select-symbolic")
     layers = _group("Layers", [
         _turn("Select layer", ("Layer above", "KEY_PAGEUP"), ("Layer below", "KEY_PAGEDOWN"),
               color=COLORS["layers"], treshold=60),
@@ -1099,7 +1099,7 @@ def darktable_advanced_segments() -> list[Segment]:
 
 def obs_advanced_segments() -> list[Segment]:
     basic = obs_profile_segments()
-    output = _group("Output", [basic[1], basic[2], basic[4]], icon="media-record-symbolic")  # Stream, Pause, Replay
+    output = _group("Output", [basic[1], basic[2], basic[4]], icon="network-transmit-symbolic")  # Stream, Pause, Replay
     return [basic[0], basic[3], output, volume(), mute(), media_group()]
 
 
@@ -1115,7 +1115,7 @@ def browser_advanced_segments() -> list[Segment]:
         _tap("Reopen tab", ("Reopen the closed tab", CTRL, SHIFT, "KEY_T"), color=COLORS["history"], icon="edit-undo-symbolic"),
     ], icon="view-paged-symbolic")
     return [vertical_scroll(), zoom_wheel(), browser_history(), tab_group,
-            _group("Page", [pages(), find(), fullscreen(), horizontal_scroll()], icon="view-paged-symbolic"),
+            _group("Page", [pages(), find(), fullscreen(), horizontal_scroll()], icon="text-x-generic-symbolic"),
             media_group()]
 
 

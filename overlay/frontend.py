@@ -50,6 +50,12 @@ def _log(message: str) -> None:
     print(f"turnpad-dial: {message}", file=sys.stderr, flush=True)
 
 
+def _text_scale() -> float:
+    """The desktop's text scaling factor: GTK has it as font pixels per inch, 96 being 1."""
+    dpi = Gtk.Settings.get_default().get_property("gtk-xft-dpi")
+    return dpi / 1024 / 96 if dpi > 0 else 1
+
+
 def _rgba(color) -> str:
     r, g, b = (look.js_round(channel * 255) for channel in color[:3])
     alpha = color[3] if len(color) > 3 else 1
@@ -99,13 +105,44 @@ def _layer_window(css_class: str) -> Gtk.Window:
     return window
 
 
+class Transition:
+    """An animation (Clutter's ease()): calls advance with 0 to 1. With the
+    desktop's animations switched off it goes straight to the end."""
+
+    def __init__(self):
+        self._source = 0
+
+    def start(self, duration, easing, advance, on_complete=None) -> None:
+        self.stop()
+        if not Gtk.Settings.get_default().get_property("gtk-enable-animations"):
+            duration = 0
+        begin = GLib.get_monotonic_time()
+
+        def step():
+            progress = min(1.0, (GLib.get_monotonic_time() - begin) / (duration * 1000)) if duration else 1.0
+            advance(easing(progress))
+            if progress < 1:
+                return GLib.SOURCE_CONTINUE
+            self._source = 0
+            if on_complete:
+                on_complete()
+            return GLib.SOURCE_REMOVE
+
+        self._source = GLib.timeout_add(FADE_STEP_MS, step)
+
+    def stop(self) -> None:
+        if self._source:
+            GLib.source_remove(self._source)
+            self._source = 0
+
+
 class FadingWindow:
     """A window as the Actor overlay/visibility.py fades (Clutter's ease())."""
 
     def __init__(self, window: Gtk.Window):
         self.window = window
         self._opacity = 0.0
-        self._source = 0
+        self._transition = Transition()
         # Windows that show and fade with this one, like child actors
         # (GroupList): told after every change.
         self.followers = []
@@ -135,25 +172,15 @@ class FadingWindow:
             follower.parent_changed()
 
     def ease(self, opacity, duration, easing, on_complete=None) -> None:
-        self.remove_all_transitions()
-        start, begin = self._opacity, GLib.get_monotonic_time()
+        start = self._opacity
 
-        def step():
-            progress = min(1.0, (GLib.get_monotonic_time() - begin) / (duration * 1000)) if duration else 1.0
-            self.opacity = start + (opacity - start) * easing(progress)
-            if progress < 1:
-                return GLib.SOURCE_CONTINUE
-            self._source = 0
-            if on_complete:
-                on_complete()
-            return GLib.SOURCE_REMOVE
+        def advance(progress):
+            self.opacity = start + (opacity - start) * progress
 
-        self._source = GLib.timeout_add(FADE_STEP_MS, step)
+        self._transition.start(duration, easing, advance, on_complete)
 
     def remove_all_transitions(self) -> None:
-        if self._source:
-            GLib.source_remove(self._source)
-            self._source = 0
+        self._transition.stop()
 
 
 class GroupList:
@@ -178,7 +205,7 @@ class GroupList:
         self._placed = None
         self._side = "right"
         self._slide = 0
-        self._source = 0
+        self._transition = Transition()
         window.set_opacity(0)
 
     def place(self, placed: dict, scale: float, width: int) -> None:
@@ -242,26 +269,15 @@ class GroupList:
             self._fixed.move(self._area, position, 0)
 
     def _ease(self, opacity, translation, duration, easing, on_complete=None) -> None:
-        if self._source:
-            GLib.source_remove(self._source)
         start = (self._opacity, self._translation)
-        begin = GLib.get_monotonic_time()
 
-        def step():
-            progress = min(1.0, (GLib.get_monotonic_time() - begin) / (duration * 1000))
-            eased = easing(progress)
-            self._opacity = start[0] + (opacity - start[0]) * eased
-            self._translation = start[1] + (translation - start[1]) * eased
+        def advance(progress):
+            self._opacity = start[0] + (opacity - start[0]) * progress
+            self._translation = start[1] + (translation - start[1]) * progress
             self._apply()
-            if progress < 1:
-                return GLib.SOURCE_CONTINUE
-            self._source = 0
-            if on_complete:
-                on_complete()
-            return GLib.SOURCE_REMOVE
 
         self._apply()
-        self._source = GLib.timeout_add(FADE_STEP_MS, step)
+        self._transition.start(duration, easing, advance, on_complete)
 
 
 class GLibTimers:
@@ -440,6 +456,7 @@ class DialFrontend:
         self._create_windows()
         self._connect_dbus()
         self._monitors_changed = display.get_monitors().connect("items-changed", self._on_monitors_changed)
+        Gtk.Settings.get_default().connect("notify::gtk-xft-dpi", lambda *_: self._apply_geometry())
         GLib.idle_add(self._apply_geometry)
 
     def stop(self) -> None:
@@ -685,7 +702,7 @@ class DialFrontend:
         return look.effective_look(self.appearance, self.details.get("look"))
 
     def view(self) -> dict:
-        return look.make_view(self.state, self.details, self.appearance, self.skin)
+        return look.make_view(self.state, self.details, self.appearance, self.skin, _text_scale())
 
     def _dial_pointer(self, monitor):
         """The pointer on this monitor when the dial appeared, or None."""
@@ -762,19 +779,20 @@ class DialFrontend:
         geometry = self._logical(monitor)
         pointer = self._dial_pointer(monitor)
         # The driver signals every few degrees; restyle only on a change.
-        key = json.dumps([content, scale, palette["surfaceTop"], palette["rim"], palette["text"], self._look_key,
+        text_scale = _text_scale()
+        key = json.dumps([content, scale, text_scale, palette["surfaceTop"], palette["rim"], palette["text"], self._look_key,
                           geometry, pointer], default=str)
         if key == self._pill_key:
             return
         self._pill_key = key
-        size = look.pill_sizes(scale)
+        size = look.pill_sizes(scale, text_scale)
         css = (
             f".turnpad-pill-box {{ background-color: {_rgba(palette['surfaceTop'])}; "
             f"border: 1px solid {_rgba(palette['rim'])}; border-radius: {size['radius']}px; "
             f"padding: {size['padY']}px {size['padX']}px; }}\n"
             f".turnpad-pill-icon {{ color: {_rgba(content['color'])}; }}\n"
             f".turnpad-pill-title {{ color: {_rgba(palette['text'])}; font-weight: bold; font-size: {size['font']}px; }}\n"
-            f".turnpad-pill-value {{ color: {_rgba(content['color'])}; font-weight: bold; font-size: {size['font']}px; }}\n"
+            f".turnpad-pill-value {{ color: {_rgba(palette['text'])}; font-weight: bold; font-size: {size['font']}px; }}\n"
         )
         if hasattr(self._pill_provider, "load_from_string"):
             self._pill_provider.load_from_string(css)

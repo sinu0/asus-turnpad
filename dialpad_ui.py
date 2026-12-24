@@ -2,7 +2,6 @@
 import sys
 import os
 os.environ.pop("QT_STYLE_OVERRIDE", None)
-import glob
 import json
 import socket
 from PySide6.QtWidgets import QApplication, QWidget
@@ -14,15 +13,18 @@ import signal
 import math
 
 from config.identity import SLUG, socket_path
+from desktop.xauthority import newest_xauth_file
 
 # SDDM names the X authority file anew at each login (/tmp/xauth_XXXXXX), the
 # service may still know an old one; dialpad.py does the same.
 if not os.path.exists(os.environ.get("XAUTHORITY", "")):
-    xauth_files = glob.glob("/tmp/xauth_*")
-    if xauth_files:
-        os.environ["XAUTHORITY"] = max(xauth_files, key=os.path.getmtime)
+    xauth_file = newest_xauth_file()
+    if xauth_file:
+        os.environ["XAUTHORITY"] = xauth_file
 
 SOCKET_PATH = socket_path()
+# More than any message: the kernel drops what does not fit.
+MESSAGE_BYTES = 65536
 
 SYSTEMD_JOURNAL_AVAILABLE = False
 try:
@@ -66,12 +68,8 @@ class FloatingWindow(QWidget):
         self.drag_enabled = False
         self.drag_position = None
 
-        if os.path.exists(SOCKET_PATH):
-            os.remove(SOCKET_PATH)
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        self.sock.bind(SOCKET_PATH)
-        self.sock.setblocking(False)
-        log.info(f"Listening on {SOCKET_PATH}")
+        self.sock = None
+        self.listen()
 
         self.timer = QTimer()
         self.timer.timeout.connect(self.read_socket)
@@ -108,16 +106,30 @@ class FloatingWindow(QWidget):
         if self.drag_enabled and self.drag_position is not None:
             self.move(event.globalPosition().toPoint() - self.drag_position)
             event.accept()
-            
+
+    def listen(self):
+        if self.sock is not None:
+            self.sock.close()
+        if os.path.exists(SOCKET_PATH):
+            os.remove(SOCKET_PATH)
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.sock.bind(SOCKET_PATH)
+        self.sock.setblocking(False)
+        log.info(f"Listening on {SOCKET_PATH}")
+
     def read_socket(self):
-        try:
-            data, _ = self.sock.recvfrom(1024)
-            self.buffer += data.decode()
-        except BlockingIOError:
-            return
-        except Exception:
-            log.exception("Socket error")
-            return
+        if not os.path.exists(SOCKET_PATH):
+            # Someone removed it (older drivers do when they stop): no message
+            # would arrive any more.
+            self.listen()
+        while True:
+            try:
+                self.buffer += self.sock.recv(MESSAGE_BYTES).decode()
+            except BlockingIOError:
+                break
+            except (OSError, UnicodeDecodeError):
+                log.exception("Socket error")
+                break
 
         # The driver terminates every JSON message with a newline; nested
         # objects make splitting on "}" unreliable.
@@ -361,7 +373,7 @@ class FloatingWindow(QWidget):
                 # segment
                 path = QPainterPath()
                 path.moveTo(outer_rect.center())
-                path.arcTo(outer_rect, -start_angle, span_angle)
+                path.arcTo(outer_rect, 90 - start_angle - span_angle, span_angle)
                 path.closeSubpath()
 
                 center_rect = QRectF(
@@ -430,7 +442,7 @@ class FloatingWindow(QWidget):
                 span_angle = slice_angle
 
                 angle_deg = start_angle + span_angle / 2
-                angle_rad = math.radians(angle_deg - slice_angle)
+                angle_rad = math.radians(angle_deg - 90)
                 radius = outer_d / 2 + 10
 
                 x = outer_rect.center().x() + radius * math.cos(angle_rad)
