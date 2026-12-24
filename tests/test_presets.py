@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -272,6 +273,13 @@ class PackMatchTest(unittest.TestCase):
             "vlc.desktop": "Video player",
             "io.mpv.Mpv.desktop": "Video player",
             "libreoffice-calc.desktop": "LibreOffice",
+            "com.microsoft.VSCode.desktop": "Code editor",
+            "vscodium.desktop": "Code editor",
+            "com.vscodium.codium.desktop": "Code editor",
+            "com.visualstudio.code.desktop": "Code editor",
+            "org.gnome.TextEdit.desktop": "Code editor",
+            "google-chrome.desktop": "Browser",
+            "app.zen_browser.zen.desktop": "Browser",
             "org.freecad.FreeCAD.desktop": "FreeCAD",
             "org.kicad.kicad.desktop": "KiCad",
             "org.kicad.pcbnew.desktop": "KiCad",
@@ -280,7 +288,8 @@ class PackMatchTest(unittest.TestCase):
         for app_id, name in expected.items():
             with self.subTest(app_id=app_id):
                 self.assertEqual(pack_for_app(app_id).name, name)
-        for app_id in ("org.gnome.Calculator.desktop", "org.gnome.Console.desktop", "org.gnome.Settings.desktop"):
+        for app_id in ("org.gnome.Calculator.desktop", "org.gnome.Console.desktop", "org.gnome.Settings.desktop",
+                       "org.gnome.Decoder.desktop", "com.github.huluti.barcode.desktop"):
             with self.subTest(app_id=app_id):
                 self.assertIsNone(pack_for_app(app_id))
 
@@ -292,7 +301,64 @@ class PackMatchTest(unittest.TestCase):
         self.assertFalse(profile_for_app("Calculator", "org.gnome.Calculator.desktop").segments)
 
 
+def chords(steps):
+    return [step.keys for step in steps]
+
+
+class ShortcutsTest(unittest.TestCase):
+    """Shortcuts the applications' own sources give; this keeps them from changing by accident."""
+
+    REDO = {
+        "FreeCAD": ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_Z"],
+        "Shotcut": ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_Z"],
+        "Audacity": ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_Z"],
+        "GIMP": ["KEY_LEFTCTRL", "KEY_Y"],
+        "KiCad": ["KEY_LEFTCTRL", "KEY_Y"],
+        "LibreOffice": ["KEY_LEFTCTRL", "KEY_Y"],
+    }
+
+    def function(self, profile, title):
+        return next(segment for segment in functions(profile) if segment.title == title)
+
+    def test_redo_on_linux(self):
+        for pack, advanced, profile in variants():
+            if pack.name in self.REDO:
+                with self.subTest(pack=pack.name, advanced=advanced):
+                    self.assertEqual(chords(self.function(profile, "Undo / Redo").macro_cw), [self.REDO[pack.name]])
+
+    def test_shotcut_zooms_in_with_plus(self):
+        zoom = self.function(profile_for_pack(pack_for_app("org.shotcut.Shotcut.desktop")), "Timeline zoom")
+        self.assertEqual(chords(zoom.macro_cw), [["KEY_KPPLUS"]])
+
+    def test_libreoffice_never_gets_ctrl_0(self):
+        documents = next(preset.factory() for preset in FUNCTION_LIBRARY if preset.title == "Documents")
+        pack = pack_for_app("libreoffice-writer.desktop")
+        for segments in (documents.items, functions(profile_for_pack(pack)), functions(profile_for_pack(pack, True))):
+            zoom = next(segment for segment in segments if segment.title == "Zoom")
+            self.assertEqual(zoom.macro_center, [])
+            self.assertEqual(zoom.macro_cw[0].modifiers, ["KEY_LEFTCTRL"])
+
+
 class LibraryTest(unittest.TestCase):
+    def preset(self, title):
+        return next(preset.factory() for preset in FUNCTION_LIBRARY if preset.title == title)
+
+    def test_clockwise_goes_down(self):
+        scroll = self.preset("Scroll")
+        self.assertEqual((scroll.macro_cw[0].direction, scroll.macro_cw[0].title), ("counterclockwise", "Scroll down"))
+        self.assertEqual((scroll.macro_ccw[0].direction, scroll.macro_ccw[0].title), ("clockwise", "Scroll up"))
+
+    def test_workspace_keys_of_the_desktop(self):
+        for desktop, following, overview in (
+            ("GNOME", ["KEY_LEFTMETA", "KEY_PAGEDOWN"], ["KEY_LEFTMETA"]),
+            ("KDE", ["KEY_LEFTMETA", "KEY_LEFTCTRL", "KEY_RIGHT"], ["KEY_LEFTMETA", "KEY_W"]),
+        ):
+            with self.subTest(desktop=desktop), patch.dict("os.environ", XDG_CURRENT_DESKTOP=desktop):
+                workspaces = self.preset("Workspaces")
+                self.assertEqual(chords(workspaces.macro_cw), [following])
+                self.assertEqual(chords(workspaces.macro_center), [overview])
+                self.assertEqual(chords(self.preset("Overview").macro_center), [overview])
+
     def test_presets_build_in_known_categories(self):
         titles = [preset.title for preset in FUNCTION_LIBRARY]
         self.assertEqual(len(titles), len(set(titles)))

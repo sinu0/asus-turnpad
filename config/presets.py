@@ -8,6 +8,8 @@ plain ``Segment`` and remains fully editable afterwards.
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass
 from typing import Callable
 
@@ -143,12 +145,27 @@ def mute() -> Segment:
     )
 
 
+def _on_plasma() -> bool:
+    return "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper().split(":")
+
+
+def _overview_keys() -> tuple[str, ...]:
+    """GNOME: Super alone. KWin (plugins/overview/overvieweffect.cpp): Meta+W."""
+    return ("KEY_LEFTMETA", "KEY_W") if _on_plasma() else ("KEY_LEFTMETA",)
+
+
 def workspaces() -> Segment:
+    # KWin (virtualdesktops.cpp) switches desktops with Meta+Ctrl+arrows and
+    # minimises and maximises windows with GNOME's Super+Page Down / Up.
+    if _on_plasma():
+        following, previous = (("KEY_LEFTMETA", "KEY_LEFTCTRL", arrow) for arrow in ("KEY_RIGHT", "KEY_LEFT"))
+    else:
+        following, previous = (("KEY_LEFTMETA", page) for page in ("KEY_PAGEDOWN", "KEY_PAGEUP"))
     return _segment(
         "Workspaces",
-        [keys("KEY_LEFTMETA", "KEY_PAGEDOWN", title="Next workspace")],
-        [keys("KEY_LEFTMETA", "KEY_PAGEUP", title="Previous workspace")],
-        [keys("KEY_LEFTMETA", title="Overview")],
+        [keys(*following, title="Next workspace")],
+        [keys(*previous, title="Previous workspace")],
+        [keys(*_overview_keys(), title="Overview")],
         color=COLORS["tabs"], treshold=60,
     )
 
@@ -158,8 +175,9 @@ def workspaces() -> Segment:
 def vertical_scroll() -> Segment:
     return _segment(
         "Scroll",
-        [scroll("clockwise", title="Scroll up")],
+        # A scroll step's direction is the wheel's: "counterclockwise" is down.
         [scroll("counterclockwise", title="Scroll down")],
+        [scroll("clockwise", title="Scroll up")],
         color=COLORS["navigate"],
     )
 
@@ -182,6 +200,14 @@ def zoom_wheel(title: str = "Zoom") -> Segment:
         [keys("KEY_LEFTCTRL", "KEY_0", title="Reset zoom")],
         color=COLORS["zoom"], treshold=30,
     )
+
+
+def zoom_without_reset() -> Segment:
+    """For LibreOffice: Ctrl+0 is the paragraph style "Text body" in Writer
+    (officecfg Accelerators.xcu), and no key resets the zoom."""
+    segment = zoom_wheel()
+    segment.macro_center = []
+    return segment
 
 
 def zoom_keys(title: str = "Zoom") -> Segment:
@@ -429,7 +455,7 @@ def _tap_sequence(title, presses, *, color, icon=None):
 # accelerators): Ctrl++ / Ctrl+- zoom (QKeySequence::ZoomIn / ZoomOut, sent as
 # the keypad keys), Shift+Left / Shift+Right turn the view by 90 degrees, 0 is
 # the isometric view, V, F fits all, D dimensions in a sketch, H and C
-# constrain horizontal and coincident.
+# constrain horizontal and coincident. Redo is QKeySequence::Redo, Ctrl+Shift+Z on Linux.
 def freecad_profile_segments() -> list[Segment]:
     zoom = _turn("Zoom", ("Zoom in", CTRL, "KEY_KPPLUS"), ("Zoom out", CTRL, "KEY_KPMINUS"), color=COLORS["zoom"])
     zoom.macro_center = _sequence("Fit all", "KEY_V", "KEY_F")
@@ -439,7 +465,7 @@ def freecad_profile_segments() -> list[Segment]:
               ("Isometric view", "KEY_0"), color=COLORS["navigate"], treshold=90),
         _turn("Constraint", ("Horizontal", "KEY_H"), ("Coincident", "KEY_C"),
               ("Dimension", "KEY_D"), color=COLORS["brush"], treshold=90),
-        undo_redo([CTRL, "KEY_Y"]),
+        undo_redo(),
     ]
 
 
@@ -485,20 +511,21 @@ def resolve_profile_segments() -> list[Segment]:
     ]
 
 
-# Shotcut
+# Shotcut (src/mainwindow.cpp, src/docks/timelinedock.cpp): + zooms in, sent as
+# the keypad key because "=" is no shortcut; Ctrl+Y redoes on Windows only.
 def shotcut_profile_segments() -> list[Segment]:
     return [
         frame_step(),
         shuttle(),
         _turn("Edit points", ("Next edit", ALT, "KEY_RIGHT"), ("Previous edit", ALT, "KEY_LEFT"),
               ("Split at playhead", "KEY_S"), color=COLORS["cut"], treshold=45),
-        _turn("Timeline zoom", ("Zoom in", "KEY_EQUAL"), ("Zoom out", "KEY_MINUS"),
+        _turn("Timeline zoom", ("Zoom in", "KEY_KPPLUS"), ("Zoom out", "KEY_MINUS"),
               ("Fit timeline", "KEY_0"), color=COLORS["zoom"]),
-        undo_redo([CTRL, "KEY_Y"]),
+        undo_redo(),
     ]
 
 
-# Audacity 3
+# Audacity 3 (src/menus/EditMenus.cpp): Ctrl+Y redoes on Windows only.
 def audacity_profile_segments() -> list[Segment]:
     return [
         _turn("Cursor", ("Jump right", "KEY_DOT"), ("Jump left", "KEY_COMMA"),
@@ -507,7 +534,7 @@ def audacity_profile_segments() -> list[Segment]:
               ("Fit to width", CTRL, "KEY_F"), color=COLORS["zoom"]),
         _turn("Clips", ("Next clip", ALT, "KEY_DOT"), ("Previous clip", ALT, "KEY_COMMA"),
               ("Split", CTRL, "KEY_I"), color=COLORS["cut"], treshold=60),
-        undo_redo([CTRL, "KEY_Y"]),
+        undo_redo(),
         volume(),
     ]
 
@@ -605,7 +632,7 @@ def mic_mute() -> Segment:
 
 
 def overview() -> Segment:
-    return _tap("Overview", ("Activities overview", "KEY_LEFTMETA"), color=COLORS["tabs"], icon="view-app-grid-symbolic")
+    return _tap("Overview", ("Activities overview", *_overview_keys()), color=COLORS["tabs"], icon="view-app-grid-symbolic")
 
 
 def pages() -> Segment:
@@ -683,7 +710,7 @@ def navigation_group() -> Segment:
 
 
 def documents_group() -> Segment:
-    return _group("Documents", [undo_redo(), find(), save(), select_all(), font_size(), zoom_keys()],
+    return _group("Documents", [undo_redo(), find(), save(), select_all(), font_size(), zoom_without_reset()],
                   icon="document-edit-symbolic")
 
 
@@ -702,8 +729,8 @@ FUNCTION_LIBRARY: tuple[FunctionPreset, ...] = (
     FunctionPreset("Keyboard light", "System", "keyboard-brightness-symbolic", "Keyboard backlight level", keyboard_light),
     FunctionPreset("Mute", "System", "audio-volume-muted-symbolic", "Tap the sector to toggle mute", mute),
     FunctionPreset("Microphone", "System", "audio-input-microphone-symbolic", "Tap to mute or unmute the microphone", mic_mute),
-    FunctionPreset("Workspaces", "System", "view-grid-symbolic", "Switch workspaces, tap for overview", workspaces),
-    FunctionPreset("Overview", "System", "view-app-grid-symbolic", "Tap for the activities overview (Super)", overview),
+    FunctionPreset("Workspaces", "System", "view-grid-symbolic", "Switch workspaces, tap for overview; GNOME and Plasma keys, set your own elsewhere", workspaces),
+    FunctionPreset("Overview", "System", "view-app-grid-symbolic", "Tap for the overview; GNOME and Plasma keys, set your own elsewhere", overview),
     FunctionPreset("Scroll", "Navigation", "view-continuous-symbolic", "Smooth vertical scrolling", vertical_scroll),
     FunctionPreset("Horizontal scroll", "Navigation", "object-flip-horizontal-symbolic", "Timelines, wide tables and canvases", horizontal_scroll),
     FunctionPreset("Zoom", "Navigation", "zoom-in-symbolic", "Ctrl + wheel zoom, tap to reset", zoom_wheel),
@@ -962,7 +989,7 @@ def audacity_advanced_segments() -> list[Segment]:
         _turn("Clips", ("Next clip", ALT, "KEY_DOT"), ("Previous clip", ALT, "KEY_COMMA"),
               ("Split", CTRL, "KEY_I"), color=COLORS["cut"], treshold=60),
         editing,
-        undo_redo([CTRL, "KEY_Y"]),
+        undo_redo(),
         volume(),
     ]
 
@@ -1093,7 +1120,7 @@ def browser_advanced_segments() -> list[Segment]:
 
 
 def libreoffice_segments() -> list[Segment]:
-    return [vertical_scroll(), zoom_wheel(), font_size(), undo_redo([CTRL, "KEY_Y"])]
+    return [vertical_scroll(), zoom_without_reset(), font_size(), undo_redo([CTRL, "KEY_Y"])]
 
 
 def libreoffice_advanced_segments() -> list[Segment]:
@@ -1105,7 +1132,7 @@ def libreoffice_advanced_segments() -> list[Segment]:
         _tap("Align left", ("Align left", CTRL, "KEY_L"), color=COLORS["navigate"], icon="format-justify-left-symbolic"),
         _tap("Centre", ("Centre", CTRL, "KEY_E"), color=COLORS["navigate"], icon="format-justify-center-symbolic"),
     ], icon="font-x-generic-symbolic")
-    return [vertical_scroll(), pages(), zoom_wheel(), text, undo_redo([CTRL, "KEY_Y"]), clipboard_group(), save()]
+    return [vertical_scroll(), pages(), zoom_without_reset(), text, undo_redo([CTRL, "KEY_Y"]), clipboard_group(), save()]
 
 
 def code_editor_segments() -> list[Segment]:
@@ -1447,7 +1474,7 @@ APP_PACKS: tuple[AppPack, ...] = (
             browser_segments, "firefox.desktop", "Everyday", advanced=browser_advanced_segments),
     AppPack("LibreOffice", ("libreoffice",), libreoffice_segments, "libreoffice-writer.desktop", "Everyday",
             advanced=libreoffice_advanced_segments),
-    AppPack("Code editor", ("code", "codium", "zed", "gnome.textedit", "kate"), code_editor_segments,
+    AppPack("Code editor", ("code", "vscode", "codium", "vscodium", "zed", "gnome.textedit", "kate"), code_editor_segments,
             "code.desktop", "Everyday", "The advanced variant uses the keys of VS Code and VSCodium",
             advanced=code_editor_advanced_segments),
     AppPack("Spotify", ("spotify",), spotify_segments, "spotify.desktop", "Everyday",
@@ -1471,12 +1498,13 @@ def _rename(segment: Segment, title: str) -> Segment:
 
 
 def pack_for_app(app_id: str | None) -> AppPack | None:
-    """Return the pre-programmed pack whose hint occurs in the app id."""
+    """Return the pre-programmed pack with a hint that begins a word of the app id
+    ("code" in "com.visualstudio.code", not in "org.gnome.Decoder")."""
     if not app_id:
         return None
     lowered = app_id.lower()
     for pack in APP_PACKS:
-        if any(hint in lowered for hint in pack.hints):
+        if any(re.search(rf"(?<![a-z]){re.escape(hint)}", lowered) for hint in pack.hints):
             return pack
     return None
 
