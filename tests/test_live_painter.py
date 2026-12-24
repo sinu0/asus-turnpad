@@ -35,7 +35,7 @@ from overlay import look  # noqa: E402
 ICON_THEMES = ["/usr/share/icons/Adwaita", "/usr/share/icons/AdwaitaLegacy", "/usr/share/icons/hicolor"]
 
 
-def find_icon(name, cache={}):
+def find_icon(name, cache={}):  # noqa: B006 (a cache on purpose)
     """findIcon() of render_dial_reference.js."""
     if name not in cache:
         cache[name] = None

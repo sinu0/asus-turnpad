@@ -68,44 +68,44 @@ Driver (`dialpad.py`):
 
 Settings app:
 
-- [ ] Show names with `&` and `<` (rows read them as markup)
-- [ ] Say so when the settings cannot be saved
-- [ ] Split `config_app/main.py` into one module per page
+- [x] Show names with `&` and `<` (rows read them as markup)
+- [x] Say so when the settings cannot be saved
+- [x] Split `config_app/main.py` into one module per page
 
 Runtime:
 
-- [ ] Ask a window backend again after a failure, with a time limit per question
-- [ ] Wait for the key thread before the SpacePilot Pro's USB handle closes
-- [ ] Write `config.json` through a temporary file of its own per process and flush it
-- [ ] Unpin layer-shell windows without relying on `hash()`
+- [x] Ask a window backend again after a failure, with a time limit per question
+- [x] Wait for the key thread before the SpacePilot Pro's USB handle closes
+- [x] Write `config.json` through a temporary file of its own per process and flush it
+- [x] Unpin layer-shell windows without relying on `hash()`
 
 Installers and packages:
 
-- [ ] Write complete udev rules without `/dev/i2c-0` or `/dev/uinput`, with `uaccess` for uinput
-- [ ] Keep `/etc/group` valid when the group `input` has no members
-- [ ] Never ask during an unattended install (libinput check)
-- [ ] Download the bundled layer-shell library from a permanent address
-- [ ] Require librsvg2 in the .rpm; name every service to restart after an update
+- [x] Write complete udev rules without `/dev/i2c-0` or `/dev/uinput`, with `uaccess` for uinput
+- [x] Keep `/etc/group` valid when the group `input` has no members
+- [x] Never ask during an unattended install (libinput check)
+- [x] Download the bundled layer-shell library from a permanent address
+- [x] Require librsvg2 in the .rpm; name every service to restart after an update
 
 Checks:
 
 - [ ] Run ruff, mypy (config, overlay, desktop) and shellcheck in CI
-- [ ] Run the settings app on Ubuntu 24.04 in CI
-- [ ] Test the syntax of the whole GNOME extension
-- [ ] Run the layout test without `XDG_RUNTIME_DIR`
+- [x] Run the settings app on Ubuntu 24.04 in CI
+- [x] Test the syntax of the whole GNOME extension
+- [x] Run the layout test without `XDG_RUNTIME_DIR`
 - [ ] Narrow the broad `except` clauses
 
 One source for both dials:
 
-- [ ] Share constants, shapes and icon rules between JS and Python in one JSON file
-- [ ] Compare `resolveSkin()` and `resolve_skin()` in a test
-- [ ] Test the D-Bus names and signatures across the driver, the extension and the layer-shell dial
+- [x] Share constants, shapes and icon rules between JS and Python in one JSON file
+- [x] Compare `resolveSkin()` and `resolve_skin()` in a test
+- [x] Test the D-Bus names and signatures across the driver, the extension and the layer-shell dial
 
 Product:
 
 - [ ] Build and publish releases from a tag in CI
 - [ ] Copy a diagnostic report from the Driver page
-- [ ] Prepare the settings app for translations
+- [ ] Translate the settings app (gettext; about 610 texts to wrap, then packaging)
 - [ ] Decide whether the settings app follows the light style (it is always dark)
 
 ## Blender add-on

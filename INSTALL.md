@@ -153,7 +153,7 @@ asus-turnpad-setup             # once, as your user
 
 The package installs the same files as the Arch package (one list for all three, `packaging/install-files.sh`), and `asus-turnpad-setup` works the same way: log out and back in afterwards.
 
-**Update:** `git pull`, build again and install the new file, then `systemctl --user restart asus-turnpad`. A changed GNOME extension loads at the next login.
+**Update:** `git pull`, build again and install the new file, then `systemctl --user try-restart asus-turnpad asus-turnpad-overlay asus-turnpad-screen`. A changed GNOME extension loads at the next login.
 
 **Remove:**
 

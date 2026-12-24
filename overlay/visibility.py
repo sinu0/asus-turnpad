@@ -30,7 +30,7 @@ class Actor(Protocol):
     """Something that fades: a Clutter actor in the Shell, a window here."""
 
     visible: bool
-    opacity: int  # 0–255 like Clutter
+    opacity: float  # 0–255 like Clutter
 
     def ease(self, opacity: int, duration: int, easing: Callable[[float], float],
              on_complete: Callable[[], None] | None = None) -> None: ...

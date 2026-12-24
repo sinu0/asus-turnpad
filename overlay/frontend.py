@@ -392,7 +392,7 @@ class DialLayers:
 class DialFrontend:
     def __init__(self, output: str | None = None):
         self._output = output
-        self._bus = None
+        self._bus: Gio.DBusConnection | None = None
         self._subscriptions = []
         self._watch = 0
         self._monitors = []
@@ -417,7 +417,7 @@ class DialFrontend:
         self.details = look.new_details()
         self.appearance = dict(look.DEFAULT_APPEARANCE)
         self.skin = resolve_skin({}, look.DEFAULT_SKIN)
-        self._color_scheme = None
+        self._color_scheme: ColorScheme | None = None
         self._remap_source = 0
 
     # --- start and stop
@@ -440,7 +440,7 @@ class DialFrontend:
         self._create_windows()
         self._connect_dbus()
         self._monitors_changed = display.get_monitors().connect("items-changed", self._on_monitors_changed)
-        GLib.idle_add(lambda: (self._apply_geometry(), GLib.SOURCE_REMOVE)[1])
+        GLib.idle_add(self._apply_geometry)
 
     def stop(self) -> None:
         self.visibility.cancel()

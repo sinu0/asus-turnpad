@@ -18,7 +18,6 @@ from config.skins import (  # noqa: E402
     OUTLINE_RADIUS_MIN,
     PALETTE_KEYS,
     TILE_SIZE_MAX,
-    builtin_skins,
     color_to_hex,
     load_skins,
     mirror_index,

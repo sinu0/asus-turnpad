@@ -1,5 +1,28 @@
 # Changelog
 
+## Fork, next release
+
+### Feature
+
+- *Copy diagnostic report* on the Driver page collects versions, devices, modes and the driver's log for a GitHub issue, without names, addresses or applications; the same from a terminal when the settings app does not start (`python3 config_app/diagnostics_report.py` in the program directory)
+- Ctrl, Shift and Alt are followed on every keyboard, also USB and Bluetooth ones
+
+### Fixed
+
+- Profiles keep switching after a failed or hanging window lookup (sway, Hyprland, niri, KDE, GNOME); on KDE Plasma the script that reports the focused application is tried again when KWin is busy at login
+- The driver switches the touchpad on and the light off also when the keyboard layout listener ends it, a value command that hangs no longer blocks the dial, and a crash at start leaves its error in the journal
+- Settings can no longer be damaged when the settings app and the SpacePilot Pro's screen save at the same moment; a failed save is reported and tried again
+- Settings app: names with & or < no longer leave a row empty, and pressing Ctrl alone no longer ends recording a shortcut
+- The dial follows the desktop's light/dark style even when the desktop portal starts late, and outside GNOME it sizes its label (pill) exactly like the GNOME dial; a skin with a wrong `base` no longer stops it
+- The screen of the SpacePilot Pro is no longer closed while its keys are being read
+- `install.sh`: valid udev rules on computers without I2C bus 0 or a loaded uinput module, uinput open to the logged-in user as with the packages, no question about libinput in an unattended install, and gtk4-layer-shell for Ubuntu 24.04 from Launchpad when the Ubuntu archive has dropped it
+- The .rpm requires librsvg2; updates restart the on-screen dial and the SpacePilot Pro's screen too
+- A ready profile is offered again in the next session when the notification could not be shown
+
+### Changed
+
+- `dialpad.py` and the settings app are split into modules (`driver/`, `config_app/page_*.py`); both dials read their sizes, limits and icon rules from one file (`gnome/extension/dial_spec.json`)
+
 ## Fork, first release (24.12.2026)
 
 ### Feature
