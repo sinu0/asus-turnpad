@@ -37,8 +37,8 @@ from config.identity import (
     DBUS_INTERFACE, DBUS_NAME, DBUS_PATH, DRIVER_SERVICE, INSTALL_DIR, OVERLAY_SERVICE, PACKAGE_DIR, SCREEN_SERVICE, SLUG,
 )
 from config.schema import CONFIG_FILE, ConfigError, config_from_text
+from keyboards import LONG_BITS, has_bit, parse_input_devices
 from layout_detect import is_touchpad
-from mouse_dial import has_bit
 
 # Run as a program there is no package, whose __init__ needs GTK: the report
 # must also work where the settings app does not start.
@@ -319,8 +319,8 @@ def pointer_lines(devices_text):
     buses = dict(_buses(devices_text))
     lines = [
         f"{device.name} · bus {buses.get(device.name, UNKNOWN)} {device.vendor}:{device.product}"
-        for device in hw.parse_input_devices(devices_text)
-        if is_touchpad(device.name) or all(has_bit(device.rel_mask, bit, hw.LONG_BITS) for bit in (hw.REL_X, hw.REL_Y))
+        for device in parse_input_devices(devices_text)
+        if is_touchpad(device.name) or all(has_bit(device.rel_mask, bit, LONG_BITS) for bit in (hw.REL_X, hw.REL_Y))
     ]
     return list(dict.fromkeys(lines)) or [UNKNOWN]
 

@@ -16,9 +16,9 @@ Entry fields:
             "menu" menu `target` at the pointer (wm.call_menu)
   target    operator "category.name", or the menu class name
   props     operator properties (fixed here, never from the socket)
-  area      area type the command needs: "VIEW_3D", "ANY" (any area: the
-            one under the pointer, else a 3D view) or "NONE" (a data operator; run in a 3D view's
-            context when a window exists, bare otherwise)
+  area      area type the command needs: "VIEW_3D", "ANY" (any area: the one
+            under the pointer, else a 3D view) or "NONE" (a data operator; run
+            in a 3D view's context when a window exists, bare otherwise)
 """
 
 from dataclasses import dataclass, field

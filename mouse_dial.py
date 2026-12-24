@@ -9,41 +9,24 @@ actions that come back are what the touch loop does with a finger.
 """
 
 import math
-import re
-import struct
 from collections import deque, namedtuple
 
 from dial_gesture import touch_angle
+from keyboards import LONG_BITS, has_bit, own_device, parse_input_devices
 
 REL_X, REL_Y, REL_WHEEL = 0, 1, 8
 
 CLOCKWISE = "clockwise"
 COUNTERCLOCKWISE = "counterclockwise"
 
-# Words of the bitmasks in /proc/bus/input/devices are unsigned longs.
-LONG_BITS = struct.calcsize("l") * 8
-
 # One thing for the driver to do. kind: "toggle", "rotate" (direction),
 # "center_press", "center_hold", "center_release" (duration, hold_fired),
 # "back".
 MouseAction = namedtuple("MouseAction", "kind direction duration hold_fired", defaults=(None, 0.0, False))
 
-InputNode = namedtuple("InputNode", "event name phys key_mask rel_mask")
 # The event nodes ("event2") of a mouse: the one with the wheel and the one
 # that sends the toggle key (the same one, another one, or None).
 MouseNodes = namedtuple("MouseNodes", "wheel key")
-
-
-def has_bit(mask_text, bit, word_bits=LONG_BITS):
-    """Bit ``bit`` of a "B: KEY=" style mask: hex words, most significant first."""
-    try:
-        words = [int(word, 16) for word in mask_text.split()]
-    except ValueError:
-        return False
-    index, offset = divmod(bit, word_bits)
-    if index >= len(words):
-        return False
-    return bool(words[len(words) - 1 - index] >> offset & 1)
 
 
 def device_port(phys):
@@ -58,29 +41,6 @@ def same_device(phys, other):
     return device_port(phys) is not None and device_port(phys) == device_port(other)
 
 
-def _input_nodes(devices_text):
-    """The event nodes of /proc/bus/input/devices, without the driver's own
-    virtual devices (their names end in "DialPad")."""
-    nodes = []
-    for block in re.split(r"\n\s*\n", devices_text):
-        name, phys, handlers, key_mask, rel_mask = "", "", "", "", ""
-        for line in block.splitlines():
-            if line.startswith("N: Name="):
-                name = line.split("=", 1)[1].strip().strip('"')
-            elif line.startswith("P: Phys="):
-                phys = line.split("=", 1)[1].strip()
-            elif line.startswith("H: Handlers="):
-                handlers = line.split("=", 1)[1]
-            elif line.startswith("B: KEY="):
-                key_mask = line.split("=", 1)[1]
-            elif line.startswith("B: REL="):
-                rel_mask = line.split("=", 1)[1]
-        node = re.search(r"\bevent\d+\b", handlers)
-        if node and "DialPad" not in name:
-            nodes.append(InputNode(node.group(0), name, phys, key_mask, rel_mask))
-    return nodes
-
-
 def find_mouse(devices_text, name, key_code, word_bits=LONG_BITS):
     """The MouseNodes of the first mouse that has the key and a wheel, or None.
 
@@ -89,7 +49,7 @@ def find_mouse(devices_text, name, key_code, word_bits=LONG_BITS):
     keyboard part, an event node of its own. A mouse asked for by name is found
     without the key too: the dial can be switched another way.
     """
-    nodes = _input_nodes(devices_text)
+    nodes = [device for device in parse_input_devices(devices_text) if not own_device(device.name)]
 
     def moves(node, *axes):
         return all(has_bit(node.rel_mask, axis, word_bits) for axis in axes)
@@ -98,13 +58,13 @@ def find_mouse(devices_text, name, key_code, word_bits=LONG_BITS):
     with_key = [node for node in nodes if has_bit(node.key_mask, key_code, word_bits)]
     for mouse in named:
         if mouse in with_key:
-            return MouseNodes(mouse.event, mouse.event)
+            return MouseNodes(mouse.node, mouse.node)
     pointers = [node for node in named if moves(node, REL_X, REL_Y)]
     for mouse in pointers:
         for part in with_key:
             if same_device(mouse.phys, part.phys):
-                return MouseNodes(mouse.event, part.event)
-    return MouseNodes(pointers[0].event, None) if name and pointers else None
+                return MouseNodes(mouse.node, part.node)
+    return MouseNodes(pointers[0].node, None) if name and pointers else None
 
 
 class MousePointer:
