@@ -179,6 +179,20 @@ class InstallHelpersTest(unittest.TestCase):
         self.assertLess(installer.index("LAYOUT_NAME=$(installed_layout)"), installer.index("source install_layout_auto_suggestion.sh"))
         self.assertIn("LAYOUT_NAME=${LAYOUT_NAME:-auto}", (ROOT / "install_service.sh").read_text())
 
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_installer_notes_the_commit_of_the_clone(self):
+        installer = (ROOT / "install.sh").read_text()
+        block = installer[installer.index('    sudo rm -f "$INSTALL_DIR_PATH/VERSION"'):installer.index('    sudo install -t "$INSTALL_DIR_PATH/layouts"')]
+        clone, installed = self.units / "clone", self.units / "installed"
+        installed.mkdir()
+        self.run_bash(f"""git init -q {clone}; mkdir {clone}/archive
+            git -C {clone} -c user.name=t -c user.email=t@example.org commit -q --allow-empty -m one; git -C {clone} tag v0.r1""")
+        for folder, expected in ((clone, "v0.r1\n"), (clone / "archive", None)):  # the second replaces the first
+            with self.subTest(folder=folder.name):
+                self.run_bash(f'sudo() {{ "$@"; }}; cd {folder}; {block}', INSTALL_DIR_PATH=str(installed))
+                version = installed / "VERSION"
+                self.assertEqual(version.read_text() if version.exists() else None, expected)
+
     def test_session_type_of_an_unattended_install(self):
         for env, expected in (
             ({"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": "wayland-0"}, "x11"),
@@ -376,6 +390,14 @@ class DistributionPackagesTest(unittest.TestCase):
         for unit in sorted((ROOT / "packaging").glob("*.service")):
             with self.subTest(service=unit.name):
                 self.assertRegex(unit.read_text(), r"(?m)^ExecStart=/usr/bin/python3 /usr/share/asus-turnpad/")
+
+    def test_a_crash_at_import_reaches_the_journal(self):
+        for unit in (*sorted(ROOT.glob("*.service")), *sorted((ROOT / "packaging").glob("*.service"))):
+            with self.subTest(service=str(unit.relative_to(ROOT))):
+                self.assertNotRegex(unit.read_text(), r"(?m)^StandardError=(?!journal$)")
+                # Without the line it follows StandardOutput.
+                if "\nStandardOutput=null\n" in unit.read_text():
+                    self.assertIn("\nStandardError=journal\n", unit.read_text())
 
     def test_layer_shell_dial_service(self):
         # Exit status 3 = no layer-shell here (GNOME, X11): never restarted.
