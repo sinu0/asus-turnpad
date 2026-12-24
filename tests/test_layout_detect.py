@@ -1,3 +1,4 @@
+import csv
 import os
 import sys
 import unittest
@@ -44,7 +45,6 @@ class LayoutDetectTest(unittest.TestCase):
         self.assertEqual(layout_detect.touchpad_ids(DEVICES), [("04f3", "3101")])
 
     def test_shipped_table_names_only_shipped_layouts_or_none(self):
-        import csv
         layouts = {name[:-3] for name in os.listdir(os.path.join(os.path.dirname(layout_detect.TABLE), "layouts")) if name.endswith(".py")}
         with open(layout_detect.TABLE, newline="") as table:
             rows = list(csv.DictReader(table))
@@ -52,6 +52,13 @@ class LayoutDetectTest(unittest.TestCase):
         self.assertIn(layout_detect.FALLBACK, layouts)
         known = [row for row in rows if row.get("Base layout") in layouts]
         self.assertGreater(len(known), len(rows) // 2)
+
+    def test_zenbook_pro_14_gets_its_own_layout(self):
+        with open(layout_detect.TABLE, newline="") as table:
+            rows = list(csv.DictReader(table))
+        for name, touchpads in (("Zenbook UX6404VI_UX6404VI", []), ("Zenbook UX6404VV_UX6404VV", []), ("", [("04f3", "32a0")])):
+            with self.subTest(name=name):
+                self.assertEqual(layout_detect.choose_layout(rows, name, touchpads, AVAILABLE), "zenbookpro14")
 
 
 if __name__ == "__main__":
