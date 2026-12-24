@@ -22,6 +22,7 @@ from config.schema import (  # noqa: E402
     _encoder,
     overlay_rule,
     config_from_text,
+    save_config,
     set_config_aside,
     shell_commands,
 )
@@ -388,6 +389,37 @@ class ConfigTextTest(unittest.TestCase):
                 backup = set_config_aside()
             self.assertFalse(path.exists())
             self.assertEqual((backup.parent, backup.read_text()), (path.parent, "{broken"))
+
+    def test_two_processes_never_save_into_the_same_temporary_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            seen = []
+
+            def fsync(descriptor):
+                seen.append(os.readlink(f"/proc/self/fd/{descriptor}"))
+                if len(seen) == 1:  # another process saves in the middle of this save
+                    with patch("os.getpid", return_value=os.getpid() + 1):
+                        save_config(DialPadConfig(device_name="other"))
+                    self.assertEqual(config_from_text(path.read_text()).device_name, "other")
+
+            with patch("config.schema.CONFIG_DIR", path.parent), patch("config.schema.CONFIG_FILE", path), \
+                    patch("os.fsync", fsync):
+                save_config(DialPadConfig(device_name="this"))
+            self.assertEqual(config_from_text(path.read_text()).device_name, "this")
+            self.assertEqual(len(set(seen)), 2)
+            self.assertEqual(os.listdir(directory), ["config.json"])
+            # The names the overlay, the extension and the skin list take for theirs.
+            self.assertFalse([name for name in seen if name.endswith((".json", ".png"))])
+
+    def test_a_failed_save_leaves_the_old_file_and_nothing_else(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text("old")
+            with patch("config.schema.CONFIG_DIR", path.parent), patch("config.schema.CONFIG_FILE", path), \
+                    patch("os.fsync", side_effect=OSError("disk full")), self.assertRaises(OSError):
+                save_config(_default_config())
+            self.assertEqual(path.read_text(), "old")
+            self.assertEqual(os.listdir(directory), ["config.json"])
 
     def test_explains_unusable_files(self):
         valid = _encoder(_default_config())

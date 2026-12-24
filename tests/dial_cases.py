@@ -7,6 +7,10 @@ case can be painted directly or sent over D-Bus to the running dial.
 """
 
 import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
 
 from config.skins import builtin_skins, resolve_skin
 from overlay import look
@@ -140,6 +144,34 @@ def list_placement(view, monitor=None):
     size = look.submenu_size(len(submenu["items"]), appearance["show_hints"])
     return look.submenu_placement(monitor or MONITOR, dial_placement(view, monitor), appearance["scale"], size,
                                   submenu["preferRight"])
+
+
+def run_gjs(script, data, directory=None, environment=None):
+    """What a JavaScript module prints as JSON on its last line; it reads
+    data from the JSON file ARGV[0] (infinity as 1e999, which both languages
+    know). directory: where the module is written, for imports next to it;
+    environment: variables to add."""
+    with tempfile.TemporaryDirectory(prefix="turnpad-gjs-") as temporary:
+        module = Path(directory or temporary) / "script.js"
+        module.write_text(script)
+        (Path(temporary) / "input.json").write_text(json.dumps(data).replace("Infinity", "1e999"))
+        result = subprocess.run(["gjs", "-m", str(module), str(Path(temporary) / "input.json")],
+                                capture_output=True, text=True, timeout=60, env={**os.environ, **(environment or {})})
+    if result.returncode or not result.stdout.strip():
+        raise AssertionError(f"gjs failed:\n{result.stderr}")
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def normal(value):
+    """JSON-comparable: tuples become lists, floats are rounded, -0 is 0."""
+    if isinstance(value, dict):
+        return {key: normal(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [normal(item) for item in value]
+    if isinstance(value, float):
+        rounded = round(value, 9)
+        return 0 if rounded == 0 else (int(rounded) if rounded.is_integer() else rounded)
+    return value
 
 
 def changed_pixels(first, second):

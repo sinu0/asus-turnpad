@@ -38,8 +38,12 @@ GLib.MainLoop().run()
 
 
 class ActiveWindowTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 100.0
+
     def detector(self, session, *backends, display=None):
-        return ActiveWindow(Context(session, x11_display=lambda: display, qdbus=None), list(backends))
+        return ActiveWindow(Context(session, x11_display=lambda: display, qdbus=None), list(backends),
+                            clock=lambda: self.now)
 
     def test_first_answer_wins_in_order(self):
         calls = []
@@ -56,17 +60,40 @@ class ActiveWindowTest(unittest.TestCase):
         self.assertEqual(detector.query(), ("/usr/bin/krita", "Krita"))
         self.assertEqual(calls, ["empty", "found"])
 
-    def test_failing_backend_is_dropped_after_its_limit(self):
+    def test_failing_backend_rests_longer_each_time_and_comes_back(self):
         calls = []
+        works = False
 
-        def broken(_context):
-            calls.append(1)
-            raise FileNotFoundError("tool missing")
+        def flaky(_context):
+            calls.append(self.now)
+            if not works:
+                raise FileNotFoundError("tool missing")
+            return "/usr/bin/krita", "Krita"
 
-        detector = self.detector("wayland", Backend("broken", ("wayland",), broken, max_failures=2))
-        for _ in range(5):
+        detector = self.detector("wayland", Backend("flaky", ("wayland",), flaky))
+        for _ in range(240):  # two minutes of polls
             self.assertEqual(detector.query(), (None, None))
-        self.assertEqual(len(calls), 2)
+            self.now += 0.5
+        self.assertEqual([call - 100 for call in calls], [0, 2, 6, 14, 30, 60, 90])
+        works = True
+        self.assertEqual(detector.query(), ("/usr/bin/krita", "Krita"))
+        works = False  # one hiccup after an answer costs two seconds again
+        self.assertEqual(detector.query(), (None, None))
+        works = True
+        self.assertEqual(detector.query(), (None, None))
+        self.now += 2
+        self.assertEqual(detector.query(), ("/usr/bin/krita", "Krita"))
+
+    def test_x11_errors_do_not_rest(self):
+        answers = [ValueError("BadWindow"), ("/usr/bin/krita", "Krita")]
+        x11 = Backend("x11", ("x11",), mock.Mock(side_effect=answers), rests=False)
+        detector = self.detector("x11", x11, display=object())
+        self.assertEqual(detector.query(), (None, None))
+        self.assertEqual(detector.query(), ("/usr/bin/krita", "Krita"))
+
+    def test_a_hanging_tool_is_given_up(self):
+        with mock.patch.object(active_window, "TIMEOUT_S", 0.1), self.assertRaises(subprocess.TimeoutExpired):
+            active_window._output(["sleep", "10"])
 
     def test_niri_without_a_focused_window_is_no_failure(self):
         answers = ["null", '{"pid": 0, "title": "Krita"}']
@@ -76,7 +103,7 @@ class ActiveWindowTest(unittest.TestCase):
             self.assertEqual(detector.query(), (None, "Krita"))
 
     def test_x11_needs_an_open_display(self):
-        x11 = Backend("x11", ("x11",), lambda _context: (None, "X window"), max_failures=None)
+        x11 = Backend("x11", ("x11",), lambda _context: (None, "X window"), rests=False)
         wayland = Backend("w", ("wayland",), lambda _context: (None, "Wayland window"))
         self.assertEqual(self.detector("x11", x11, wayland, display=object()).query(), (None, "X window"))
         # Without a display the driver used to try the Wayland tools.
@@ -87,6 +114,7 @@ class ActiveWindowTest(unittest.TestCase):
         from desktop.active_window import BACKENDS
 
         self.assertEqual([item.name for item in BACKENDS], ["x11", "kde", "gnome", "niri", "sway", "hyprland"])
+        self.assertEqual([item.name for item in BACKENDS if not item.rests], ["x11"])
 
 
 @unittest.skipIf(GLib is None or DBUS_DAEMON is None, "needs PyGObject and dbus-daemon")
@@ -136,7 +164,7 @@ class GnomeBackendTest(unittest.TestCase):
         self.assertEqual(active_window.gnome(Context("wayland", qdbus=None)), (None, "Doc - Krita"))
         self.assertEqual(self.detector().query(), (None, "Doc - Krita"))
 
-    def test_without_shell_the_backend_fails_once(self):
+    def test_without_shell_the_backend_fails(self):
         with self.assertRaises(GLib.Error):
             active_window.gnome(Context("wayland", qdbus=None))
         detector = self.detector()

@@ -50,6 +50,25 @@ class BrightnessTests(unittest.TestCase):
         self.assertTrue(all(payload[1:] == device.BRIGHTNESS_TAIL for payload in payloads))
         self.assertEqual(handle.transfers[0][:4], (0x41, device.BRIGHTNESS_REQUEST, 0, 0))
 
+    def test_closing_an_unplugged_screen_still_disposes_of_its_handle(self):
+        class USBError(OSError):
+            pass
+
+        calls = []
+
+        def gone(name):
+            def call(*_args):
+                calls.append(name)
+                raise USBError(19, "No such device")
+            return call
+
+        usb = SimpleNamespace(core=SimpleNamespace(USBError=USBError),
+                              util=SimpleNamespace(release_interface=gone("release"), dispose_resources=gone("dispose")))
+        screen = device.ScreenDevice(FakeHandle(), PresentScreen(model=SPACEPILOT_PRO, busnum=1, devnum=2, path=""), usb)
+        screen.close()
+        screen.close()
+        self.assertEqual(calls, ["release", "dispose"])
+
 
 if __name__ == "__main__":
     unittest.main()

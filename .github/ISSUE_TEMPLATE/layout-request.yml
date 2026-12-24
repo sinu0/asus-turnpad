@@ -1,6 +1,6 @@
 name: ⭐ Layout request
-description: Add new DialPad layout
-title: '[Layout Request] Layout Name'
+description: Add your laptop's DialPad layout
+title: '[Layout Request] Laptop model'
 labels: ['enhancement', 'dialpad layout']
 assignees:
   - sinu0
@@ -8,62 +8,27 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please make sure to [test existing layouts](https://github.com/sinu0/asus-turnpad/tree/master/layouts) before filing this issue!
-
-  - type: input
-    attributes:
-      label: Layout Name
-      placeholder: Layout Name
-
-  - type: input
-    attributes:
-      label: Your device (cat /sys/devices/virtual/dmi/id/product_name)
-      placeholder: Your device
-
-  - type: input
-    attributes:
-      label: Supported Devices
-      description: List all devices that have the same layout as the one you request. If you know of no else leave empty.
-      placeholder: ex. Asus Rog Scar 5, Asus Rog Scar 6
+        Please measure the dial first: *Turnpad → Calibration → Guided calibration* ([PORTING.md](https://github.com/sinu0/asus-turnpad/blob/master/PORTING.md)). The report below then holds the numbers of the layout.
 
   - type: textarea
+    id: report
     attributes:
-      label: DialPad Layout (photo/picture or code)
-      description: Attach a picture of the layout (just take a picture of how the DialPad layout on the touchpad looks). You can see examples in the Layouts section in the README.
+      label: Diagnostic report
+      description: |
+        In the Turnpad app: *Driver → Copy diagnostic report*. Or in a terminal: `python3 /usr/share/asus-turnpad/config_app/diagnostics_report.py` (package) or `python3 /opt/asus-turnpad/config_app/diagnostics_report.py` (`install.sh`).
+        It leaves out your name, addresses and applications, but please read it before you submit.
+      render: text
     validations:
       required: true
 
-  - type: input
+  - type: textarea
     attributes:
-      label: Top offset [If exists]
-
-  - type: input
-    attributes:
-      label: Right offset [If exists]
-
-  - type: input
-    attributes:
-      label: Bottom offset [If exists]
-
-  - type: input
-    attributes:
-      label: Left offset [If exists]
-
-  - type: input
-    attributes:
-      label: Top left icon data (width, height)
-
-  - type: input
-    attributes:
-      label: Top right icon data (width, height)
+      label: Picture of the DialPad
+      description: A photo of the dial printed on the touchpad. The [Layouts section](https://github.com/sinu0/asus-turnpad#layouts) shows the known ones.
+    validations:
+      required: true
 
   - type: textarea
     attributes:
-      label: Additional Info
-
-  - type: checkboxes
-    attributes:
-      label: Acknowledgements
-      options:
-        - label: This layout doesn't currently exist and I have read the [Layout section](https://github.com/sinu0/asus-turnpad#layouts)
-          required: true
+      label: Additional info
+      description: Do the light and the activation in the corner work? Which other laptops have the same dial?

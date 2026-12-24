@@ -1,0 +1,10 @@
+# For every script of the repository. The installers are sourced into install.sh
+# and share its variables, so single files look incomplete.
+disable=SC1091 # sourced files are checked on their own
+disable=SC2034 # variables used by another script
+disable=SC2046 # $(packages <group>) is a list of package names
+disable=SC2181 # if [[ $? != 0 ]] after long commands
+# The container tests: "check && check || { show the log; exit 1; }", and logs
+# of "sudo -u tester" written by root.
+disable=SC2015
+disable=SC2024

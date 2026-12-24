@@ -63,6 +63,7 @@ set -o pipefail
 
     PACKAGES_FAILED=0
     MISSING_PACKAGES=""
+    # shellcheck disable=SC2086 # lists of package names
     if [ -z "$PACKAGE_MANAGER" ]; then
         echo "WARNING: Not detected package manager. Driver may not work properly because required packages have not been installed. Please create an issue (https://github.com/sinu0/asus-turnpad/issues)."
     elif [ "$PACKAGE_MANAGER" == "rpm-ostree" ]; then
@@ -140,6 +141,13 @@ set -o pipefail
     done
     sudo chmod 755 "$INSTALL_DIR_PATH/dialpad.py"
     sudo install -m 644 laptop_touchpad_dialpad_layouts.csv "$INSTALL_DIR_PATH"
+    # The installed commit, for problem reports; not the one of an earlier install.
+    sudo rm -f "$INSTALL_DIR_PATH/VERSION"
+    SOURCE_VERSION=$(source_version)
+    if [ -n "$SOURCE_VERSION" ]; then
+        echo "$SOURCE_VERSION" | sudo tee "$INSTALL_DIR_PATH/VERSION" >/dev/null
+        sudo chmod 644 "$INSTALL_DIR_PATH/VERSION"
+    fi
     sudo install -t "$INSTALL_DIR_PATH/layouts" layouts/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/config" config/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/desktop" desktop/*.py
@@ -149,7 +157,7 @@ set -o pipefail
     sudo install -m 644 -t "$INSTALL_DIR_PATH/integrations/blender/turnpad" integrations/blender/turnpad/*.py integrations/blender/turnpad/*.toml
     sudo install -m 644 config_app/*.py config_app/icon.svg config_app/style.css "config_app/$APP_ID.desktop" "$INSTALL_DIR_PATH/config_app/"
     sudo chmod 755 "$INSTALL_DIR_PATH/config_app/main.py"
-    sudo install -m 644 gnome/extension/extension.js gnome/extension/dial.js gnome/extension/layers.js gnome/extension/skins.json gnome/extension/metadata.json gnome/extension/stylesheet.css "$INSTALL_DIR_PATH/gnome/extension/"
+    sudo install -m 644 gnome/extension/extension.js gnome/extension/dial.js gnome/extension/dial_spec.json gnome/extension/layers.js gnome/extension/skins.json gnome/extension/metadata.json gnome/extension/stylesheet.css "$INSTALL_DIR_PATH/gnome/extension/"
 
     mkdir -p "$(dirname "$LAUNCHER_PATH")" "$(dirname "$ICON_PATH")"
     sed "s|@INSTALL_DIR@|$INSTALL_DIR_PATH|g" "config_app/$APP_ID.desktop" > "$LAUNCHER_PATH"

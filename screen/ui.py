@@ -17,7 +17,7 @@ drawn, the screen does not dim and the keys belong to the game.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 
 from config.schema import SCREEN_TEXT_SIZES, SCREEN_THEMES
 from screen.game import Game, Konami

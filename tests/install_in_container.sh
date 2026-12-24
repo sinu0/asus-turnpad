@@ -57,9 +57,10 @@ UNITS="$HOME_DIR/.config/systemd/user"
 
 echo "== an install from before distribution packages"
 # Its Python environment and a service that ran it; install.sh removes both
-# (the legacy window's service is not placed again on GNOME).
+# (the legacy window's service is not placed again on GNOME), and its VERSION:
+# this copy has no .git that names a new one.
 mkdir -p "$APP/.env/bin" "$HOME_DIR/.config/systemd/user"
-touch "$APP/.env/bin/python3"
+touch "$APP/.env/bin/python3" "$APP/VERSION"
 printf '[Service]\nExecStart=%s/.env/bin/python3 %s/dialpad_ui.py\n' "$APP" "$APP" \
     > "$HOME_DIR/.config/systemd/user/asus-turnpad-ui.service"
 chown -R "$TESTER:" "$HOME_DIR/.config"
@@ -73,7 +74,7 @@ grep "Optional package" /tmp/install.log || true
 echo "== distribution packages only"
 COMPILERS_AFTER=$(for c in $COMPILERS; do command -v "$c" || true; done)
 test "$COMPILERS_BEFORE" = "$COMPILERS_AFTER" || { echo "install.sh installed a compiler: $COMPILERS_AFTER"; exit 1; }
-for path in "$APP/.env" "$HOME_DIR/.config/systemd/user/asus-turnpad-ui.service"; do
+for path in "$APP/.env" "$APP/VERSION" "$HOME_DIR/.config/systemd/user/asus-turnpad-ui.service"; do
     test ! -e "$path" || { echo "left from the old install: $path"; exit 1; }
 done
 ! grep -E "pip install|virtualenv" /tmp/install.log || { echo "install.sh ran pip"; exit 1; }
@@ -91,13 +92,19 @@ done
 grep -qE "ExecStart=$PY $APP/dialpad.py (auto|proartp16|asusvivobook16x|zenbookpro14) $HOME_DIR/.config/asus-turnpad/" \
     "$HOME_DIR/.config/systemd/user/asus-turnpad.service" \
     || { grep ExecStart "$HOME_DIR/.config/systemd/user/asus-turnpad.service"; echo "the service does not run $PY"; exit 1; }
-id -nG "$TESTER" | tr ' ' '\n' | grep -qx input
+id -nG "$TESTER" | tr ' ' '\n' | grep -x input >/dev/null
 # The SpacePilot Pro's screen: a unit with no [Install] section, started by the udev rule.
 grep -qx "ExecStart=$PY $APP/screen/service.py" "$HOME_DIR/.config/systemd/user/asus-turnpad-screen.service" \
     || { cat "$HOME_DIR/.config/systemd/user/asus-turnpad-screen.service"; echo "the screen's service is wrong"; exit 1; }
 ! grep -q "^\[Install\]" "$HOME_DIR/.config/systemd/user/asus-turnpad-screen.service" || { echo "the screen's service has an [Install] section"; exit 1; }
 grep -q 'ATTR{idProduct}=="c629".*SYSTEMD_USER_WANTS}+="asus-turnpad-screen.service"' /etc/udev/rules.d/70-asus-turnpad-screen.rules \
     || { cat /etc/udev/rules.d/70-asus-turnpad-screen.rules; echo "the screen's udev rule is wrong"; exit 1; }
+# The device rules hold values, not blanks, though a container has neither uinput nor i2c nodes.
+grep -qxF 'SUBSYSTEM=="misc", KERNEL=="uinput", OPTIONS+="static_node=uinput", TAG+="uaccess", GROUP="uinput", MODE="0660"' /etc/udev/rules.d/70-asus-turnpad-uinput.rules \
+    && test "$(grep -c 'KERNEL=="i2c-\[0-9\]\*", SUBSYSTEM=="i2c-dev"' /etc/udev/rules.d/70-asus-turnpad-i2c-dev.rules)" = 2 \
+    && grep -qF 'SUBSYSTEM=="hidraw", KERNELS=="0018:0B05:0220.*", TAG+="uaccess"' /etc/udev/rules.d/70-asus-turnpad-hidraw.rules \
+    && ! grep '==""' /etc/udev/rules.d/70-asus-turnpad-*.rules \
+    || { cat /etc/udev/rules.d/70-asus-turnpad-*.rules; echo "the udev rules are wrong"; exit 1; }
 # GNOME has the Shell extension; no layer-shell dial.
 test ! -e "$UNITS/asus-turnpad-overlay.service" || { echo "layer-shell dial installed on GNOME"; exit 1; }
 
@@ -194,7 +201,7 @@ test -d "$HOME_DIR/.config/asus-turnpad" || { echo "settings were removed"; exit
 echo "== install.sh on sway: the layer-shell dial instead of the legacy window"
 DESKTOP=sway
 # sway from a text console: no graphical-session.target, session type "tty".
-SESSION_TYPE=tty
+SESSION_TYPE="tty"
 # The legacy window's Wayland service of an earlier install goes.
 mkdir -p "$UNITS"
 printf '[Service]\nExecStart=%s %s/dialpad_ui.py\nEnvironment="WAYLAND_DISPLAY=wayland-0"\n' "$PY" "$APP" \

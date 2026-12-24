@@ -19,7 +19,7 @@ from config.labels import EVDEV_CODE_NAMES, format_keys
 from config.schema import CONFIG_DIR
 from layout_detect import TABLE, choose_layout, is_touchpad, touchpad_ids
 from mouse_dial import LONG_BITS, REL_WHEEL, find_mouse, has_bit
-from spacemouse_devices import model_for_usb, screens_present, spacemice_present
+from spacemouse_devices import screens_present, spacemice_present
 from spacenav_client import socket_candidates
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]

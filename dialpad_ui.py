@@ -39,6 +39,8 @@ logging.basicConfig(
 log = logging.getLogger(f'{SLUG}-ui')
 if SYSTEMD_JOURNAL_AVAILABLE:
     log.addHandler(JournalHandler())
+    # The unit's stderr goes to the journal too: not every line twice.
+    log.propagate = 'JOURNAL_STREAM' not in os.environ
 
 BOX_WIDTH = 275
 BOX_HEIGHT = 275
@@ -113,8 +115,8 @@ class FloatingWindow(QWidget):
             self.buffer += data.decode()
         except BlockingIOError:
             return
-        except Exception as e:
-            log.exception(f"Socket error")
+        except Exception:
+            log.exception("Socket error")
             return
 
         # The driver terminates every JSON message with a newline; nested

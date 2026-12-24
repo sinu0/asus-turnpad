@@ -201,7 +201,7 @@ class ImportConfirmationTests(unittest.TestCase):
 
     def test_the_app_always_hands_the_global_layers_to_shell_commands(self):
         import re
-        source = (ROOT / "config_app" / "main.py").read_text()
+        source = "".join(path.read_text() for path in (ROOT / "config_app").glob("*.py"))
         calls = re.findall(r"shell_commands\(([^)]*)\)", source)
         self.assertTrue(calls)
         for arguments in calls:

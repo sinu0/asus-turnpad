@@ -21,7 +21,7 @@ source ./install_paths.sh
 
 PACKAGE_DIR="/usr/share/$SLUG"
 APP="$ROOT$PACKAGE_DIR"
-EXTENSION_FILES=(gnome/extension/{extension.js,dial.js,layers.js,skins.json,metadata.json,stylesheet.css})
+EXTENSION_FILES=(gnome/extension/{extension.js,dial.js,dial_spec.json,layers.js,skins.json,metadata.json,stylesheet.css})
 
 # Driver and settings app (the same files install.sh puts in /opt/asus-turnpad).
 install -Dm755 dialpad.py "$APP/dialpad.py"

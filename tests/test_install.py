@@ -6,6 +6,7 @@ without a package there only fails on the user's laptop."""
 import ast
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -178,6 +179,20 @@ class InstallHelpersTest(unittest.TestCase):
         self.assertLess(installer.index("LAYOUT_NAME=$(installed_layout)"), installer.index("source install_layout_auto_suggestion.sh"))
         self.assertIn("LAYOUT_NAME=${LAYOUT_NAME:-auto}", (ROOT / "install_service.sh").read_text())
 
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_installer_notes_the_commit_of_the_clone(self):
+        installer = (ROOT / "install.sh").read_text()
+        block = installer[installer.index('    sudo rm -f "$INSTALL_DIR_PATH/VERSION"'):installer.index('    sudo install -t "$INSTALL_DIR_PATH/layouts"')]
+        clone, installed = self.units / "clone", self.units / "installed"
+        installed.mkdir()
+        self.run_bash(f"""git init -q {clone}; mkdir {clone}/archive
+            git -C {clone} -c user.name=t -c user.email=t@example.org commit -q --allow-empty -m one; git -C {clone} tag v0.r1""")
+        for folder, expected in ((clone, "v0.r1\n"), (clone / "archive", None)):  # the second replaces the first
+            with self.subTest(folder=folder.name):
+                self.run_bash(f'sudo() {{ "$@"; }}; cd {folder}; {block}', INSTALL_DIR_PATH=str(installed))
+                version = installed / "VERSION"
+                self.assertEqual(version.read_text() if version.exists() else None, expected)
+
     def test_session_type_of_an_unattended_install(self):
         for env, expected in (
             ({"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": "wayland-0"}, "x11"),
@@ -235,6 +250,58 @@ class InstallHelpersTest(unittest.TestCase):
                 self.assertNotIn("uaccess", rules[0])
                 self.assertIn('DRIVERS=="i2c_designware|i2c-designware-pci", TAG+="uaccess"', rules[1])
 
+    def test_installer_writes_the_packaged_udev_rules(self):
+        rules = self.units / "rules.d"
+        rules.mkdir()
+        # sudo only writes the rules here (their folder is redirected);
+        # non_sudo_check.sh refuses root (CI containers).
+        self.run_bash('sudo() { [ "$1" != tee ] || "$@"; }; source() { :; }; . ./install_user_groups.sh >/dev/null',
+                      INSTALL_UDEV_DIR_PATH=str(self.units), MODULES_LOAD_FILE_PATH=str(self.units / "modules"),
+                      INSTALL_IN_CONTAINER="1", USER="tester")
+
+        def parsed(text):
+            return {frozenset(line.split(", ")) for line in text.splitlines() if line and not line.startswith("#")}
+
+        def is_touchpad_hidraw(rule):
+            # The packages name every touchpad the driver knows, the installer the one it finds.
+            return 'SUBSYSTEM=="hidraw"' in rule and 'KERNELS=="0018:0B05:0220.*"' not in rule
+        written = parsed("".join(path.read_text() for path in rules.iterdir()))
+        packaged = parsed((ROOT / "packaging" / "70-asus-turnpad.rules").read_text())
+        self.assertEqual({rule for rule in written if not is_touchpad_hidraw(rule)},
+                         {rule for rule in packaged if not is_touchpad_hidraw(rule)})
+        actions = {frozenset(part for part in rule if not part.startswith("KERNELS==")) for rule in filter(is_touchpad_hidraw, packaged)}
+        for rule in filter(is_touchpad_hidraw, written):
+            self.assertIn(frozenset(part for part in rule if not part.startswith("KERNELS==")), actions)
+        self.assertEqual((self.units / "modules").read_text().split(), ["uinput", "i2c-dev"])
+
+    def test_user_joins_the_group_input_in_etc_group(self):
+        expression = re.search(r'sudo sed -i ("s/\^input.*") /etc/group', (ROOT / "install_user_groups.sh").read_text())[1]
+        for line, expected in (("input:x:104:", "input:x:104:tester"),
+                               ("input:x:104:anna", "input:x:104:anna,tester"),
+                               ("input:x:104:anna,jan", "input:x:104:anna,jan,tester"),
+                               ("inputs:x:105:", "inputs:x:105:")):
+            with self.subTest(line=line):
+                self.assertEqual(self.run_bash(f'sed {expression} <<< "{line}"', USER="tester"), expected)
+
+    def test_vulnerable_libinput_stops_only_an_interactive_install(self):
+        script = "libinput() { echo 1.25.0; }; source() { :; }; (. ./install_security_check.sh) <<< '%s' >/dev/null 2>&1; echo $?"
+        for interactive, answer, status in (("0", "", "0"), ("1", "", "1"), ("1", "y", "0")):
+            with self.subTest(interactive=interactive, answer=answer):
+                self.assertEqual(self.run_bash(script % answer, INTERACTIVE=interactive), status)
+
+    def test_layer_shell_falls_back_to_launchpad(self):
+        # The Ubuntu pool drops a version when a newer one is published.
+        output = self.run_bash("""
+            . ./install_bundled_layer_shell.sh
+            dpkg() { echo amd64; }
+            sha256sum() { cat >/dev/null; }
+            dpkg-deb() { return 1; }  # stop before anything is installed
+            download_file() { echo "$1"; [[ $1 == https://launchpad.net/* ]]; }
+            install_bundled_layer_shell""")
+        deb = "libgtk4-layer-shell0_1.3.0-1_amd64.deb"
+        self.assertEqual(output.splitlines()[1:], [f"http://archive.ubuntu.com/ubuntu/pool/universe/g/gtk4-layer-shell/{deb}",
+                                                   f"https://launchpad.net/ubuntu/+archive/primary/+files/{deb}"])
+
 
 class DistributionPackagesTest(unittest.TestCase):
     def test_no_python_environment_or_pip(self):
@@ -248,6 +315,50 @@ class DistributionPackagesTest(unittest.TestCase):
                 if script.name != "install_migrate.sh":
                     self.assertNotRegex(text, r"/\.env\b")
         self.assertEqual(sorted(ROOT.glob("requirements*.txt")), [])
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_packages_are_not_built_from_a_shallow_clone(self):
+        # The version counts the commits.
+        with tempfile.TemporaryDirectory() as directory:
+            def run(*command):
+                return subprocess.run(command, cwd=directory, env={"PATH": os.environ["PATH"], "HOME": directory},
+                                      capture_output=True, text=True, timeout=20)
+            run("git", "init", "-q", "full")
+            for name in ("one", "two"):
+                run("git", "-C", "full", "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m", name)
+            run("git", "clone", "-q", "--depth", "1", f"file://{directory}/full", "shallow")
+            for clone, refused in (("shallow", True), ("full", False)):
+                for kind in ("deb", "rpm"):
+                    script = Path(directory, clone, "packaging", kind, "build.sh")
+                    script.parent.mkdir(parents=True)
+                    shutil.copy(ROOT / "packaging" / kind / "build.sh", script)
+                    with self.subTest(clone=clone, kind=kind):
+                        result = run("bash", str(script), "-o", f"{directory}/out")
+                        self.assertNotEqual(result.returncode, 0)  # the full one has no package files
+                        self.assertEqual("This clone is shallow" in result.stderr, refused)
+
+    def test_updates_restart_every_service(self):
+        for message in ("arch/asus-turnpad.install", "deb/debian/postinst", "rpm/asus-turnpad.spec"):
+            with self.subTest(message=message):
+                self.assertIn("'systemctl --user try-restart asus-turnpad asus-turnpad-overlay asus-turnpad-screen'",
+                              (ROOT / "packaging" / message).read_text())
+        # start would leave the old program running.
+        for script in ("install_service.sh", "install_screen.sh", "packaging/asus-turnpad-setup", "packaging/arch/build.sh"):
+            with self.subTest(script=script):
+                self.assertNotRegex((ROOT / script).read_text(), r"systemctl --user start\b")
+
+    def test_packages_require_what_the_installer_requires(self):
+        packaging = ROOT / "packaging"
+        groups = package_groups()
+        control = (packaging / "deb" / "debian" / "control").read_text().split("\nDepends:", 1)[1].split("\nRecommends:", 1)[0]
+        # envsubst and curl are for install.sh alone; python3-gi-cairo brings python3-cairo.
+        for manager, required, left_out in (
+            ("dnf", re.findall(r"(?m)^Requires: +(\S+)$", (packaging / "rpm" / "asus-turnpad.spec").read_text()), {"gettext-envsubst"}),
+            ("pacman", re.search(r"(?s)\ndepends=\((.*?)\)", (packaging / "arch" / "PKGBUILD").read_text())[1].replace("'", "").split(), {"gettext"}),
+            ("apt", control.replace(",", "").split(), {"curl", "gettext-base", "python3-cairo"}),
+        ):
+            with self.subTest(manager=manager):
+                self.assertEqual(set(groups[(manager, "required")]) - left_out - set(required), set())
 
     def test_packages_recommend_the_x11_libraries(self):
         # The driver exits on X11 without them.
@@ -279,6 +390,14 @@ class DistributionPackagesTest(unittest.TestCase):
         for unit in sorted((ROOT / "packaging").glob("*.service")):
             with self.subTest(service=unit.name):
                 self.assertRegex(unit.read_text(), r"(?m)^ExecStart=/usr/bin/python3 /usr/share/asus-turnpad/")
+
+    def test_a_crash_at_import_reaches_the_journal(self):
+        for unit in (*sorted(ROOT.glob("*.service")), *sorted((ROOT / "packaging").glob("*.service"))):
+            with self.subTest(service=str(unit.relative_to(ROOT))):
+                self.assertNotRegex(unit.read_text(), r"(?m)^StandardError=(?!journal$)")
+                # Without the line it follows StandardOutput.
+                if "\nStandardOutput=null\n" in unit.read_text():
+                    self.assertIn("\nStandardError=journal\n", unit.read_text())
 
     def test_layer_shell_dial_service(self):
         # Exit status 3 = no layer-shell here (GNOME, X11): never restarted.

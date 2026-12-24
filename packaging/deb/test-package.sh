@@ -7,11 +7,13 @@
 #   podman run --rm -v "$PWD:/src:ro" ubuntu:latest bash /src/packaging/deb/test-package.sh /src
 #
 # The package is built from the commit checked out in the clone (HEAD), not
-# from uncommitted changes.
+# from uncommitted changes. A second argument names a finished .deb to test
+# instead (.github/workflows/release.yml).
 
 set -euo pipefail
 
-SRC=$(realpath "${1:?usage: test-package.sh <clone of asus-turnpad>}")
+SRC=$(realpath "${1:?usage: test-package.sh <clone of asus-turnpad> [<.deb>]}")
+PACKAGE=${2:+$(realpath "$2")}
 APP=/usr/share/asus-turnpad
 UUID=asus-turnpad@sinu0.github.io
 TESTER=tester
@@ -19,15 +21,19 @@ TESTER=tester
 echo "== prepare $(. /etc/os-release && echo "$PRETTY_NAME")"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates git build-essential dpkg-dev debhelper dh-python python3 sudo > /tmp/prepare.log 2>&1 || { tail -40 /tmp/prepare.log; exit 1; }
-git config --global --add safe.directory '*'
+TOOLS=(sudo python3)
+[[ -n $PACKAGE ]] || TOOLS+=(ca-certificates git build-essential dpkg-dev debhelper dh-python)
+apt-get install -y -qq --no-install-recommends "${TOOLS[@]}" > /tmp/prepare.log 2>&1 || { tail -40 /tmp/prepare.log; exit 1; }
 
-echo "== build"
-OUT=$(mktemp -d)
-bash "$SRC/packaging/deb/build.sh" -o "$OUT" > /tmp/build.log 2>&1 || { tail -40 /tmp/build.log; echo "build failed"; exit 1; }
-PACKAGE=$(ls "$OUT"/asus-turnpad_*_all.deb)
+if [[ -z $PACKAGE ]]; then
+    echo "== build"
+    git config --global --add safe.directory '*'
+    OUT=$(mktemp -d)
+    bash "$SRC/packaging/deb/build.sh" -o "$OUT" > /tmp/build.log 2>&1 || { tail -40 /tmp/build.log; echo "build failed"; exit 1; }
+    PACKAGE=$(ls "$OUT"/asus-turnpad_*_all.deb)
+fi
 dpkg-deb --info "$PACKAGE" | sed -n '/Package:/,$p'
-if dpkg-deb --contents "$PACKAGE" | grep -q '\.pyc$'; then
+if dpkg-deb --contents "$PACKAGE" | grep '\.pyc$' >/dev/null; then
     echo "bytecode in the package (py3compile writes it at installation)"; exit 1
 fi
 
@@ -82,7 +88,7 @@ echo "$TESTER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/"$TESTER"
 # Run from a terminal of a GNOME session (gnome-extensions is not installed here).
 sudo -u "$TESTER" -H env XDG_CURRENT_DESKTOP=GNOME asus-turnpad-setup
 for group in input i2c uinput; do
-    id -nG "$TESTER" | tr ' ' '\n' | grep -qx "$group" || { echo "$TESTER not in $group"; exit 1; }
+    id -nG "$TESTER" | tr ' ' '\n' | grep -x "$group" >/dev/null || { echo "$TESTER not in $group"; exit 1; }
 done
 # From a sway session: the layer-shell dial needs gtk4-layer-shell (recommended, left out above).
 sudo -u "$TESTER" -H env XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland asus-turnpad-setup > /tmp/setup-sway.log 2>&1

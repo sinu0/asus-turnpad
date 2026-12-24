@@ -80,6 +80,12 @@ session_environment() {
     done
 }
 
+# source_version: the commit of this clone. Prints nothing without git or
+# .git (an archive, which may lie inside somebody else's repository).
+source_version() {
+    [ -e .git ] && git describe --tags --always 2>/dev/null
+}
+
 is_gnome() {
     [[ "${XDG_CURRENT_DESKTOP,,}" == *gnome* ]] && command -v gnome-extensions >/dev/null 2>&1
 }

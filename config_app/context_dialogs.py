@@ -12,19 +12,9 @@ from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH
 from config.schema import SCREEN_PAGES, context_title_error
 from config_app import contexts as cx
 from config_app import screen_page as sp
+from config_app.widgets import _icon_button
 
 STATUS_CSS = {"match": "success", "nomatch": "warning", "invalid": "error"}
-
-
-def _flat_button(icon_name, tooltip, callback, *css):
-    button = Gtk.Button.new_from_icon_name(icon_name)
-    button.set_tooltip_text(tooltip)
-    button.set_valign(Gtk.Align.CENTER)
-    button.add_css_class("flat")
-    for name in css:
-        button.add_css_class(name)
-    button.connect("clicked", lambda _button: callback())
-    return button
 
 
 def _text_button(label, callback, *css):
@@ -89,10 +79,10 @@ def _context_row(app, profile, context, index, last):
         if cx.move_context(profile, context, offset):
             app._changed()
 
-    up = _flat_button("go-up-symbolic", "Check this context earlier", lambda: move(-1))
+    up = _icon_button("go-up-symbolic", "Check this context earlier", lambda: move(-1))
     up.set_sensitive(index > 0)
     row.add_suffix(up)
-    down = _flat_button("go-down-symbolic", "Check this context later", lambda: move(1))
+    down = _icon_button("go-down-symbolic", "Check this context later", lambda: move(1))
     down.set_sensitive(index < last)
     row.add_suffix(down)
 
@@ -102,7 +92,7 @@ def _context_row(app, profile, context, index, last):
             app._changed()
             app._toast(f"Removed “{context.name}”")
 
-    row.add_suffix(_flat_button("user-trash-symbolic", "Remove context", remove, "error"))
+    row.add_suffix(_icon_button("user-trash-symbolic", "Remove context", remove, "error"))
     return row
 
 
@@ -205,7 +195,7 @@ class ContextEditor:
         self.live_row.set_subtitle("Not connected: the modes are known once the application's add-on is running.")
         self.modes_group.add(self.live_row)
 
-        self.modes_expander = Adw.ExpanderRow(title="Modes this context is for")
+        self.modes_expander = Adw.ExpanderRow(use_markup=False, title="Modes this context is for")
         self.modes_expander.set_expanded(True)
         self.modes_group.add(self.modes_expander)
         self.other_mode = Adw.EntryRow(title="Another mode (the application's own name for it)")
@@ -251,7 +241,7 @@ class ContextEditor:
         self.buttons_row.set_subtitle_lines(2)
         self.edit_buttons = _text_button("Edit buttons…", self._edit_buttons, "suggested-action")
         self.buttons_row.add_suffix(self.edit_buttons)
-        self.clear_buttons = _flat_button("edit-clear-symbolic", "Back to the profile's buttons", self._clear_buttons)
+        self.clear_buttons = _icon_button("edit-clear-symbolic", "Back to the profile's buttons", self._clear_buttons)
         self.buttons_row.add_suffix(self.clear_buttons)
         group.add(self.buttons_row)
         self.page.add(group)

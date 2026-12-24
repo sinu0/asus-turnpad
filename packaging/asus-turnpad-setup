@@ -111,7 +111,7 @@ fi
 # on plugging in, so one that is already plugged in needs the start by hand.
 for DEVICE in /sys/bus/usb/devices/*; do
     if [[ "$(cat "$DEVICE/idVendor" 2>/dev/null)" == 046d && "$(cat "$DEVICE/idProduct" 2>/dev/null)" == c629 ]]; then
-        systemctl --user start "$SCREEN_SERVICE" >/dev/null 2>&1 || true
+        systemctl --user restart "$SCREEN_SERVICE" >/dev/null 2>&1 || true
         break
     fi
 done

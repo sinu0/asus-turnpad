@@ -29,6 +29,8 @@ Requires:       gobject-introspection
 Requires:       libxkbcommon
 Requires:       gtk4
 Requires:       libadwaita
+# Rsvg-2.0.typelib: the icons of the layer-shell dial and the settings app.
+Requires:       librsvg2
 Requires:       i2c-tools
 Requires:       systemd
 Recommends:     python3-pywayland
@@ -85,7 +87,7 @@ if [ "$1" -eq 1 ]; then
     echo "    then log out and back in."
     echo
 else
-    echo "==> Restart the driver with 'systemctl --user restart asus-turnpad'; a new GNOME extension loads at the next login."
+    echo "==> Restart Turnpad with 'systemctl --user try-restart asus-turnpad asus-turnpad-overlay asus-turnpad-screen'; a new GNOME extension loads at the next login."
 fi
 
 %preun

@@ -1,0 +1,463 @@
+"""The Driver page: the driver's status, the modes of this computer, the setup
+assistant and exporting or importing all settings."""
+
+import json
+from pathlib import Path
+
+from gi.repository import Adw, Gio, GLib, Gtk
+
+from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH
+from config.schema import (
+    CONFIG_DIR,
+    CONFIG_FILE,
+    ConfigError,
+    describe_changes,
+    merge_portable,
+    portable_config,
+    settings_document,
+    settings_from_text,
+    shell_commands,
+)
+from config_app import hardware as hw
+from config_app import screen_page as sp
+from config_app.device_dialogs import MousePicker, SetupAssistant
+from config_app.widgets import _icon_button, _spin_row, _switch_row
+
+# Switches the dial on or off; for a keyboard shortcut.
+TOGGLE_COMMAND = f"gdbus call --session --dest {DBUS_NAME} --object-path {DBUS_PATH} --method {DBUS_INTERFACE}.Toggle"
+
+
+class DriverPage:
+    """Mixin of the settings app's Application (main.py), which holds the state."""
+
+    def _build_diagnostics_page(self):
+        content = self._page_box()
+        status = Adw.PreferencesGroup(title="Driver status")
+        rows = {}
+        for key, title in (
+            ("service", "D-Bus service"),
+            ("enabled", "DialPad"),
+            ("application", "Focused application"),
+            ("profile", "Active profile"),
+            ("function", "Selected function"),
+            ("environment", "Environment"),
+            ("touchpad", "Mode"),
+            ("configuration", "Configuration"),
+        ):
+            row = Adw.ActionRow(use_markup=False, title=title, subtitle="Unknown")
+            status.add(row)
+            rows[key] = row
+        self._diagnostics_rows = rows
+
+        refresh = _icon_button("view-refresh-symbolic", "Refresh", self._refresh_diagnostics)
+        status.set_header_suffix(refresh)
+        content.append(status)
+        content.append(self._devices_group())
+        content.append(self._emulation_group())
+        content.append(self._mouse_group())
+        self._openers_group = Adw.PreferencesGroup()
+        hint = Adw.ActionRow(title=hw.TWO_OPENERS_HINT)
+        hint.set_title_lines(0)
+        hint.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+        self._openers_group.add(hint)
+        content.append(self._openers_group)
+        self._update_openers_hint()
+
+        tools = Adw.PreferencesGroup(title="Tools")
+        reload_row = Adw.ActionRow(title="Reload configuration", subtitle="The driver normally reloads after every change")
+        reload_button = Gtk.Button(label="Reload")
+        reload_button.set_valign(Gtk.Align.CENTER)
+        reload_button.connect("clicked", lambda _button: self._reload_driver())
+        reload_row.add_suffix(reload_button)
+        tools.add(reload_row)
+        folder_row = Adw.ActionRow(title="Configuration file", subtitle=GLib.markup_escape_text(str(CONFIG_FILE)))
+        open_button = Gtk.Button(label="Open folder")
+        open_button.set_valign(Gtk.Align.CENTER)
+        open_button.connect(
+            "clicked",
+            lambda _button: Gtk.FileLauncher.new(Gio.File.new_for_path(str(CONFIG_DIR))).launch(self._window, None, None),
+        )
+        folder_row.add_suffix(open_button)
+        tools.add(folder_row)
+        export_row = Adw.ActionRow(
+            title="Export all settings",
+            subtitle="Profiles, dial look, gesture feel and SpaceMouse buttons as a file for another computer; "
+            "the touchpad, devices and modes of this computer are not included",
+        )
+        export_row.set_subtitle_lines(0)
+        export_button = Gtk.Button(label="Export…")
+        export_button.set_valign(Gtk.Align.CENTER)
+        export_button.connect("clicked", lambda _button: self._export_settings())
+        export_row.add_suffix(export_button)
+        tools.add(export_row)
+        import_row = Adw.ActionRow(
+            title="Import settings",
+            subtitle="Replaces the profiles and looks with the ones of an exported file; "
+            "this computer's own devices and modes stay",
+        )
+        import_row.set_subtitle_lines(0)
+        import_button = Gtk.Button(label="Import…")
+        import_button.set_valign(Gtk.Align.CENTER)
+        import_button.connect("clicked", lambda _button: self._import_settings())
+        import_row.add_suffix(import_button)
+        tools.add(import_row)
+        content.append(tools)
+        return self._scrolled_content(content)
+
+    def _devices_group(self):
+        """Detecting the hardware again and which pages to show."""
+        group = Adw.PreferencesGroup(title="This computer")
+        row = Adw.ActionRow(
+            title="Set up devices again",
+            subtitle="Looks for a DialPad, touchpad, mouse and SpaceMouse and suggests the modes",
+        )
+        row.set_subtitle_lines(0)
+        button = Gtk.Button(label="Set up…")
+        button.set_valign(Gtk.Align.CENTER)
+        button.connect("clicked", lambda _button: self._show_setup_assistant())
+        row.add_suffix(button)
+        group.add(row)
+        group.add(_switch_row(
+            "Show all pages",
+            "Also show the pages for hardware this computer does not seem to have (Calibration, SpaceMouse, Screen)",
+            self._app_settings["show_all_pages"], self._on_show_all_pages,
+        ))
+        return group
+
+    def _on_show_all_pages(self, active):
+        if self._app_settings["show_all_pages"] == active:
+            return
+        self._app_settings["show_all_pages"] = active
+        if not hw.save_app_settings(self._app_settings):
+            self._toast("Could not save this preference")
+        self._update_page_visibility()
+
+    def _update_openers_hint(self):
+        if self._openers_group is not None and self.config is not None:
+            self._openers_group.set_visible(hw.two_openers(self.config))
+
+    def _rescan_hardware(self):
+        self._found = hw.detect(status=self._driver_status)
+        self._update_page_visibility()
+        return self._found
+
+    # --- Setup assistant -----------------------------------------------------------------------
+
+    def _show_setup_assistant(self):
+        if self.config is None or self._window is None:
+            return
+        self._rescan_hardware()
+        assistant = SetupAssistant(
+            self.config, self._found, self._rescan_hardware, self._finish_setup, self._dismiss_setup, self._toast,
+        )
+        self._setup_assistant = assistant
+        assistant.present(self._window)
+
+    def _finish_setup(self, main, spacemouse, device, toggle_key):
+        config = self.config
+        changed = hw.apply_modes(config, main, spacemouse)
+        if config.mouse.enabled and (config.mouse.device, config.mouse.toggle_key) != (device, toggle_key):
+            changed = True
+        config.mouse.device, config.mouse.toggle_key = device, toggle_key
+        config.setup_done = True
+        self._rebuild_page("diagnostics")
+        self._rebuild_page("spacemouse")
+        self._refresh_diagnostics()
+        self._update_page_visibility()
+        if changed:
+            self._restart_driver()
+        else:
+            self._schedule_save()
+
+    def _dismiss_setup(self):
+        """The assistant was closed without applying: it does not come back by itself."""
+        if self.config is not None and not self.config.setup_done:
+            self.config.setup_done = True
+            self._schedule_save()
+
+    # --- All settings: export and import ---------------------------------------------------------
+
+    def _export_settings(self):
+        dialog = Gtk.FileDialog(title="Export all settings", initial_name="turnpad-settings.json")
+
+        def finish(file_dialog, result):
+            try:
+                file = file_dialog.save_finish(result)
+            except GLib.Error:
+                return
+            try:
+                Path(file.get_path()).write_text(json.dumps(settings_document(self.config), indent=2) + "\n")
+            except OSError as error:
+                self._toast(f"Export failed: {error.strerror}")
+                return
+            self._toast("Exported the settings")
+
+        dialog.save(self._window, None, finish)
+
+    def _import_settings(self):
+        dialog = Gtk.FileDialog(title="Import settings")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        json_filter = Gtk.FileFilter()
+        json_filter.set_name("JSON")
+        json_filter.add_suffix("json")
+        filters.append(json_filter)
+        dialog.set_filters(filters)
+
+        def finish(file_dialog, result):
+            try:
+                file = file_dialog.open_finish(result)
+            except GLib.Error:
+                return
+            try:
+                text = Path(file.get_path()).read_text()
+            except (OSError, UnicodeDecodeError) as error:
+                self._toast(f"Import failed: {getattr(error, 'strerror', None) or error}")
+                return
+            self._offer_settings(text)
+
+        dialog.open(self._window, None, finish)
+
+    def _offer_settings(self, text):
+        """Check an exported settings file, show what it changes and ask."""
+        try:
+            merged = merge_portable(self.config, settings_from_text(text))
+        except ConfigError as error:
+            alert = Adw.AlertDialog(heading="Not a usable settings file", body=str(error))
+            alert.add_response("close", "Close")
+            alert.present(self._window)
+            return
+        changes = describe_changes(self.config, merged)
+        if not changes:
+            self._toast("Nothing to import: these settings are the same")
+            return
+        body = (
+            "This replaces:\n" + "\n".join(f"• {line}" for line in changes)
+            + "\n\nThe touchpad, devices and modes of this computer stay as they are."
+        )
+        # Commands already in the settings here are no news; the new ones are asked about.
+        known = set(shell_commands(self.config.profiles, self.config.spacemouse.buttons, self.config.spacemouse.layers))
+        self._confirm_profiles(
+            merged.profiles, lambda _response: self._apply_settings(merged),
+            heading="Import these settings?", body=body, responses={"import": "Import"},
+            spacemouse_buttons=merged.spacemouse.buttons, known_commands=known,
+            spacemouse_layers=merged.spacemouse.layers,
+        )
+
+    def _apply_settings(self, merged):
+        before = portable_config(self.config)["spacemouse"]
+        self.config = merged
+        self._screen_sync.mark(*sp.SCREEN_FIELDS)
+        self._rebuild_all_pages()
+        self._toast("Imported the settings")
+        if before != portable_config(merged)["spacemouse"] and merged.spacemouse.enabled:
+            # The driver reads the SpaceMouse settings when it starts.
+            self._restart_driver()
+        else:
+            self._reload_driver()
+
+    def _emulation_group(self):
+        """Emulated dial for touchpads without a DialPad, and the toggle shortcut."""
+        emulation = self.config.emulation
+        group = Adw.PreferencesGroup(
+            title="Touchpad mode",
+            description=(
+                "Without a DialPad (no printed dial, no light) the driver can emulate it: "
+                "while the dial is on, the whole touchpad is the dial and the pointer stands still."
+            ),
+        )
+        options = []
+
+        def emulate_changed(active):
+            for row in options:
+                row.set_sensitive(active)
+            if emulation.enabled != active:
+                emulation.enabled = active
+                # The driver picks its touchpad at start.
+                self._restart_driver()
+
+        group.add(_switch_row(
+            "Touchpad mode", "Emulate the DialPad on any touchpad; restarts the driver",
+            emulation.enabled, emulate_changed,
+        ))
+        options.append(_switch_row(
+            "Switch with the top-right corner",
+            "Hold the corner as long as the hold time on the Behaviour page; off: only the shortcut",
+            emulation.corner, lambda active: self._set_config("emulation", "corner", active),
+        ))
+        options.append(_spin_row(
+            "Centre button size", "Percent of the touchpad's height",
+            emulation.center_size, 10, 60, 5, 0,
+            lambda value: self._set_config("emulation", "center_size", int(value)),
+        ))
+        for row in options:
+            row.set_sensitive(emulation.enabled)
+            group.add(row)
+
+        shortcut = Adw.ActionRow(
+            title="Keyboard shortcut",
+            subtitle="Switches the dial on or off: add a custom shortcut with the copied command",
+        )
+
+        def copy_command():
+            self._window.get_display().get_clipboard().set(TOGGLE_COMMAND)
+            self._toast("Command copied; paste it into a custom shortcut")
+
+        shortcut.add_suffix(_icon_button("edit-copy-symbolic", "Copy the command", copy_command))
+        shortcut.add_suffix(_icon_button(
+            "preferences-desktop-keyboard-shortcuts-symbolic", "Open the keyboard settings",
+            lambda: self._spawn(["gnome-control-center", "keyboard"], "GNOME Settings is not available"),
+        ))
+        group.add(shortcut)
+        return group
+
+    def _mouse_group(self):
+        """A mouse as the dial for a computer without a touchpad."""
+        mouse = self.config.mouse
+        group = Adw.PreferencesGroup(
+            title="Mouse-only mode",
+            description=(
+                "Without a touchpad a mouse can be the dial: the wheel turns it, the middle button is its "
+                "centre, a left click selects and a right click goes back. While the dial is on, the "
+                "pointer stands still (the driver grabs the mouse)."
+            ),
+        )
+        options = []
+
+        def enabled_changed(active):
+            for row in options:
+                row.set_sensitive(active)
+            if mouse.enabled != active:
+                mouse.enabled = active
+                self._update_openers_hint()
+                # The driver opens its devices at start.
+                self._restart_driver()
+
+        group.add(_switch_row(
+            "Mouse-only mode", "A mouse is the dial, no touchpad needed; restarts the driver",
+            mouse.enabled, enabled_changed,
+        ))
+
+        def picked(_attribute):
+            # The driver opens its devices at start.
+            self._restart_driver() if mouse.enabled else self._schedule_save()
+
+        self._mouse_picker = MousePicker(mouse, picked, self._window, self._toast)
+        options.extend(self._mouse_picker.rows)
+
+        def apply_mouse_setting(attribute, value):
+            if getattr(mouse, attribute) != value:
+                setattr(mouse, attribute, value)
+                # Read when the driver starts.
+                self._restart_driver() if mouse.enabled else self._schedule_save()
+
+        options.append(_switch_row(
+            "Move the mouse around the dial",
+            "The direction you move the mouse is the dial's angle: move towards a tile, circle to turn. "
+            "The wheel keeps working",
+            mouse.motion, lambda active: apply_mouse_setting("motion", active),
+        ))
+        options.append(_spin_row(
+            "Size of the movement", "Mouse counts the hand travels before the dial follows; smaller is more sensitive",
+            mouse.motion_radius, 50, 2000, 50, 0,
+            lambda value: apply_mouse_setting("motion_radius", int(value)),
+        ))
+
+        tip = Adw.ActionRow(
+            title="Which key?",
+            subtitle=(
+                "The key must come from the mouse itself: map a side button to F13 with Piper (Logitech G "
+                "series) or the mouse's own software. A key the desktop knows (like 3) also types while "
+                "the dial is off."
+            ),
+        )
+        tip.set_subtitle_lines(0)
+        options.append(tip)
+        for row in options:
+            row.set_sensitive(mouse.enabled)
+            group.add(row)
+        return group
+
+    @staticmethod
+    def _configuration_state(status):
+        """What the driver runs from config.json (GetStatus), in words."""
+        if "config_revision" not in status:
+            return "Unknown (older driver)"
+        revision = str(status.get("config_revision") or "")
+        parts = [f"Applied ({revision})" if revision else "No config.json: the layout's shortcuts"]
+        if status.get("config_pending"):
+            # The driver applies it between gestures, on the next touchpad event.
+            parts.append("the newest settings apply with the next touch")
+        if status.get("config_error"):
+            parts.append(f"not applied: {status['config_error']}")
+        return " · ".join(parts)
+
+    def _refresh_diagnostics(self):
+        self._refresh_screen_presence()
+        if self._mouse_picker is not None:
+            # A mouse plugged in since the page was built.
+            self._mouse_picker.refresh()
+        self._rescan_hardware()
+        rows = self._diagnostics_rows
+        if not rows:
+            return
+        rows["service"].set_subtitle("Checking…")
+        self._call_driver("GetStatus", "(a{sv})", self._on_diagnostics_status)
+
+    def _on_diagnostics_status(self, connection, result, *_user_data):
+        rows = self._diagnostics_rows
+        if not rows:
+            return
+        try:
+            if connection is None:
+                raise RuntimeError("session bus not found")
+            response = connection.call_finish(result)
+            unpacked = response.unpack()
+            status = unpacked[0] if unpacked else {}
+            status = {key: self._unpack_dbus_value(value) for key, value in status.items()}
+        except (GLib.Error, RuntimeError) as error:
+            rows["service"].set_subtitle(f"Unavailable: {getattr(error, 'message', error)}")
+            self._driver_status = None
+            self._update_page_visibility()
+            self._update_spacemouse_status(None)
+            for key in ("enabled", "application", "profile", "function", "environment", "touchpad", "configuration"):
+                rows[key].set_subtitle("Unknown")
+            return
+
+        rows["service"].set_subtitle("Connected")
+        self._driver_status = status
+        self._update_page_visibility()
+        self._update_spacemouse_status(status)
+        rows["enabled"].set_subtitle("On" if status.get("enabled") else "Off")
+        rows["application"].set_subtitle(str(status.get("application") or "None"))
+        mode = "single function" if status.get("mode") == "single" else "radial menu"
+        rows["profile"].set_subtitle(f"{status.get('profile') or 'Legacy layout'} · {mode}")
+        rows["function"].set_subtitle(
+            str(status.get("selected_function") or ("Menu" if status.get("menu_active") else "—"))
+        )
+        rows["environment"].set_subtitle(
+            f"{status.get('session_type') or 'unknown session'} · {status.get('layout') or 'unknown layout'}"
+        )
+        if status.get("mouse"):
+            dial_mode = f"Mouse-only mode · {status.get('mouse_device')}" if status.get("mouse_device") else "Mouse-only mode"
+        else:
+            dial_mode = f"{'Touchpad mode' if status.get('emulation') else 'DialPad mode'} · {status.get('touchpad') or 'unknown'}"
+        if self.config.spacemouse.enabled or status.get("spacemouse"):
+            device = status.get("spacemouse_device")
+            if status.get("spacemouse"):
+                extra = f"SpaceMouse mode · {device}" if device else "SpaceMouse mode"
+            elif status.get("emulation") and not status.get("mouse"):
+                extra = "SpaceMouse mode (ignored next to Touchpad mode)"
+            elif status.get("touchpad") and not status.get("mouse"):
+                extra = "SpaceMouse mode (not connected, or ignored next to a touchpad)"
+            else:
+                extra = "SpaceMouse mode (not connected)"
+            alone = not status.get("mouse") and not status.get("emulation") and (
+                status.get("spacemouse") or not status.get("touchpad"))
+            dial_mode = extra if alone else f"{dial_mode} + {extra}"
+        rows["touchpad"].set_subtitle(dial_mode)
+        rows["configuration"].set_subtitle(self._configuration_state(status))
+        max_x, max_y = int(status.get("touchpad_max_x") or 0), int(status.get("touchpad_max_y") or 0)
+        if max_x > 0 and max_y > 0:
+            self._touchpad_size = (max_x, max_y)
+            if self._calibration_preview is not None:
+                self._calibration_preview.queue_draw()

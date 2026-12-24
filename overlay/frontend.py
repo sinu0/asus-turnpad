@@ -51,7 +51,7 @@ def _log(message: str) -> None:
 
 
 def _rgba(color) -> str:
-    r, g, b = (round(channel * 255) for channel in color[:3])
+    r, g, b = (look.js_round(channel * 255) for channel in color[:3])
     alpha = color[3] if len(color) > 3 else 1
     return f"rgba({r}, {g}, {b}, {alpha})"
 
@@ -64,7 +64,10 @@ def _set_monitor(window: Gtk.Window, monitor) -> None:
         Gtk4LayerShell.set_monitor(window, monitor)
     except TypeError:
         # The binding of 1.0 (Debian 13) refuses None, the function takes it.
-        ctypes.CDLL(None).gtk_layer_set_monitor(ctypes.c_void_p(hash(window)), None)
+        # PyGObject keeps the GObject* in a capsule without a name.
+        pointer = ctypes.pythonapi.PyCapsule_GetPointer
+        pointer.restype, pointer.argtypes = ctypes.c_void_p, (ctypes.py_object, ctypes.c_char_p)
+        ctypes.CDLL(None).gtk_layer_set_monitor(ctypes.c_void_p(pointer(window.__gpointer__, None)), None)
 
 
 def _layer_window(css_class: str) -> Gtk.Window:
@@ -764,26 +767,26 @@ class DialFrontend:
         if key == self._pill_key:
             return
         self._pill_key = key
-        font = round(15 * scale)
+        size = look.pill_sizes(scale)
         css = (
             f".turnpad-pill-box {{ background-color: {_rgba(palette['surfaceTop'])}; "
-            f"border: 1px solid {_rgba(palette['rim'])}; border-radius: {round(24 * scale)}px; "
-            f"padding: {round(9 * scale)}px {round(18 * scale)}px; }}\n"
+            f"border: 1px solid {_rgba(palette['rim'])}; border-radius: {size['radius']}px; "
+            f"padding: {size['padY']}px {size['padX']}px; }}\n"
             f".turnpad-pill-icon {{ color: {_rgba(content['color'])}; }}\n"
-            f".turnpad-pill-title {{ color: {_rgba(palette['text'])}; font-weight: bold; font-size: {font}px; }}\n"
-            f".turnpad-pill-value {{ color: {_rgba(content['color'])}; font-weight: bold; font-size: {font}px; }}\n"
+            f".turnpad-pill-title {{ color: {_rgba(palette['text'])}; font-weight: bold; font-size: {size['font']}px; }}\n"
+            f".turnpad-pill-value {{ color: {_rgba(content['color'])}; font-weight: bold; font-size: {size['font']}px; }}\n"
         )
         if hasattr(self._pill_provider, "load_from_string"):
             self._pill_provider.load_from_string(css)
         else:
             self._pill_provider.load_from_data(css, -1)
-        self._pill_box.set_spacing(round(10 * scale))
+        self._pill_box.set_spacing(size["spacing"])
         source = look.icon_source(content["title"], content["configured"])
         if source.startswith("/"):
             self._pill_icon.set_from_gicon(Gio.FileIcon.new(Gio.File.new_for_path(source)))
         else:
             self._pill_icon.set_from_icon_name(source)
-        self._pill_icon.set_pixel_size(round(look.PILL_ICON_SIZE * scale))
+        self._pill_icon.set_pixel_size(size["icon"])
         self._pill_title.set_text(content["title"])
         self._pill_value.set_text(content["value"])
         self._pill_value.set_visible(bool(content["value"]))

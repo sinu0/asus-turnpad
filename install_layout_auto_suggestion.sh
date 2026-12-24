@@ -14,8 +14,8 @@ if [ -z "$SUGGESTED_LAYOUT" ]; then
     echo "Could not automatically detect DialPad layout for your laptop."
 fi
 
-for OPTION in $(ls layouts); do
-    if [ "$OPTION" = "$SUGGESTED_LAYOUT.py" ]; then
+for OPTION in layouts/*.py; do
+    if [ "$OPTION" = "layouts/$SUGGESTED_LAYOUT.py" ]; then
         echo
         echo "DialPad layout"
         echo

@@ -1,5 +1,7 @@
 """Symbolic icons for overlay.painter, looked up in the GTK icon theme."""
 
+import time
+
 import gi
 
 gi.require_version("Gdk", "4.0")
@@ -14,12 +16,18 @@ except (ImportError, ValueError):
     # Without librsvg's introspection data dials simply have no icons.
     Rsvg = None
 
+# A missing icon is looked for again after this long (a theme being upgraded).
+MISS_S = 60
+
 _handles = {}
+_misses = {}
 
 
 def _handle(name):
     if name in _handles:
         return _handles[name]
+    if time.monotonic() < _misses.get(name, 0):
+        return None
     handle = None
     path = name if name.startswith("/") else None
     display = Gdk.Display.get_default()
@@ -34,7 +42,10 @@ def _handle(name):
             handle = Rsvg.Handle.new_from_file(path)
         except Exception:
             handle = None
-    _handles[name] = handle
+    if handle is None:
+        _misses[name] = time.monotonic() + MISS_S
+    else:
+        _handles[name] = handle
     return handle
 
 

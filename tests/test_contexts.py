@@ -14,7 +14,7 @@ from config.legacy_adapter import CONTEXTS_KEY, META_KEY, shortcuts_for_context,
 from config.presets import tracks, vertical_scroll, volume, zoom_wheel  # noqa: E402
 from config.profile_share import PROFILE_FORMAT, ProfileTextError, profiles_from_text  # noqa: E402
 from config.schema import (  # noqa: E402
-    CONTEXT_TITLE_MAX, CONTEXTS_MAX, DialPadConfig, MacroStep, Profile, ProfileContext, Segment, SpaceMouseAction,
+    CONTEXT_TITLE_MAX, CONTEXTS_MAX, DialPadConfig, MacroStep, Profile, ProfileContext, SpaceMouseAction,
     SpaceMouseButton, StepType, _decoder, _encoder, config_from_text, context_title_error, matching_context,
     merge_spacemouse_layers, shell_commands, spacemouse_binds,
 )

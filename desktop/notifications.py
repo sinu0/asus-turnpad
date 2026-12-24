@@ -10,6 +10,7 @@ The connection is a ``Gio.DBusConnection`` (a fake one in tests): ``call_sync``,
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from config.identity import SLUG
 
@@ -38,14 +39,14 @@ class ActionNotifier:
         from gi.repository import Gio, GLib
 
         connection = self._connection_factory()
-        state = {"id": None, "subscriptions": []}
+        state: dict[str, Any] = {"id": None, "subscriptions": []}
 
         def finish():
             for subscription in state["subscriptions"]:
                 try:
                     connection.signal_unsubscribe(subscription)
-                except Exception:
-                    pass
+                except Exception:  # the other subscriptions must go too
+                    log.debug("Unsubscribing from %s failed", SERVICE, exc_info=True)
             state["subscriptions"] = []
 
         def on_signal(_connection, _sender, _path, _interface, signal, parameters):

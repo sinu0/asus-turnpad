@@ -7,14 +7,16 @@
 #
 # The library is the one newer Ubuntu releases ship (1.3.0-1); it needs only
 # libc 2.34, GLib 2.80, GTK 4 and libwayland-client, which 24.04 has. The
-# two .deb files come from the Ubuntu archive, are checked against the
-# hashes below and unpacked into $LAYER_SHELL_BUNDLE_DIR (inside the program
+# two .deb files come from the Ubuntu archive (or Launchpad, which keeps every
+# version, once the archive has a newer one), are checked against the hashes
+# below and unpacked into $LAYER_SHELL_BUNDLE_DIR (inside the program
 # directory, so uninstall.sh removes it). No system package is changed.
 # overlay/layer_shell.py finds the library and the typelib there.
 
 source install_paths.sh
 
 LAYER_SHELL_BUNDLE_VERSION="1.3.0-1"
+LAYER_SHELL_BUNDLE_FALLBACK="https://launchpad.net/ubuntu/+archive/primary/+files"
 
 # The Ubuntu archive per Debian architecture, then "package sha256" per file.
 layer_shell_bundle_files() {
@@ -63,8 +65,8 @@ install_bundled_layer_shell() {
     for line in "${files[@]:1}"; do
         read -r package sum <<< "$line"
         deb="${package}_${LAYER_SHELL_BUNDLE_VERSION}_${arch}.deb"
-        if ! download_file "$base/$deb" "$work/$deb"; then
-            echo "Could not download $base/$deb"
+        if ! download_file "$base/$deb" "$work/$deb" && ! download_file "$LAYER_SHELL_BUNDLE_FALLBACK/$deb" "$work/$deb"; then
+            echo "Could not download $deb from $base or $LAYER_SHELL_BUNDLE_FALLBACK"
             rm -rf "$work"
             return 1
         fi

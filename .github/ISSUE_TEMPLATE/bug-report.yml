@@ -8,39 +8,30 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please make sure to [search for existing issues](https://github.com/sinu0/asus-turnpad/issues) before filing a new one!
+        Please [search the existing issues](https://github.com/sinu0/asus-turnpad/issues) first.
 
   - type: textarea
     id: what-happened
     attributes:
-      label: Describe the bug
-      description: Describe the bug, include steps to reproduce and if applicable, add screenshots or any other additional information to help explain your problem.
-      placeholder: A clear and concise description of what the bug is.
+      label: What happens, and what did you expect?
+      description: Include the steps to reproduce it; screenshots help.
     validations:
       required: true
 
   - type: textarea
-    id: expected-behavior
+    id: report
     attributes:
-      label: Expected behavior
-      placeholder: A clear and concise description of what you expected to happen.
+      label: Diagnostic report
+      description: |
+        In the Turnpad app: *Driver → Copy diagnostic report*. Or in a terminal: `python3 /usr/share/asus-turnpad/config_app/diagnostics_report.py` (package) or `python3 /opt/asus-turnpad/config_app/diagnostics_report.py` (`install.sh`).
+        It leaves out your name, addresses and applications, but please read it before you submit.
+      render: text
     validations:
       required: true
 
   - type: textarea
-    id: logs
+    id: install-log
     attributes:
-      label: Relevant log output
-      description: Please copy and paste any relevant log output. The install and uninstall logs are here `/var/log/asus-turnpad/*.log`. The runtime logs can be found using `journalctl --user -u asus-turnpad.service -b`. This will be automatically formatted into code, so no need for backticks.
-      render: shell
-
-  - type: textarea
-    id: environment
-    attributes:
-      label: Desktop
-      value: |
-        - Program version [e.g. 57c742a]
-        - Distro [e.g. Arch Linux]
-        - Kernel [e.g. 5.18.15.arch1-2]
-    validations:
-      required: true
+      label: Installer log
+      description: Only when the installation failed, the newest file in `/var/log/asus-turnpad/`.
+      render: text

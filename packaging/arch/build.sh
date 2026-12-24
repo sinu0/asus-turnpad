@@ -22,6 +22,8 @@ makepkg -si "$@"
 echo
 if systemctl --user is-enabled asus-turnpad.service >/dev/null 2>&1; then
     systemctl --user restart asus-turnpad.service && echo "Driver restarted with the new version."
+    # The dial and the SpacePilot Pro's screen, where they run.
+    systemctl --user try-restart asus-turnpad-overlay.service asus-turnpad-screen.service
 else
     echo "First install? Run asus-turnpad-setup once as your user, then log out and back in."
 fi

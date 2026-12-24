@@ -15,7 +15,7 @@ from config.labels import describe_macro  # noqa: E402
 from config.profile_share import ProfileTextError, profiles_from_text  # noqa: E402
 from config.runtime import MacroExecutionError, MacroExecutor  # noqa: E402
 from config.schema import (  # noqa: E402
-    DialPadConfig, MacroStep, Profile, Segment, SpaceMouseAction, SpaceMouseButton, SpaceMouseConfig, StepType,
+    DialPadConfig, MacroStep, Profile, SpaceMouseAction, SpaceMouseButton, SpaceMouseConfig, StepType,
     _decoder, _encoder, spacemouse_macros,
 )
 from tests.test_contexts import FakeLink  # noqa: E402

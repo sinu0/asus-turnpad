@@ -173,6 +173,7 @@ packages() {
     esac
     [ -n "$names" ] || return 0
     local var="PACKAGES_${names}_$1"
+    # shellcheck disable=SC2086 # one line, whatever the line breaks above
     echo ${!var}
 }
 
