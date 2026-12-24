@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -316,6 +317,23 @@ class SceneTests(unittest.TestCase):
             icons.draw_icon(cr, file.name, 10, 10, 20, (1, 1, 1))
         surface.flush()
         self.assertEqual(bytes(surface.get_data()), before)
+
+    @unittest.skipUnless(icons.available(), "needs librsvg")
+    def test_a_missing_icon_is_looked_for_again_after_a_while(self):
+        now = 1000.0
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(icons.time, "monotonic", lambda: now), \
+                mock.patch.object(icons, "find_icon", wraps=icons.find_icon) as search:
+            path = Path(directory) / "late.svg"
+            for _frame in range(30):
+                self.assertIsNone(icons._handle(str(path)))
+            path.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+            self.assertIsNone(icons._handle(str(path)))
+            self.assertEqual(search.call_count, 1)
+            now += icons.MISS_S
+            self.assertIsNotNone(icons._handle(str(path)))
+            icons._handle(str(path))
+            self.assertEqual(search.call_count, 2)
 
     def test_clock_formats(self):
         settings = content.effective_screen(demo_config())

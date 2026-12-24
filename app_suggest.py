@@ -69,7 +69,9 @@ class Suggester:
     """``consider()`` says whether to offer a profile for the focused application:
     only for an application with a pack, without a profile, and once per application
     id (the offer is written to the file before it is returned, so a crash cannot
-    repeat it). Thread-safe."""
+    repeat it). ``unsent()`` takes an offer back that no notification service
+    showed: the next run of the driver makes it again, this one does not.
+    Thread-safe."""
 
     def __init__(self, path, find_pack=None):
         if find_pack is None:
@@ -78,6 +80,7 @@ class Suggester:
         self._find_pack = find_pack
         self._lock = threading.Lock()
         self._offered = load(path)
+        self._unsent: set[str] = set()
 
     def offered(self, window_id) -> bool:
         with self._lock:
@@ -95,8 +98,13 @@ class Suggester:
             if key in self._offered:
                 return None
             self._offered.add(key)
-            save(self.path, self._offered)
+            save(self.path, self._offered - self._unsent)
         # A desktop id goes on as it is, in its own case (the memory key is lower case);
         # for a binary path or a name the pack's own id.
         app_id = str(window_id).strip() if key.endswith(".desktop") else pack.app_id
         return Suggestion(pack=pack.name, app_id=app_id, window_id=key)
+
+    def unsent(self, suggestion: Suggestion) -> None:
+        with self._lock:
+            self._unsent.add(suggestion.window_id)
+            save(self.path, self._offered - self._unsent)
