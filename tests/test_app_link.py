@@ -320,6 +320,22 @@ class ErrorTest(ServerCase):
         self.assertFalse(os.path.exists(self.path))
 
 
+class FloodTest(unittest.TestCase):
+    def test_one_client_gets_one_chunk_per_pass(self):
+        class Connection:
+            chunks = 0
+
+            def recv(self, size):
+                self.chunks += 1
+                if self.chunks > 3:
+                    raise BlockingIOError
+                return b" " * (size - 1) + b"\n"
+
+        connection = Connection()
+        AppLink("unused")._read(app_link.AppClient(connection=connection, connected_at=0.0))
+        self.assertEqual(connection.chunks, 1)
+
+
 class RunTest(ServerCase):
     def setUp(self):
         super().setUp()
