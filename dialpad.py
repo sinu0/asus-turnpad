@@ -87,49 +87,19 @@ from dial_gesture import (
     touch_angle,
 )
 
-try:
-    from dialpad_dbus import DialPadDBusService, parse_control
-    DBUS_SERVICE_AVAILABLE = True
-except Exception:
-    DialPadDBusService = None
-    parse_control = None
-    DBUS_SERVICE_AVAILABLE = False
-
-try:
-    from config.schema import CONFIG_DIR, CONFIG_FILE, MacroStep, StepType, config_from_text
-    from config.schema import MODIFIER_KEYS as SCHEMA_MODIFIER_KEYS
-    from config.schema import merge_spacemouse_buttons, spacemouse_binds, spacemouse_buttons_for, spacemouse_hold_keys
-    from config.schema import spacemouse_macros, spacemouse_modifier_keys
-    from config.schema import effective_motion, merge_spacemouse_layers
-    from config.legacy_adapter import META_KEY, shortcuts_for_context, shortcuts_from_config
-    from config.runtime import MacroExecutionError, MacroExecutor
-    CONFIG_APP_AVAILABLE = True
-except Exception:
-    CONFIG_DIR = None
-    CONFIG_FILE = None
-    SCHEMA_MODIFIER_KEYS = None
-    spacemouse_binds = None
-    spacemouse_buttons_for = None
-    merge_spacemouse_buttons = None
-    spacemouse_hold_keys = None
-    spacemouse_macros = None
-    spacemouse_modifier_keys = None
-    effective_motion = None
-    merge_spacemouse_layers = None
-    MacroStep = None
-    StepType = None
-    config_from_text = None
-    META_KEY = "_meta"
-    shortcuts_from_config = None
-    shortcuts_for_context = None
-    MacroExecutionError = None
-    MacroExecutor = None
-    CONFIG_APP_AVAILABLE = False
+from dialpad_dbus import DialPadDBusService, parse_control
+from config.schema import CONFIG_DIR, CONFIG_FILE, MacroStep, StepType, config_from_text
+from config.schema import MODIFIER_KEYS as SCHEMA_MODIFIER_KEYS
+from config.schema import merge_spacemouse_buttons, spacemouse_binds, spacemouse_buttons_for, spacemouse_hold_keys
+from config.schema import spacemouse_macros, spacemouse_modifier_keys
+from config.schema import effective_motion, merge_spacemouse_layers
+from config.legacy_adapter import META_KEY, shortcuts_for_context, shortcuts_from_config
+from config.runtime import MacroExecutionError, MacroExecutor
 
 SOCKET_PATH = socket_path()
 # What a SpaceMouse run changed in spacenavd (muted, hidden buttons), kept so a
 # crash can be undone at the next start; an unused button index to hide buttons on.
-SPACENAV_RESTORE_FILE = str(CONFIG_DIR / "spacenav-restore.json") if CONFIG_DIR is not None else ""
+SPACENAV_RESTORE_FILE = str(CONFIG_DIR / "spacenav-restore.json")
 SPACENAV_UNUSED_BUTTON = 63
 # There while the driver has the touchpad switched off, so the next start can switch
 # it on after a kill. Not in the config dir: every write there reloads the settings.
@@ -372,7 +342,7 @@ def on_dbus_control(command):
     """Queue a dial command (D-Bus Control) for the input loop. True when it
     was understood, not when it changed anything; a command for a button that
     does nothing a command can do is not understood."""
-    parsed = parse_control(command) if parse_control is not None else None
+    parsed = parse_control(command)
     if parsed is None:
         return False
     if parsed[0] == "button" and control_button_action(parsed[1]) is None:
@@ -493,7 +463,7 @@ def driver_state():
     config_revision = config_status["revision"]
     held = [getattr(key, "name", str(key)) for key in list(spacemouse_applied_keys)]
     modifiers = []
-    for name, keys in (SCHEMA_MODIFIER_KEYS or {}).items():
+    for name, keys in SCHEMA_MODIFIER_KEYS.items():
         if keys[0] in held:
             modifiers.append(name)
             held.remove(keys[0])
@@ -629,7 +599,7 @@ def run_app_command(command, fallback_keys=None):
 def start_app_link():
     global app_link, suggester
 
-    if CONFIG_DIR is not None and suggester is None:
+    if suggester is None:
         try:
             suggester = app_suggest.Suggester(CONFIG_DIR / "suggested.json")
         except Exception:
@@ -681,9 +651,6 @@ def open_add_profile(suggestion):
 
 def init_dbus():
     global dbus_service
-
-    if not DBUS_SERVICE_AVAILABLE:
-        return
 
     try:
         service = DialPadDBusService(
@@ -794,7 +761,6 @@ listening_touchpad_events_started = False
 active_modifiers = frozenset()
 modifiers = set()
 coactivator_modifiers = set()
-activation_lock = threading.Lock()
 multi_app_mode = None
 multi_app_mode_titles = None
 multi_app_mode_icons = None
@@ -898,10 +864,9 @@ SUBMENU_STEP_DEGREES = 30
 def read_gui_config():
     """(config, shortcuts, revision) from config.json; raises when it is unusable.
 
-    Without config.json (or the config package) config is None and the
-    shortcuts are the layout's.
+    Without config.json config is None and the shortcuts are the layout's.
     """
-    if not CONFIG_APP_AVAILABLE or CONFIG_FILE is None or not CONFIG_FILE.exists():
+    if not CONFIG_FILE.exists():
         return None, legacy_app_shortcuts, ""
     data = CONFIG_FILE.read_bytes()
     config = config_from_text(data.decode("utf-8"))
@@ -1428,12 +1393,10 @@ def load_evdev_keys_for_coactivator_modifiers(coactivator_keys):
 def load_all_config_values():
     global config
     global disable_due_inactivity_time
-    global touchpad_disables_dialpad
     global activation_time
     global config_lock
     global slices_minimum_count
     global default_treshold
-    global suppress_app_specifics_shortcuts
     global coactivator_keys
     global socket_enabled
     global multi_app_mode_titles
@@ -1446,12 +1409,12 @@ def load_all_config_values():
         read_config_file()
 
         disable_due_inactivity_time = float(config_get(CONFIG_DISABLE_DUE_INACTIVITY_TIME, CONFIG_DISABLE_DUE_INACTIVITY_TIME_DEFAULT))
-        touchpad_disables_dialpad = config_get(CONFIG_TOUCHPAD_DISABLES_DIALPAD, CONFIG_TOUCHPAD_DISABLES_DIALPAD_DEFAULT)
+        config_get(CONFIG_TOUCHPAD_DISABLES_DIALPAD, CONFIG_TOUCHPAD_DISABLES_DIALPAD_DEFAULT)
         activation_time = float(config_get(CONFIG_ACTIVATION_TIME, CONFIG_ACTIVATION_TIME_DEFAULT))
         enabled = config_get(CONFIG_ENABLED, CONFIG_ENABLED_DEFAULT)
         slices_minimum_count = int(config_get(CONFIG_SLICES_MINIMUM_COUNT, CONFIG_SLICES_MINIMUM_COUNT_DEFAULT))
         default_treshold = int(config_get(CONFIG_DEFAULT_TRESHOLD, CONFIG_DEFAULT_TRESHOLD_DEFAULT))
-        suppress_app_specifics_shortcuts = int(config_get(CONFIG_SUPPRESS_APP_SPECIFICS_SHORTCUTS, CONFIG_SUPPRESS_APP_SPECIFICS_SHORTCUTS_DEFAULT))
+        config_get(CONFIG_SUPPRESS_APP_SPECIFICS_SHORTCUTS, CONFIG_SUPPRESS_APP_SPECIFICS_SHORTCUTS_DEFAULT)
 
         coactivator_keys = config_get(CONFIG_TOP_RIGHT_ICON_COACTIVATOR_KEY, CONFIG_TOP_RIGHT_ICON_COACTIVATOR_KEY_DEFAULT).strip().split()
 
@@ -1544,9 +1507,6 @@ def send_value_to_touchpad_via_i2c(value):
     return False
 
 def enable_config_macro_capabilities(reset_udev=False):
-    if MacroStep is None or StepType is None:
-        return
-
     enabled_keys_count = len(enabled_evdev_keys)
 
     def enable_macro_key(key):
@@ -1613,11 +1573,10 @@ def enable_config_macro_capabilities(reset_udev=False):
     scan_shortcuts(app_shortcuts)
 
     # Keys of the SpaceMouse buttons' macros and modifiers.
-    config = globals().get("gui_config")
-    if config is not None and globals().get("spacemouse_macros") is not None:
-        for macro in spacemouse_macros(config):
+    if gui_config is not None:
+        for macro in spacemouse_macros(gui_config):
             process_macro(macro)
-        enable_macro_keys(sorted(spacemouse_modifier_keys(config) | spacemouse_hold_keys(config)))
+        enable_macro_keys(sorted(spacemouse_modifier_keys(gui_config) | spacemouse_hold_keys(gui_config)))
 
     if reset_udev and udev and len(enabled_evdev_keys) > enabled_keys_count:
         # The action thread rebuilds the device: the dial keeps running
@@ -1859,10 +1818,6 @@ def send_wheel(codes, notches, high_resolution):
             log.error(f"Error sending scroll event: {e}")
 
 def execute_config_macro(steps, scroll_multiplier=1):
-    if not CONFIG_APP_AVAILABLE:
-        log.warning("Cannot execute configuration macro: config runtime is unavailable")
-        return
-
     def send_keys(keys):
         resolved_keys = [resolve_evdev_key(key) for key in keys]
         send_key_event(resolved_keys[0] if len(resolved_keys) == 1 else resolved_keys)
@@ -1938,7 +1893,6 @@ def shortcuts_for_modifiers(entries, held):
     return bound or [entry for entry in entries if not entry.get("modifier")]
 
 def emulate_shortcuts(app_shortcuts, touch_input, event_code, active_modifiers, duration_held=0, scroll_multiplier=1):
-    global suppress_app_specifics_shortcuts
 
     matched_shortcuts = app_shortcuts.get(touch_input, [])
     if not isinstance(matched_shortcuts, list):
@@ -1990,7 +1944,7 @@ def shortcut_has_scroll_action(shortcuts, direction):
         if not isinstance(entry, dict):
             continue
         macros = entry.get("macro", [])
-        if StepType is not None and any(
+        if any(
             getattr(step, "type", None) is StepType.SCROLL for step in macros
         ):
             return True
@@ -2153,30 +2107,6 @@ def toggle_top_right_icon(current_state_is_enabled):
         activate_dialpad()
 
     log.info(f"Toggling top-right icon: {'Disabling' if current_state_is_enabled else 'Enabling'}")
-
-def handle_rotation(direction):
-    """
-    Handle rotation events based on the detected direction.
-    :param direction: "clockwise" or "counterclockwise"
-    """
-    log.info(f"Handling rotation: {direction}")
-    if direction == "clockwise":
-        # Example: Increase volume
-        log.info("Volume up triggered")
-        send_key_event(EV_KEY.KEY_VOLUMEUP)  # Replace with your specific action
-    elif direction == "counterclockwise":
-        # Example: Decrease volume
-        log.info("Volume down triggered")
-        send_key_event(EV_KEY.KEY_VOLUMEDOWN)  # Replace with your specific action
-
-def is_pressed_touchpad_top_right_icon():
-    global top_right_icon_width, top_right_icon_height, abs_mt_slot_x_values, abs_mt_slot_y_values, abs_mt_slot_value, maxx
-
-    if abs_mt_slot_x_values[abs_mt_slot_value] >= maxx - top_right_icon_width and\
-        abs_mt_slot_y_values[abs_mt_slot_value] >= 0 and abs_mt_slot_y_values[abs_mt_slot_value] <= top_right_icon_height:
-            return True
-
-    return False
 
 def qdbusSet(cmd):
     global qdbus_failure_count, qdbus_max_failure_count
@@ -2356,9 +2286,6 @@ def are_modifier_keys_pressed(modifier_names):
     log.debug("All modifier keys pressed: %s", modifier_names)
 
     return True
-
-# Store key press start times
-key_press_times = {}
 
 # A value command that hangs must not hold up the actions behind it.
 VALUE_COMMAND_SECONDS = 2
@@ -3019,11 +2946,11 @@ def spacemouse_effective_buttons(layer=""):
     an entry that only has a label just names the binding below it). With a
     ``layer`` active, that layer's buttons lie over the result in the same way."""
     buttons = {}
-    if gui_config is not None and spacemouse_buttons_for is not None:
+    if gui_config is not None:
         buttons.update(spacemouse_buttons_for(gui_config))
     profile_buttons = profile_meta().get("spacemouse_buttons")
     if isinstance(profile_buttons, dict):
-        buttons = merge_spacemouse_buttons(buttons, profile_buttons) if merge_spacemouse_buttons is not None else {**buttons, **profile_buttons}
+        buttons = merge_spacemouse_buttons(buttons, profile_buttons)
     if layer:
         layer_buttons = spacemouse_layer_maps().get(layer)
         if layer_buttons:
@@ -3053,7 +2980,7 @@ def spacemouse_source():
 def spacemouse_action_keys(action):
     """The virtual keyboard keys a modifier or key_hold action holds, in press order."""
     names = []
-    if action.type == "modifier" and SCHEMA_MODIFIER_KEYS and action.modifier in SCHEMA_MODIFIER_KEYS:
+    if action.type == "modifier" and action.modifier in SCHEMA_MODIFIER_KEYS:
         names = SCHEMA_MODIFIER_KEYS[action.modifier][:1]
     elif action.type == "key_hold":
         names = action.keys or []
@@ -3279,8 +3206,6 @@ def listen_touchpad_events():
     POINTER_STEP_DEGREES = 1
 
     log.info("Listening to touchpad events...")
-
-    finger_key = EV_KEY.BTN_TOUCH if d_t.has(EV_KEY.BTN_TOUCH) else EV_KEY.BTN_TOOL_FINGER
 
     # Frame buffer state. The dial follows one finger (by its tracking id),
     # so a palm or a second hand elsewhere on the pad neither takes over the
@@ -3589,10 +3514,6 @@ def listen_touchpad_events():
 
                 elif event.matches(EV_ABS):
                     current_slot = update_touch_slots(slots, current_slot, event)
-
-                elif event.matches(finger_key):
-                    if event.value == 1:
-                        key_press_times[event.code] = time()
 
         except device.EventsDroppedException:
             # The kernel buffer overflowed; resynchronise this device and keep
@@ -4241,7 +4162,7 @@ class SpaceMouseSource(InputSource):
 
     def motion_action(self, action):
         """A motion button: change the session of the focused application."""
-        if gui_config is None or effective_motion is None:
+        if gui_config is None:
             return
         session = self.motion_sessions.setdefault(app_name or "", MotionSession())
         session.act(action.motion, self.motion_base())
@@ -4274,7 +4195,7 @@ class SpaceMouseSource(InputSource):
         is touched while the effective motion is spacenavd's own; before the
         first change its values go into the restore file, and they are given
         back when the motion is neutral again, on exit and at the next start."""
-        if self.client.proto < 1 or gui_config is None or effective_motion is None:
+        if self.client.proto < 1 or gui_config is None:
             return
         target = self.motion_target()
         self.motion_shown = {
@@ -4695,7 +4616,6 @@ def gsettingsGet(path, name):
         log.debug('Gsettings failed more then: \"%s\" so is not try anymore', gsettings_max_failure_count)
 
 udev = None
-threads = []
 stop_threads = False
 enabled_evdev_keys = []
 
@@ -5015,22 +4935,6 @@ def wl_load_keymap_state():
 
     load_evdev_keys_for_coactivator_modifiers(coactivator_keys)
 
-def extract_icons(app_specific_shortcuts):
-    icons = {}
-
-    if not isinstance(app_specific_shortcuts, dict):
-        return icons
-
-    for name, definition in app_specific_shortcuts.items():
-        if not isinstance(definition, dict):
-            continue
-
-        icon = definition.get("icon")
-        if icon:
-            icons[name] = icon
-
-    return icons
-
 def pad_to_minimum(arr, minimum):
     if arr is None:
         arr = []
@@ -5040,7 +4944,7 @@ def select_profile_context(window_binary_local, shortcuts):
     """(context name, shortcuts) in force for the profile ``shortcuts``: its first
     context that matches the window's title (a pushed one, else the polled one) and
     the mode the linked application reports; the plain profile when none does."""
-    if shortcuts_for_context is None or not isinstance(shortcuts, dict) or not shortcuts.get("_contexts"):
+    if not isinstance(shortcuts, dict) or not shortcuts.get("_contexts"):
         return "", shortcuts
     window_title_now = pushed_window_title if pushed_window_title is not None else window_title
     link = app_link
@@ -5319,7 +5223,6 @@ def cleanup():
                 log.exception("Failed to stop the DialPad D-Bus service")
             dbus_service = None
 
-threads = []
 stop_threads = False
 config_watcher = None
 
@@ -5694,14 +5597,12 @@ try:
     if xdg_session_type == "wayland" and display_wayland and PYWAYLAND_AVAILABLE:
         t = threading.Thread(target=load_keymap_listener_wayland)
         t.daemon = True
-        threads.append(t)
         t.start()
     elif xdg_session_type != "x11":
         load_keymap_from_rule_names()
         if PYWAYLAND_AVAILABLE:
             t = threading.Thread(target=wait_for_wayland)
             t.daemon = True
-            threads.append(t)
             t.start()
 
     if xdg_session_type == "x11" and display and X11_LIBS_AVAILABLE:
@@ -5711,7 +5612,6 @@ try:
 
         t = threading.Thread(target=load_keymap_listener_x11)
         t.daemon = True
-        threads.append(t)
         t.start()
 
     wait_for_keymap()
@@ -5744,12 +5644,10 @@ try:
 
     t = threading.Thread(target=listen_keyboard_events)
     t.daemon = True
-    threads.append(t)
     t.start()
 
     t = threading.Thread(target=check_gnome_layout)
     t.daemon = True
-    threads.append(t)
     t.start()
 
     desktop_by_pyatspi = None
@@ -5764,18 +5662,15 @@ try:
 
     t = threading.Thread(target=check_window)
     t.daemon = True
-    threads.append(t)
     t.start()
 
     if PYATSPI_AVAILABLE and desktop_by_pyatspi:
         t = threading.Thread(target=check_window_pyatspi)
         t.daemon = True
-        threads.append(t)
         t.start()
 
     t = threading.Thread(target=action_worker, name="dialpad-actions")
     t.daemon = True
-    threads.append(t)
     t.start()
 
     # The knob, touchpad, mouse or SpaceMouse listener runs on the main thread;
@@ -5783,7 +5678,6 @@ try:
     if physical_dial_path and not touchpad_free:
         t = threading.Thread(target=listen_physical_dial_events, name="dialpad-knob")
         t.daemon = True
-        threads.append(t)
         t.start()
 
     if mouse_mode or spacemouse_mode:

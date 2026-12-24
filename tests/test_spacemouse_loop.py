@@ -226,8 +226,8 @@ class ActionTest(unittest.TestCase):
     def prepare(self, app_id):
         self.toggled = []
         self.driver["gui_config"] = None
-        self.driver["spacemouse_buttons_for"] = None
-        self.driver["merge_spacemouse_buttons"] = None
+        self.driver["spacemouse_buttons_for"] = spacemouse_buttons_for
+        self.driver["merge_spacemouse_buttons"] = merge_spacemouse_buttons
 
         def toggle(current):
             self.toggled.append(current)
@@ -330,8 +330,6 @@ class ActionTest(unittest.TestCase):
         config = DialPadConfig()
         config.spacemouse.buttons = {"5": SpaceMouseButton(press=SpaceMouseAction("dial"))}
         self.driver["gui_config"] = config
-        self.driver["spacemouse_buttons_for"] = spacemouse_buttons_for
-        self.driver["merge_spacemouse_buttons"] = merge_spacemouse_buttons
         self.driver["app_specific_shortcuts"]["_meta"]["spacemouse_buttons"] = {
             "5": SpaceMouseButton(label="Dial"),
             "6": SpaceMouseButton(label="Nothing below"),
@@ -354,7 +352,6 @@ class ActionTest(unittest.TestCase):
         config = DialPadConfig()
         config.spacemouse.buttons = {"5": SpaceMouseButton(press=SpaceMouseAction("dial"))}
         self.driver["gui_config"] = config
-        self.driver["spacemouse_buttons_for"] = spacemouse_buttons_for
         self.assertEqual(self.driver["spacemouse_binding"](5).press.type, "dial")
         self.assertIsNone(self.driver["spacemouse_binding"](6))
         self.driver["app_specific_shortcuts"]["_meta"]["spacemouse_buttons"] = {

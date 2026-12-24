@@ -193,7 +193,6 @@ class ReloadTest(unittest.TestCase):
                 "apply_control": lambda command: None,
                 "publish_driver_state": lambda: None,
                 "config_status": {"revision": "", "error": "", "pending": False},
-                "CONFIG_APP_AVAILABLE": True,
                 "CONFIG_FILE": self.file,
                 "config_from_text": config_from_text,
                 "shortcuts_from_config": shortcuts_from_config,
@@ -334,6 +333,7 @@ class VirtualDeviceTest(unittest.TestCase):
                 "enabled_evdev_keys": [],
                 "enable_key": lambda *_args, **_kwargs: None,
                 "modifiers": set(),
+                "gui_config": None,
             },
         )
 
