@@ -25,5 +25,5 @@ if systemctl --user is-enabled asus-turnpad.service >/dev/null 2>&1; then
     # The dial and the SpacePilot Pro's screen, where they run.
     systemctl --user try-restart asus-turnpad-overlay.service asus-turnpad-screen.service
 else
-    echo "First install? Run asus-turnpad-setup once as your user, then log out and back in."
+    echo "First install? Run asus-turnpad-setup once as your user, then restart the computer."
 fi

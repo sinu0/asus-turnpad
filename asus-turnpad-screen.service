@@ -11,8 +11,7 @@ StartLimitIntervalSec=300
 
 [Service]
 Type=simple
-# The service drives the screen over USB and needs no privileges; it can never
-# gain any (sudo, pkexec and other setuid helpers fail), even with passwordless sudo.
+# The service drives the screen over USB and needs no privileges.
 NoNewPrivileges=yes
 ExecStart=$PYTHON $INSTALL_DIR_PATH/screen/service.py
 TimeoutSec=5

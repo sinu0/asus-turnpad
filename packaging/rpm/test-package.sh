@@ -21,7 +21,8 @@ TESTER=tester
 echo "== prepare $(. /etc/os-release && echo "$PRETTY_NAME")"
 TOOLS=(sudo diffutils findutils)
 [[ -n $PACKAGE ]] || TOOLS+=(git rpm-build python3-devel systemd-rpm-macros desktop-file-utils)
-dnf -y install "${TOOLS[@]}" > /tmp/prepare.log 2>&1 || { tail -40 /tmp/prepare.log; exit 1; }
+# dnf's output is shown, so that a job stopped by a slow mirror says where.
+dnf -y install "${TOOLS[@]}"
 
 if [[ -z $PACKAGE ]]; then
     echo "== build"
@@ -33,9 +34,12 @@ fi
 rpm -qip "$PACKAGE" | grep -E '^(Name|Version|Release)'
 rpm -qp --requires "$PACKAGE" | grep -v '^rpmlib(' | tr '\n' ' '; echo
 
+# dnf installs recommended packages: gnome-shell would bring GNOME and gdm to KDE systems.
+if rpm -qp --recommends "$PACKAGE" | grep -w gnome-shell; then echo "the package recommends gnome-shell"; exit 1; fi
+
 echo "== install (dnf resolves the dependencies; weak dependencies left out)"
-dnf -y install --setopt=install_weak_deps=False "$PACKAGE" > /tmp/install.log 2>&1 || { tail -40 /tmp/install.log; exit 1; }
-grep -A1 'Finish the setup' /tmp/install.log
+dnf -y install --setopt=install_weak_deps=False "$PACKAGE" 2>&1 | tee /tmp/install.log
+grep -q 'Finish the setup' /tmp/install.log
 
 echo "== files"
 for path in \
@@ -52,7 +56,7 @@ for path in \
     /usr/lib/udev/rules.d/70-asus-turnpad.rules \
     /usr/lib/modules-load.d/asus-turnpad.conf \
     /usr/lib/sysusers.d/asus-turnpad.conf \
-    /usr/bin/asus-turnpad-setup \
+    /usr/bin/asus-turnpad /usr/bin/asus-turnpad-setup \
     /usr/share/licenses/asus-turnpad/LICENSE.md; do
     test -e "$path" || { echo "missing: $path"; exit 1; }
 done
@@ -74,6 +78,9 @@ test -s /tmp/pyc-installed || { echo "no bytecode in the package"; exit 1; }
 (cd /tmp && python3 -I "$SRC/packaging/check-imports.py" "$APP")
 find "$APP" -name '*.pyc' | sort | diff /tmp/pyc-installed - || { echo "bytecode missing from the package"; exit 1; }
 bash -n /usr/bin/asus-turnpad-setup
+
+echo "== asus-turnpad"
+grep -q "asus-turnpad toggle" <<< "$(asus-turnpad --help)"
 
 echo "== asus-turnpad-setup"
 # The setup helper refuses root.

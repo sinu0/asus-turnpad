@@ -20,10 +20,11 @@ TESTER=tester
 
 echo "== prepare $(. /etc/os-release && echo "$PRETTY_NAME")"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
+# apt's output is shown, so that a job stopped by a slow mirror says where.
+apt-get update
 TOOLS=(sudo python3)
 [[ -n $PACKAGE ]] || TOOLS+=(ca-certificates git build-essential dpkg-dev debhelper dh-python)
-apt-get install -y -qq --no-install-recommends "${TOOLS[@]}" > /tmp/prepare.log 2>&1 || { tail -40 /tmp/prepare.log; exit 1; }
+apt-get install -y --no-install-recommends "${TOOLS[@]}"
 
 if [[ -z $PACKAGE ]]; then
     echo "== build"
@@ -36,10 +37,12 @@ dpkg-deb --info "$PACKAGE" | sed -n '/Package:/,$p'
 if dpkg-deb --contents "$PACKAGE" | grep '\.pyc$' >/dev/null; then
     echo "bytecode in the package (py3compile writes it at installation)"; exit 1
 fi
+# apt installs recommended packages: gnome-shell would bring GNOME and gdm3 to KDE systems.
+if dpkg-deb --field "$PACKAGE" Recommends | grep -w gnome-shell; then echo "the package recommends gnome-shell"; exit 1; fi
 
 echo "== install (apt resolves the dependencies; recommended packages left out)"
-apt-get install -y -qq --no-install-recommends "$PACKAGE" > /tmp/install.log 2>&1 || { tail -40 /tmp/install.log; exit 1; }
-grep -A4 'Finish the setup' /tmp/install.log
+apt-get install -y --no-install-recommends "$PACKAGE" 2>&1 | tee /tmp/install.log
+grep -q 'Finish the setup' /tmp/install.log
 
 echo "== files"
 for path in \
@@ -56,7 +59,7 @@ for path in \
     /usr/lib/udev/rules.d/70-asus-turnpad.rules \
     /usr/lib/modules-load.d/asus-turnpad.conf \
     /usr/lib/sysusers.d/asus-turnpad.conf \
-    /usr/bin/asus-turnpad-setup \
+    /usr/bin/asus-turnpad /usr/bin/asus-turnpad-setup \
     /usr/share/doc/asus-turnpad/copyright; do
     test -e "$path" || { echo "missing: $path"; exit 1; }
 done
@@ -78,6 +81,9 @@ test -s /tmp/pyc-installed || { echo "no bytecode compiled at installation"; exi
 (cd /tmp && python3 -I "$SRC/packaging/check-imports.py" "$APP")
 find "$APP" -name '*.pyc' | sort | diff /tmp/pyc-installed - || { echo "bytecode missing from the installation"; exit 1; }
 bash -n /usr/bin/asus-turnpad-setup
+
+echo "== asus-turnpad"
+grep -q "asus-turnpad toggle" <<< "$(asus-turnpad --help)"
 
 echo "== asus-turnpad-setup"
 # The setup helper refuses root.

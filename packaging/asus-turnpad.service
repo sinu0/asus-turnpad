@@ -13,8 +13,10 @@ StartLimitIntervalSec=300
 
 [Service]
 Type=simple
-# Commands of dial actions run as the user and can never gain privileges
-# (sudo, pkexec and other setuid helpers fail), even with passwordless sudo.
+# Stops a dial action from using sudo, pkexec or another setuid helper by
+# accident, also with passwordless sudo. It is no sandbox: a command can ask
+# the service manager for a process without it, so the settings app lists the
+# commands of a profile before importing it.
 NoNewPrivileges=yes
 # "auto" picks the layout of this laptop (layout_detect.py); %E is ~/.config.
 ExecStart=/usr/bin/python3 /usr/share/asus-turnpad/dialpad.py auto %E/asus-turnpad/
@@ -24,7 +26,9 @@ RestartSec=1
 # The driver logs to the journal directly; stderr is for a crash before that.
 StandardOutput=null
 StandardError=journal
-Environment="PATH=/usr/sbin:/usr/bin:/bin"
+# System programs first (i2ctransfer is in /usr/sbin on Debian), then where
+# users have the programs of their dial actions: own scripts, Snap, Flatpak.
+Environment="PATH=/usr/sbin:/usr/bin:/bin:/usr/local/bin:%h/.local/bin:/snap/bin:/var/lib/snapd/snap/bin:/var/lib/flatpak/exports/bin:%h/.local/share/flatpak/exports/bin"
 
 [Install]
 WantedBy=graphical-session.target

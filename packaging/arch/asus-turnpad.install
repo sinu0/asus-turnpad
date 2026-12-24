@@ -5,7 +5,7 @@ post_install() {
     echo
     echo "==> Finish the setup once as your user (not root):"
     echo "      asus-turnpad-setup"
-    echo "    then log out and back in."
+    echo "    then restart the computer."
     echo
 }
 

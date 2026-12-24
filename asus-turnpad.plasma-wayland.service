@@ -7,8 +7,10 @@ StartLimitIntervalSec=300
 
 [Service]
 Type=simple
-# Commands of dial actions run as the user and can never gain privileges
-# (sudo, pkexec and other setuid helpers fail), even with passwordless sudo.
+# Stops a dial action from using sudo, pkexec or another setuid helper by
+# accident, also with passwordless sudo. It is no sandbox: a command can ask
+# the service manager for a process without it, so the settings app lists the
+# commands of a profile before importing it.
 NoNewPrivileges=yes
 ExecStart=$PYTHON $INSTALL_DIR_PATH/dialpad.py $LAYOUT_NAME $CONFIG_FILE_DIR_PATH
 TimeoutSec=5
@@ -18,7 +20,9 @@ RestartSec=1
 StandardOutput=null
 StandardError=journal
 # Plasma imports the current display and session variables into the user manager.
-Environment="PATH=/usr/sbin:/usr/bin:/bin"
+# System programs first (i2ctransfer is in /usr/sbin on Debian), then where
+# users have the programs of their dial actions: own scripts, Snap, Flatpak.
+Environment="PATH=/usr/sbin:/usr/bin:/bin:/usr/local/bin:%h/.local/bin:/snap/bin:/var/lib/snapd/snap/bin:/var/lib/flatpak/exports/bin:%h/.local/share/flatpak/exports/bin"
 $LOG_ENV_LINE
 
 [Install]
