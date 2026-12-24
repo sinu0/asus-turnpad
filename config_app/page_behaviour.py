@@ -2,7 +2,9 @@
 
 from gi.repository import Adw, Gtk
 
-from config_app.widgets import _spin_row
+from config_app import hardware as hw
+from config_app.how_to import switch_on_text
+from config_app.widgets import _spin_row, _switch_row
 
 
 class BehaviourPage:
@@ -10,18 +12,38 @@ class BehaviourPage:
 
     def _build_behaviour_page(self):
         content = self._page_box()
+        modes = hw.dial_modes(self.config, self._found)
+        show_all = self._app_settings["show_all_pages"]
+        content.append(self._activation_group(show_all or hw.MODE_DIALPAD in modes or hw.MODE_TOUCHPAD in modes))
+        if show_all or hw.MODE_DIALPAD in modes:
+            content.append(self._light_group())
+        content.append(self._rotation_group())
+        content.append(self._letters_group())
+        return self._scrolled_content(content)
+
+    def _activation_group(self, touchpad):
+        """Switching the dial on and off; ``touchpad`` = by holding a corner of it."""
         activation = Adw.PreferencesGroup(
-            title="Activation",
-            description="Hold the illuminated corner icon of the touchpad to switch the DialPad on or off.",
+            title="Activation", description=switch_on_text(self.config, self._found),
         )
+        if touchpad:
+            activation.add(_spin_row(
+                "Hold time", "Seconds the corner must be held",
+                self.config.activation.activation_time, 0.1, 5.0, 0.1, 1,
+                lambda value: self._set_config("activation", "activation_time", round(value, 2)),
+            ))
+            activation.add(self._coactivator_row())
         activation.add(_spin_row(
-            "Hold time", "Seconds the corner icon must be held",
-            self.config.activation.activation_time, 0.1, 5.0, 0.1, 1,
-            lambda value: self._set_config("activation", "activation_time", round(value, 2)),
+            "Switch off after inactivity", "Minutes without use; 0 keeps the dial on",
+            self.config.gesture.disable_inactivity_time / 60, 0, 120, 1, 0,
+            lambda value: self._set_config("gesture", "disable_inactivity_time", int(value * 60)),
         ))
+        return activation
+
+    def _coactivator_row(self):
         coactivator = Adw.ActionRow(
             title="Co-activator keys",
-            subtitle="Hold these too while pressing the icon, so it cannot switch on by accident; none = icon alone",
+            subtitle="Hold these too while pressing the corner, so it cannot switch on by accident; none = corner alone",
         )
         coactivator_box = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
 
@@ -40,15 +62,34 @@ class BehaviourPage:
             button.connect("toggled", coactivator_toggled, name)
             coactivator_box.append(button)
         coactivator.add_suffix(coactivator_box)
-        activation.add(coactivator)
-        activation.add(_spin_row(
-            "Switch off after inactivity", "Minutes without touch; 0 keeps the DialPad on",
-            self.config.gesture.disable_inactivity_time / 60, 0, 120, 1, 0,
-            lambda value: self._set_config("gesture", "disable_inactivity_time", int(value * 60)),
-        ))
-        content.append(activation)
-        content.append(self._light_group())
+        return coactivator
 
+    def _light_group(self):
+        group = Adw.PreferencesGroup(
+            title="DialPad light",
+            description="Brightness of the DialPad while it is on.",
+        )
+        backlight = self.config.backlight
+        level = _spin_row(
+            "Brightness", "0 keeps the light off; the dial still works",
+            backlight.level, 0, 8, 1, 0,
+            lambda value: self._set_config("backlight", "level", int(value)),
+        )
+        level.set_sensitive(not backlight.follow_keyboard)
+
+        def follow_changed(active):
+            level.set_sensitive(not active)
+            self._set_config("backlight", "follow_keyboard", active)
+
+        group.add(_switch_row(
+            "Follow keyboard backlight",
+            "The keyboard brightness key sets the DialPad light too, including off",
+            backlight.follow_keyboard, follow_changed,
+        ))
+        group.add(level)
+        return group
+
+    def _rotation_group(self):
         gesture = Adw.PreferencesGroup(
             title="Rotation",
             description="Global defaults; profiles can scale them with their own sensitivity.",
@@ -73,5 +114,21 @@ class BehaviourPage:
             self.config.gesture.slices_minimum_count, 1, 12, 1, 0,
             lambda value: self._set_config("gesture", "slices_minimum_count", int(value)),
         ))
-        content.append(gesture)
-        return self._scrolled_content(content)
+        return gesture
+
+    def _letters_group(self):
+        group = Adw.PreferencesGroup(title="Shortcuts")
+
+        def changed(active):
+            self.config.shortcuts_by_character = active
+            self._schedule_save()
+
+        row = _switch_row(
+            "Letters follow the keyboard layout",
+            "On: Ctrl+Z presses the key that types z on your keyboard. "
+            "Off: it presses the key where a US keyboard has the Z",
+            self.config.shortcuts_by_character, changed,
+        )
+        row.set_subtitle_lines(0)
+        group.add(row)
+        return group

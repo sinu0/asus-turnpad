@@ -1,8 +1,11 @@
 /* Warm graphite and champagne — inspired by the restrained ProArt palette. */
-.proart-window,
-.proart-window window,
-.proart-window scrolledwindow > viewport {
-  background: #191a1f;
+
+/* One background everywhere, also below the content and behind the buttons of dialogs. */
+@define-color window_bg_color #191a1f;
+@define-color dialog_bg_color #191a1f;
+@define-color view_bg_color #191a1f;
+
+.proart-window {
   color: #f6e1ca;
 }
 
@@ -58,6 +61,12 @@
 
 .proart-action-icon {
   color: #e7b98d;
+}
+
+/* The subtitle is dimmed by itself: twice is too faint to read. */
+.proart-window row.dim-label .subtitle,
+.proart-window row.dim-label .dim-label {
+  opacity: 1;
 }
 
 .proart-window button.suggested-action {
@@ -141,6 +150,11 @@
 
 .proart-skin-gallery {
   margin-top: 4px;
+}
+
+/* The card itself shows that it is chosen. */
+.proart-skin-gallery > flowboxchild:selected {
+  background: none;
 }
 
 .proart-skin-card {

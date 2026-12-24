@@ -2,8 +2,8 @@
 assistant and exporting or importing all settings."""
 
 import json
+import os
 import threading
-from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
@@ -19,10 +19,11 @@ from config.schema import (
     settings_from_text,
     shell_commands,
 )
-from config_app import diagnostics_report
+from config_app import diagnostics_report, files
 from config_app import hardware as hw
 from config_app import screen_page as sp
 from config_app.device_dialogs import MousePicker, SetupAssistant
+from config_app.session_status import dial_state
 from config_app.widgets import _icon_button, _spin_row, _switch_row
 
 # Switches the dial on or off; for a keyboard shortcut.
@@ -37,8 +38,8 @@ class DriverPage:
         status = Adw.PreferencesGroup(title="Driver status")
         rows = {}
         for key, title in (
-            ("service", "D-Bus service"),
-            ("enabled", "DialPad"),
+            ("service", "Driver"),
+            ("enabled", "Dial"),
             ("application", "Focused application"),
             ("profile", "Active profile"),
             ("function", "Selected function"),
@@ -47,14 +48,19 @@ class DriverPage:
             ("configuration", "Configuration"),
         ):
             row = Adw.ActionRow(use_markup=False, title=title, subtitle="Unknown")
+            row.set_subtitle_lines(0)
             status.add(row)
             rows[key] = row
         self._diagnostics_rows = rows
+        self._dial_state_row = Adw.ActionRow(use_markup=False, title="On-screen dial", subtitle="Unknown")
+        self._dial_state_row.set_subtitle_lines(0)
+        status.add(self._dial_state_row)
 
         refresh = _icon_button("view-refresh-symbolic", "Refresh", self._refresh_diagnostics)
         status.set_header_suffix(refresh)
         content.append(status)
         content.append(self._devices_group())
+        content.append(self._shortcut_group())
         content.append(self._emulation_group())
         content.append(self._mouse_group())
         self._openers_group = Adw.PreferencesGroup()
@@ -187,18 +193,17 @@ class DriverPage:
         self._setup_assistant = assistant
         assistant.present(self._window)
 
-    def _finish_setup(self, main, spacemouse, device, toggle_key):
+    def _finish_setup(self, main, spacemouse, mouse):
         config = self.config
-        changed = hw.apply_modes(config, main, spacemouse)
-        if config.mouse.enabled and (config.mouse.device, config.mouse.toggle_key) != (device, toggle_key):
-            changed = True
-        config.mouse.device, config.mouse.toggle_key = device, toggle_key
+        restart = hw.needs_restart(config, main, spacemouse, mouse)
+        hw.apply_modes(config, main, spacemouse)
+        config.mouse.device, config.mouse.toggle_key = mouse.device, mouse.toggle_key
         config.setup_done = True
         self._rebuild_page("diagnostics")
         self._rebuild_page("spacemouse")
         self._refresh_diagnostics()
         self._update_page_visibility()
-        if changed:
+        if restart:
             self._restart_driver()
         else:
             self._schedule_save()
@@ -212,44 +217,13 @@ class DriverPage:
     # --- All settings: export and import ---------------------------------------------------------
 
     def _export_settings(self):
-        dialog = Gtk.FileDialog(title="Export all settings", initial_name="turnpad-settings.json")
-
-        def finish(file_dialog, result):
-            try:
-                file = file_dialog.save_finish(result)
-            except GLib.Error:
-                return
-            try:
-                Path(file.get_path()).write_text(json.dumps(settings_document(self.config), indent=2) + "\n")
-            except OSError as error:
-                self._toast(f"Export failed: {error.strerror}")
-                return
-            self._toast("Exported the settings")
-
-        dialog.save(self._window, None, finish)
+        files.export_text(
+            self, "Export all settings", "turnpad-settings.json",
+            json.dumps(settings_document(self.config), indent=2) + "\n", "Exported the settings",
+        )
 
     def _import_settings(self):
-        dialog = Gtk.FileDialog(title="Import settings")
-        filters = Gio.ListStore.new(Gtk.FileFilter)
-        json_filter = Gtk.FileFilter()
-        json_filter.set_name("JSON")
-        json_filter.add_suffix("json")
-        filters.append(json_filter)
-        dialog.set_filters(filters)
-
-        def finish(file_dialog, result):
-            try:
-                file = file_dialog.open_finish(result)
-            except GLib.Error:
-                return
-            try:
-                text = Path(file.get_path()).read_text()
-            except (OSError, UnicodeDecodeError) as error:
-                self._toast(f"Import failed: {getattr(error, 'strerror', None) or error}")
-                return
-            self._offer_settings(text)
-
-        dialog.open(self._window, None, finish)
+        files.import_text(self, "Import settings", self._offer_settings)
 
     def _offer_settings(self, text):
         """Check an exported settings file, show what it changes and ask."""
@@ -260,10 +234,10 @@ class DriverPage:
             alert.add_response("close", "Close")
             alert.present(self._window)
             return
-        changes = describe_changes(self.config, merged)
-        if not changes:
+        if portable_config(merged) == portable_config(self.config):
             self._toast("Nothing to import: these settings are the same")
             return
+        changes = describe_changes(self.config, merged) or ["Profiles: their order or the default profile"]
         body = (
             "This replaces:\n" + "\n".join(f"• {line}" for line in changes)
             + "\n\nThe touchpad, devices and modes of this computer stay as they are."
@@ -278,19 +252,22 @@ class DriverPage:
         )
 
     def _apply_settings(self, merged):
+        previous = self.config
+        self._use_settings(merged)
+        self._toast("Imported the settings", undo=lambda: self._use_settings(previous))
+
+    def _use_settings(self, config):
         before = portable_config(self.config)["spacemouse"]
-        self.config = merged
         self._screen_sync.mark(*sp.SCREEN_FIELDS)
-        self._rebuild_all_pages()
-        self._toast("Imported the settings")
-        if before != portable_config(merged)["spacemouse"] and merged.spacemouse.enabled:
+        self._use_config(config)
+        if before != portable_config(config)["spacemouse"] and config.spacemouse.enabled:
             # The driver reads the SpaceMouse settings when it starts.
             self._restart_driver()
         else:
             self._reload_driver()
 
     def _emulation_group(self):
-        """Emulated dial for touchpads without a DialPad, and the toggle shortcut."""
+        """Emulated dial for touchpads without a DialPad."""
         emulation = self.config.emulation
         group = Adw.PreferencesGroup(
             title="Touchpad mode",
@@ -315,7 +292,7 @@ class DriverPage:
         ))
         options.append(_switch_row(
             "Switch with the top-right corner",
-            "Hold the corner as long as the hold time on the Behaviour page; off: only the shortcut",
+            "Hold the corner as long as the hold time on the Behaviour page; off: only the keyboard shortcut",
             emulation.corner, lambda active: self._set_config("emulation", "corner", active),
         ))
         options.append(_spin_row(
@@ -327,6 +304,11 @@ class DriverPage:
             row.set_sensitive(emulation.enabled)
             group.add(row)
 
+        return group
+
+    def _shortcut_group(self):
+        """The command that switches the dial in every mode, for a shortcut of the desktop."""
+        group = Adw.PreferencesGroup(title="Switch the dial on")
         shortcut = Adw.ActionRow(
             title="Keyboard shortcut",
             subtitle="Switches the dial on or off: add a custom shortcut with the copied command",
@@ -337,10 +319,11 @@ class DriverPage:
             self._toast("Command copied; paste it into a custom shortcut")
 
         shortcut.add_suffix(_icon_button("edit-copy-symbolic", "Copy the command", copy_command))
-        shortcut.add_suffix(_icon_button(
-            "preferences-desktop-keyboard-shortcuts-symbolic", "Open the keyboard settings",
-            lambda: self._spawn(["gnome-control-center", "keyboard"], "GNOME Settings is not available"),
-        ))
+        if GLib.find_program_in_path("gnome-control-center"):
+            shortcut.add_suffix(_icon_button(
+                "preferences-desktop-keyboard-shortcuts-symbolic", "Open the keyboard settings",
+                lambda: self._spawn(["gnome-control-center", "keyboard"], "GNOME Settings is not available"),
+            ))
         group.add(shortcut)
         return group
 
@@ -382,7 +365,7 @@ class DriverPage:
             if getattr(mouse, attribute) != value:
                 setattr(mouse, attribute, value)
                 # Read when the driver starts.
-                self._restart_driver() if mouse.enabled else self._schedule_save()
+                self._restart_driver_soon() if mouse.enabled else self._schedule_save()
 
         options.append(_switch_row(
             "Move the mouse around the dial",
@@ -411,6 +394,19 @@ class DriverPage:
             group.add(row)
         return group
 
+    def _show_no_driver(self, error):
+        for key, row in self._diagnostics_rows.items():
+            row.set_visible(key == "service")
+        if isinstance(error, GLib.Error) and not error.matches(Gio.dbus_error_quark(), Gio.DBusError.SERVICE_UNKNOWN):
+            text = f"No answer: {error.message}"
+        else:
+            text = ("Not running. After installing a package run asus-turnpad-setup in a terminal once, then log out "
+                    "and in. If the driver stops again, the diagnostic report below has its messages.")
+        self._diagnostics_rows["service"].set_subtitle(text)
+        self._driver_status = None
+        self._update_page_visibility()
+        self._update_spacemouse_status(None)
+
     @staticmethod
     def _configuration_state(status):
         """What the driver runs from config.json (GetStatus), in words."""
@@ -436,6 +432,18 @@ class DriverPage:
             return
         rows["service"].set_subtitle("Checking…")
         self._call_driver("GetStatus", "(a{sv})", self._on_diagnostics_status)
+        if self._view_stack.get_visible_child_name() == "diagnostics":
+            self._refresh_dial_state()
+
+    def _dial_state(self):
+        return dial_state(diagnostics_report.command_runner(), os.environ)
+
+    def _refresh_dial_state(self):
+        """Asks GNOME Shell or systemd: not in the main loop."""
+        row = self._dial_state_row
+        threading.Thread(
+            target=lambda: GLib.idle_add(row.set_subtitle, self._dial_state()), daemon=True,
+        ).start()
 
     def _on_diagnostics_status(self, connection, result, *_user_data):
         rows = self._diagnostics_rows
@@ -449,15 +457,12 @@ class DriverPage:
             status = unpacked[0] if unpacked else {}
             status = {key: self._unpack_dbus_value(value) for key, value in status.items()}
         except (GLib.Error, RuntimeError) as error:
-            rows["service"].set_subtitle(f"Unavailable: {getattr(error, 'message', error)}")
-            self._driver_status = None
-            self._update_page_visibility()
-            self._update_spacemouse_status(None)
-            for key in ("enabled", "application", "profile", "function", "environment", "touchpad", "configuration"):
-                rows[key].set_subtitle("Unknown")
+            self._show_no_driver(error)
             return
 
-        rows["service"].set_subtitle("Connected")
+        for row in rows.values():
+            row.set_visible(True)
+        rows["service"].set_subtitle("Running")
         self._driver_status = status
         self._update_page_visibility()
         self._update_spacemouse_status(status)

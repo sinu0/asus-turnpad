@@ -20,12 +20,23 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 from config.identity import APP_ID, APP_NAME, DBUS_INTERFACE, DBUS_NAME, DBUS_PATH, DRIVER_SERVICE
 from config.migrate import migrate_old_format
-from config.schema import CONFIG_FILE, DialPadConfig, Profile, load_config, save_config, set_config_aside
+from config.schema import (
+    CONFIG_FILE,
+    ConfigError,
+    DialPadConfig,
+    Profile,
+    load_config,
+    save_config,
+    set_config_aside,
+)
 from config.skins import load_skins
 from config_app import hardware as hw
 from config_app import screen_page as sp
+from config_app.app_menu import add_actions
 from config_app.commandline import parse as parse_command_line
+from config_app.driver_watch import DriverWatch
 from config_app.function_dialogs import FunctionDialogs
+from config_app.how_to import show_how_to
 from config_app.page_actions import ActionsPage
 from config_app.page_behaviour import BehaviourPage
 from config_app.page_calibration import CalibrationPage
@@ -35,8 +46,19 @@ from config_app.page_profiles import ProfilesPage
 from config_app.page_screen import ScreenPage
 from config_app.page_spacemouse import SpaceMousePage
 from config_app.spacemouse_ui import SpaceMouseExtras
-from config_app.widgets import _load_proart_style, _page_sidebar
+from config_app.stored_config import StoredConfig
+from config_app.widgets import _load_proart_style
+from config_app.window import MainWindow
 from layout_detect import detect_layout
+
+# Without a DialPad touchpad the driver kept failing until now; a unit past its
+# start limit only starts again after reset-failed. A driver that dies at once
+# still counts as started, so it is looked at a moment later. One process for all,
+# so it also ends well when the window closes meanwhile.
+RESTART_SCRIPT = """
+systemctl --user reset-failed "$0"
+systemctl --user restart "$0" && sleep 2 && exec systemctl --user is-active --quiet "$0"
+"""
 
 # The PX13 touchpad range; replaced by the driver's report when available.
 DEFAULT_TOUCHPAD = (4010, 2443)
@@ -68,8 +90,11 @@ class Application(
         # and restarts the driver when the change needed that.
         self._unsaved = False
         self._restart_due = False
+        self._restart_source = 0
+        # config.json as this window knows it, and the question about somebody else's change of it.
+        self._stored = StoredConfig()
+        self._change_question = None
         self._window = None
-        self._toasts = None
         # The dialog about a config.json that cannot be read, while it is open.
         self._config_problem = None
         self._view_stack = None
@@ -84,9 +109,12 @@ class Application(
         self._dial_preview = None
         self._skins = {}
         self._skin_gallery = None
+        self._skin_cards = {}
         self._style_rows = {}
         self._color_scheme = None
+        self._driver_watch = None
         self._diagnostics_rows = {}
+        self._dial_state_row = None
         self._session_bus = None
         self._calibration_preview = None
         self._touchpad_size = DEFAULT_TOUCHPAD
@@ -114,7 +142,6 @@ class Application(
         self._sm_keys_box = None
         self._sm_device = ""
         self._sm_status_row = None
-        self._sm_restart_source = 0
         self._init_spacemouse_extras()
         # Screen page: the profile edited (None = all applications), the
         # SpaceMouse screens found, the preview and the containers that are
@@ -168,32 +195,33 @@ class Application(
                 return
         else:
             self.config = migrate_old_format(layout_name=self._detect_layout(), config_dir=str(PROJECT_ROOT))
+        self._stored.remember()
         self._selected_profile = self._default_profile()
         self._skins = load_skins()
         self._watch_system_style()
 
         _load_proart_style()
-        self._window = Adw.ApplicationWindow(application=self)
-        self._window.set_title(APP_NAME)
-        self._window.set_default_size(1080, 760)
-        self._window.add_css_class("proart-window")
-
-        toolbar = Adw.ToolbarView()
-        header = Adw.HeaderBar()
-        brand = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        brand.add_css_class("proart-brand")
-        emblem = Gtk.Image.new_from_icon_name("input-dialpad-symbolic")
-        emblem.set_pixel_size(20)
-        brand.append(emblem)
-        title = Gtk.Label(label=APP_NAME, xalign=0)
-        title.add_css_class("title-4")
-        brand.append(title)
-        header.set_title_widget(brand)
-        toolbar.add_top_bar(header)
-
-        self._view_stack = Adw.ViewStack()
         self._app_settings = hw.load_app_settings()
         self._found = hw.detect()
+        self._build_pages()
+        self._driver_watch = DriverWatch(self._restart_driver, self._refresh_diagnostics)
+        self._window = MainWindow(self, self._view_stack, self._driver_watch.banner)
+        add_actions(self, lambda: show_how_to(self._window, self.config, self._found))
+        self._window.connect("notify::is-active", self._on_window_active)
+        self._refresh_all()
+        if first_start:
+            # Now that a home that cannot be written has a window to say so in.
+            self._store_config()
+        self._watch_config_file()
+        self._window.present()
+        self._watch_driver()
+        self._refresh_diagnostics()
+        if not self.config.setup_done:
+            # First run: after the window is up.
+            GLib.idle_add(lambda: self._show_setup_assistant() or GLib.SOURCE_REMOVE)
+
+    def _build_pages(self):
+        self._view_stack = Adw.ViewStack(hexpand=True)
         for name, page_title, icon_name, builder in self.PAGES:
             bin_ = Adw.Bin()
             bin_.set_child(getattr(self, builder)())
@@ -205,29 +233,8 @@ class Application(
         self._update_page_visibility()
         self._view_stack.connect("notify::visible-child", self._on_visible_page_changed)
 
-        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        sidebar = _page_sidebar(self._view_stack)
-        sidebar.set_size_request(218, -1)
-        sidebar.add_css_class("proart-sidebar")
-        content.append(sidebar)
-        self._view_stack.set_hexpand(True)
-        content.append(self._view_stack)
-        toolbar.set_content(content)
-
-        self._toasts = Adw.ToastOverlay()
-        self._toasts.set_child(toolbar)
-        self._window.set_content(self._toasts)
-        self._window.connect("notify::is-active", self._on_window_active)
-        self._refresh_all()
-        if first_start:
-            # Now that a home that cannot be written has a window to say so in.
-            self._store_config()
-        self._watch_config_file()
-        self._window.present()
-        self._refresh_diagnostics()
-        if not self.config.setup_done:
-            # First run: after the window is up.
-            GLib.idle_add(lambda: self._show_setup_assistant() or GLib.SOURCE_REMOVE)
+    def _watch_driver(self):
+        self._driver_watch.start()
 
     def _show_config_problem(self, error):
         """Say why config.json cannot be read; the file stays as it is until the user chooses."""
@@ -297,6 +304,10 @@ class Application(
 
     def do_shutdown(self):
         self._stop_spacemouse_probe()
+        if self._driver_watch is not None:
+            self._driver_watch.stop()
+        # Nobody can be asked any more: what was changed in this window is saved.
+        self._stored.remember()
         for source in (self._screen_preview_source, self._screen_reload_source):
             if source:
                 GLib.source_remove(source)
@@ -310,10 +321,10 @@ class Application(
             self.config.geometry = copy.copy(geometry)
             self._calibration_backup = None
             self._schedule_save()
-        if self._sm_restart_source:
-            # A SpaceMouse setting waits for its delayed restart: save and restart now.
-            GLib.source_remove(self._sm_restart_source)
-            self._sm_restart_source = 0
+        if self._restart_source:
+            # A setting waits for its delayed restart: save and restart now.
+            GLib.source_remove(self._restart_source)
+            self._restart_source = 0
             self._restart_driver()
         if self._save_source or self._unsaved:
             if self._save_source:
@@ -329,13 +340,8 @@ class Application(
 
     def _toast(self, text, *, undo=None):
         """Show ``text``; ``undo`` is called when the user takes the change back."""
-        if self._toasts is None:
-            return
-        toast = Adw.Toast(use_markup=False, title=text)
-        if undo is not None:
-            toast.set_button_label("Undo")
-            toast.connect("button-clicked", lambda _toast: undo())
-        self._toasts.add_toast(toast)
+        if self._window is not None:
+            self._window.toast(text, undo)
 
     def _schedule_save(self):
         if self._save_source:
@@ -355,6 +361,9 @@ class Application(
         if self._save_source:
             GLib.source_remove(self._save_source)
             self._save_source = 0
+        if self._outside_change_waits():
+            self._unsaved = True
+            return False
         # The screen service may have saved its settings since this window read them.
         self._adopt_screen_from_disk()
         try:
@@ -363,6 +372,7 @@ class Application(
             self._unsaved = True
             self._toast(f"The settings could not be saved: {error.strerror or error}")
             return False
+        self._stored.remember()
         self._unsaved = False
         self._screen_sync.clear()
         return True
@@ -456,25 +466,29 @@ class Application(
 
         process.wait_check_async(None, done)
 
+    def _restart_driver_soon(self):
+        """Restart the driver for a setting it reads at start, once the changes stop."""
+        if self._restart_source:
+            GLib.source_remove(self._restart_source)
+
+        def restart():
+            self._restart_source = 0
+            self._restart_driver()
+            return GLib.SOURCE_REMOVE
+
+        self._restart_source = GLib.timeout_add(900, restart)
+
     def _restart_driver(self):
         self._restart_due = not self._store_config()
         if self._restart_due:
             return
+        failed = f"{DRIVER_SERVICE} did not start: the diagnostic report on the Driver page says more"
 
         def finished(ok):
-            if not ok:
-                self._toast(f"Restart {DRIVER_SERVICE} to apply the change")
-                return
-            self._toast("Driver restarted")
-            GLib.timeout_add(1500, lambda: self._refresh_diagnostics() or GLib.SOURCE_REMOVE)
+            self._toast("Driver restarted" if ok else failed)
+            self._refresh_diagnostics()
 
-        # Without a DialPad touchpad the driver kept failing until now; a
-        # unit past its start limit only starts again after reset-failed.
-        # One process for both, so it also ends well when the window closes meanwhile.
-        self._spawn(
-            ["sh", "-c", 'systemctl --user reset-failed "$0"; exec systemctl --user restart "$0"', DRIVER_SERVICE],
-            f"Restart {DRIVER_SERVICE} to apply the change", finished,
-        )
+        self._spawn(["sh", "-c", RESTART_SCRIPT, DRIVER_SERVICE], failed, finished)
 
     def _reload_driver(self):
         if not self._store_config():
@@ -529,6 +543,9 @@ class Application(
             self._stop_spacemouse_probe()
         if name == "actions":
             self._rebuild_actions_page()
+        elif name == "device":
+            # What it explains depends on the modes and the hardware.
+            self._rebuild_page(name)
         elif name in ("diagnostics", "spacemouse"):
             self._refresh_diagnostics()
         elif name == "screen":
@@ -542,10 +559,8 @@ class Application(
         clamp = Adw.Clamp()
         clamp.set_maximum_size(width)
         clamp.set_child(content)
-        scroll = Gtk.ScrolledWindow()
-        scroll.set_child(clamp)
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        return scroll
+        # Sideways only in a window narrower than the page (half a small screen, large text).
+        return Gtk.ScrolledWindow(child=clamp)
 
     @staticmethod
     def _page_box():
@@ -556,7 +571,7 @@ class Application(
         content.set_margin_end(12)
         return content
 
-    # An external change (the screen service saves quick settings) ----------------------
+    # Changes of other programs (the screen service saves quick settings) ----------------
 
     def _watch_config_file(self):
         try:
@@ -574,14 +589,79 @@ class Application(
             return
         if self._screen_reload_source:
             GLib.source_remove(self._screen_reload_source)
-        self._screen_reload_source = GLib.timeout_add(400, self._reload_screen_from_disk)
+        self._screen_reload_source = GLib.timeout_add(400, self._on_config_file_settled)
 
-    def _reload_screen_from_disk(self):
-        """Take the ``screen`` section another program saved. Fields changed in this
-        window and not saved yet stay as they are (they are written with the next save)."""
+    def _on_config_file_settled(self):
         self._screen_reload_source = 0
-        self._adopt_screen_from_disk()
+        self._adopt_outside_change()
         return GLib.SOURCE_REMOVE
+
+    def _adopt_outside_change(self):
+        """Take what another program saved. Fields of the ``screen`` section changed in this
+        window and not saved yet stay as they are (they are written with the next save)."""
+        try:
+            changed = self._stored.outside_change()
+        except ConfigError:
+            changed = None  # somebody is still editing the file; the next save looks again
+        if changed is None:
+            self._adopt_screen_from_disk()
+        elif not (self._save_source or self._unsaved or self._restart_source or self._calibration_backup
+                  or self._window.get_visible_dialog()):
+            # Nothing here waits to be saved and no editor holds the old settings.
+            self._stored.remember()
+            self._use_config(changed)
+            self._toast("Another program changed the settings: they were read again")
+
+    def _outside_change_waits(self):
+        """Whether the file has changes of another program that a save would delete;
+        the user is asked then."""
+        try:
+            changed = self._stored.outside_change()
+        except ConfigError:
+            try:
+                backup = set_config_aside()
+            except OSError:
+                return False  # the save fails as well and says why
+            self._toast(f"The settings file could not be read any more; it is kept as {backup.name}")
+            return False
+        if changed is not None and self._change_question is None:
+            self._ask_about_change(changed)
+        return changed is not None
+
+    def _ask_about_change(self, changed):
+        dialog = Adw.AlertDialog(
+            heading="Another program changed the settings",
+            body=f"{CONFIG_FILE}\n\nThe file was changed while this window had changes of its own. "
+            "Only one of the two can be kept.",
+        )
+        dialog.add_response("file", "Use the file")
+        dialog.add_response("window", "Keep my changes")
+        # Closing it decides nothing: the next change asks again.
+        dialog.set_close_response("later")
+        self._change_question = dialog
+
+        def respond(_dialog, response):
+            self._change_question = None
+            if response == "later":
+                return
+            self._stored.remember()
+            if response == "window":
+                self._save_config()
+                return
+            # Editors that are open hold the settings given up.
+            while (editor := self._window.get_visible_dialog()) is not None:
+                editor.force_close()
+            self._unsaved = self._restart_due = False
+            self._screen_sync.clear()
+            self._use_config(changed)
+
+        dialog.connect("response", respond)
+        dialog.present(self._window)
+
+    def _use_config(self, config):
+        """Replace all settings of the window."""
+        self.config = config
+        self._rebuild_all_pages()
 
     def _adopt_screen_from_disk(self):
         """Read ``config.screen`` from the file again, keeping what this window changed.
@@ -604,7 +684,7 @@ class Application(
 
     def _on_window_active(self, window, _param):
         if window.is_active():
-            self._adopt_screen_from_disk()
+            self._adopt_outside_change()
 
     def _update_page_visibility(self):
         """Show the pages that can do something with this computer's hardware

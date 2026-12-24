@@ -3,7 +3,6 @@ export and import, and building a profile with an assistant."""
 
 import copy
 import json
-from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
@@ -11,6 +10,8 @@ from config.presets import pack_for_app, profile_for_app, variant_summary
 from config.profile_share import ProfileTextError, profile_json, profiles_from_text
 from config.profile_share import ai_prompt as profile_ai_prompt
 from config.schema import DARKTABLE_APP_ID, Profile, _encoder, shell_commands
+from config_app import files
+from config_app import profile_list as pl
 from config_app.commandline import resolve_app
 from config_app.widgets import _clear_children, _icon_button
 
@@ -18,15 +19,8 @@ from config_app.widgets import _clear_children, _icon_button
 class ProfilesPage:
     """Mixin of the settings app's Application (main.py), which holds the state."""
 
-    @staticmethod
-    def _profile_summary(profile):
-        active = profile.active_segments()
-        if not active:
-            return "No functions — falls back to the default profile"
-        segment = profile.single_segment() if profile.mode == "single" else None
-        if segment is not None:
-            return f"Single function · {segment.title}"
-        return f"Radial menu · {len(active)} function{'s' if len(active) != 1 else ''}"
+    def _profile_summary(self, profile):
+        return pl.summary(profile, self.config.profiles)
 
     @staticmethod
     def _app_icon(app_id):
@@ -52,8 +46,8 @@ class ProfilesPage:
 
         intro = Gtk.Label(
             label=(
-                "Like ASUS Dial, the DialPad switches profile with the focused "
-                "application. Applications without their own profile use the default one."
+                "The dial switches profile with the focused application. "
+                "Applications without their own profile use the default one."
             ),
             xalign=0,
             wrap=True,
@@ -90,7 +84,7 @@ class ProfilesPage:
         _clear_children(self._profiles_box)
         default_group = Adw.PreferencesGroup(
             title="Default profiles",
-            description="Used when the focused application has no profile. The first one is active.",
+            description="Used when the focused application has no profile. One of them is active.",
         )
         app_group = Adw.PreferencesGroup(
             title="Application profiles",
@@ -114,6 +108,8 @@ class ProfilesPage:
         row.add_prefix(self._app_icon(profile.app_id))
         if profile is self._current_profile():
             row.add_css_class("proart-selected-row")
+        if profile.app_id is None:
+            row.add_suffix(self._default_profile_mark(profile))
         row.set_activatable(True)
         row.connect("activated", lambda _row: self._select_profile(profile))
 
@@ -125,6 +121,33 @@ class ProfilesPage:
         ))
         row.add_suffix(_icon_button("user-trash-symbolic", "Remove profile", lambda: self._confirm_remove_profile(profile), "error"))
         return row
+
+    def _default_profile_mark(self, profile):
+        """Which default profile is active, and a button on the others."""
+        if profile is pl.default_menu_owner(self.config.profiles):
+            badge = Gtk.Label(label="Active", valign=Gtk.Align.CENTER)
+            badge.add_css_class("proart-badge")
+            return badge
+        button = _icon_button("object-select-symbolic", "Use as default", lambda: self._use_as_default(profile))
+        # Without functions the menu of another profile would be used all the same.
+        button.set_sensitive(bool(profile.active_segments()))
+        return button
+
+    def _use_as_default(self, profile):
+        self._replace_profiles(
+            pl.with_default(self.config.profiles, profile), f"“{profile.name}” is the default profile now")
+
+    def _replace_profiles(self, profiles, message):
+        """Use another list of profiles; the toast offers the one before."""
+        previous = list(self.config.profiles)
+        self.config.profiles[:] = profiles
+        self._changed()
+
+        def undo():
+            self.config.profiles[:] = previous
+            self._changed()
+
+        self._toast(message, undo=undo)
 
     def _create_default_profile(self, name):
         profile = Profile(name=name, app_id=None)
@@ -151,7 +174,7 @@ class ProfilesPage:
     def _confirm_remove_profile(self, profile):
         dialog = Adw.AlertDialog(
             heading=f"Remove “{profile.name}”?",
-            body="Its functions and actions will be deleted.",
+            body=pl.removal_text(profile, self.config.profiles),
         )
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("remove", "Remove")
@@ -212,6 +235,9 @@ class ProfilesPage:
         listbox = Gtk.ListBox()
         listbox.set_selection_mode(Gtk.SelectionMode.NONE)
         listbox.add_css_class("boxed-list")
+        nothing = Gtk.Label(label="No application found", margin_top=24, margin_bottom=24)
+        nothing.add_css_class("dim-label")
+        listbox.set_placeholder(nothing)
         scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
         scroll.set_child(listbox)
@@ -319,77 +345,60 @@ class ProfilesPage:
         dialog.present(self._window)
 
     def _export_profiles(self):
-        dialog = Gtk.FileDialog(title="Export DialPad profiles", initial_name="dialpad-profiles.json")
-
-        def finish(file_dialog, result):
-            try:
-                file = file_dialog.save_finish(result)
-            except GLib.Error:
-                return
-            data = {
-                "dialpad_profiles": 1,
-                "profiles": [_encoder(profile) for profile in self.config.profiles],
-            }
-            try:
-                Path(file.get_path()).write_text(json.dumps(data, indent=2) + "\n")
-            except OSError as error:
-                self._toast(f"Export failed: {error.strerror}")
-                return
-            self._toast(f"Exported {len(self.config.profiles)} profiles")
-
-        dialog.save(self._window, None, finish)
+        profiles = self.config.profiles
+        data = {"dialpad_profiles": 1, "profiles": [_encoder(profile) for profile in profiles]}
+        files.export_text(
+            self, "Export profiles", "turnpad-profiles.json", json.dumps(data, indent=2) + "\n",
+            f"Exported {pl.counted(len(profiles), 'profile')}",
+        )
 
     def _import_profiles(self):
-        dialog = Gtk.FileDialog(title="Import DialPad profiles")
-        filters = Gio.ListStore.new(Gtk.FileFilter)
-        json_filter = Gtk.FileFilter()
-        json_filter.set_name("JSON")
-        json_filter.add_suffix("json")
-        filters.append(json_filter)
-        dialog.set_filters(filters)
-
-        def finish(file_dialog, result):
+        def use(text):
             try:
-                file = file_dialog.open_finish(result)
-                profiles = profiles_from_text(Path(file.get_path()).read_text())
-            except (GLib.Error, OSError, ValueError) as error:
+                profiles = profiles_from_text(text)
+            except ValueError as error:
                 self._toast(f"Import failed: {error}")
-                return
-            self._confirm_profiles(profiles, lambda: self._add_profiles(profiles))
+            else:
+                self._offer_profiles(profiles)
 
-        dialog.open(self._window, None, finish)
+        files.import_text(self, "Import profiles", use)
+
+    def _offer_profiles(self, profiles):
+        """Ask whether to add ``profiles`` and whether a default one becomes the active one."""
+        responses = {"import": "Import"}
+        default = next((profile for profile in profiles if profile.app_id is None and profile.active_segments()), None)
+        if default is not None:
+            responses["default"] = "Import and use as default"
+
+        def add(response):
+            self._replace_profiles(
+                pl.with_imported(self.config.profiles, profiles, default if response == "default" else None),
+                f"Imported {pl.counted(len(profiles), 'profile')}",
+            )
+
+        self._confirm_profiles(
+            profiles, add,
+            heading=f"Import {pl.counted(len(profiles), 'profile')}?",
+            body=pl.import_text(self.config.profiles, profiles), responses=responses,
+        )
 
     def _confirm_profiles(
-        self, profiles, apply, heading=None, body="", responses=None, spacemouse_buttons=None, known_commands=(),
-        spacemouse_layers=None,
+        self, profiles, apply, heading, body, responses, spacemouse_buttons=None, spacemouse_layers=None, known_commands=(),
     ):
-        """Ask before using imported profiles; always when they run commands.
+        """Ask before using profiles from outside, with every command they run.
 
-        responses maps response ids to labels and apply takes the chosen id;
-        without them there is one "Import" choice and apply takes nothing.
-        spacemouse_buttons are imported global SpaceMouse buttons whose commands
-        count too; commands in known_commands (already set up here) do not.
+        responses maps response ids to labels, apply takes the chosen id.
+        spacemouse_buttons and spacemouse_layers are imported global ones whose
+        commands count too; known_commands (already set up here) do not.
         """
         commands = [
             command for command in shell_commands(profiles, spacemouse_buttons, spacemouse_layers)
             if command not in known_commands
         ]
-        if not commands and responses is None:
-            apply()
-            return
-        if commands:
-            # Shared profiles can carry shell commands; they run as you.
-            listing = "\n".join(f"• {profile} › {function}: {command}" for profile, function, command in commands[:12])
-            if len(commands) > 12:
-                listing += f"\n… and {len(commands) - 12} more"
-            body = (body + "\n\n" if body else "") + (
-                ("These profiles start" if len(profiles) > 1 else "This profile starts")
-                + " programs or shell commands with your rights when you use its functions. "
-                "Use it only if you trust where it comes from.\n\n" + listing
-            )
-        alert = Adw.AlertDialog(heading=heading or "Run these commands?", body=body)
+        parts = [body, pl.KEYS_NOTE] + ([pl.commands_text(commands)] if commands else [])
+        alert = Adw.AlertDialog(heading=heading, body="\n\n".join(parts))
         alert.add_response("cancel", "Cancel")
-        for response, label in (responses or {"import": "Import"}).items():
+        for response, label in responses.items():
             alert.add_response(response, label)
             if commands:
                 alert.set_response_appearance(response, Adw.ResponseAppearance.DESTRUCTIVE)
@@ -399,34 +408,11 @@ class ProfilesPage:
         alert.set_close_response("cancel")
 
         def chosen(_alert, response):
-            if response == "cancel":
-                return
-            if responses is None:
-                apply()
-            else:
+            if response != "cancel":
                 apply(response)
 
         alert.connect("response", chosen)
         alert.present(self._window)
-
-    def _add_profiles(self, profiles):
-        """Add profiles; one for an application that has a profile replaces it."""
-        replaced = 0
-        for profile in profiles:
-            existing = next(
-                (item for item in self.config.profiles if profile.app_id and item.app_id == profile.app_id),
-                None,
-            )
-            if existing is not None:
-                self.config.profiles[self.config.profiles.index(existing)] = profile
-                replaced += 1
-            else:
-                self.config.profiles.append(profile)
-        self._changed()
-        message = f"Imported {len(profiles)} profiles"
-        if replaced:
-            message += f" ({replaced} replaced)"
-        self._toast(message)
 
     def _profile_ai_group(self, profile):
         group = Adw.PreferencesGroup(
@@ -470,15 +456,13 @@ class ProfilesPage:
             alert.present(self._window)
             return
         if len(profiles) > 1:
-            self._confirm_profiles(profiles, lambda: self._add_profiles(profiles))
+            self._offer_profiles(profiles)
             return
 
         (pasted,) = profiles
         # The selected profile first, for a configuration that has two for the application.
         owner = next((item for item in [current, *self.config.profiles]
                       if pasted.app_id and item.app_id == pasted.app_id), None)
-        functions = ", ".join(segment.title for segment in pasted.segments) or "no functions"
-        body = f"“{pasted.name}”: {functions}."
         if owner is not None:
             # One profile per application.
             responses = {"replace": f"Replace “{owner.name}”"}
@@ -486,13 +470,14 @@ class ProfilesPage:
             responses = {"replace": f"Replace “{current.name}”", "add": "Add as new profile"}
 
         def apply(response):
-            if response == "add":
-                self.config.profiles.append(pasted)
-            else:
-                target = owner or current
-                self.config.profiles[self.config.profiles.index(target)] = pasted
+            target = None if response == "add" else owner or current
+            profiles = [pasted if profile is target else profile for profile in self.config.profiles]
+            if target is None:
+                profiles.append(pasted)
             self._selected_profile = pasted
-            self._changed()
-            self._toast(f"Using “{pasted.name}” with {len(pasted.segments)} functions")
+            self._replace_profiles(
+                profiles, f"Using “{pasted.name}” with {pl.counted(len(pasted.segments), 'function')}")
 
-        self._confirm_profiles([pasted], apply, heading="Use the pasted profile?", body=body, responses=responses)
+        self._confirm_profiles(
+            [pasted], apply, heading="Use the pasted profile?", body=pl.import_text([], [pasted]), responses=responses,
+        )

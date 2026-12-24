@@ -10,6 +10,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 from config.labels import KNOWN_KEYS
 from config.schema import normalize_key_name
 from config_app import hardware as hw
+from config_app.how_to import how_to_content
 from config_app.key_capture import EvdevWatcher
 
 FINDING_ICONS = {
@@ -159,7 +160,8 @@ class MousePicker:
         self.key_row.add_suffix(self.capture_button)
         self.entry = Adw.EntryRow(title="Key name (advanced), e.g. F13, KEY_3 or BTN_SIDE")
         self.entry.set_show_apply_button(True)
-        self.entry.connect("apply", self._on_entry_applied)
+        self.entry.connect("apply", lambda _entry: self.use_typed_key())
+        self.entry.set_text(mouse.toggle_key)
         self.rows = [self.combo, self.key_row, self.entry]
         self.refresh()
 
@@ -171,7 +173,6 @@ class MousePicker:
         self._updating = True
         self.combo.set_model(Gtk.StringList.new(labels))
         self.combo.set_selected(selected)
-        self.entry.set_text(self.mouse.toggle_key)
         self._updating = False
         self._show_key()
 
@@ -203,36 +204,34 @@ class MousePicker:
 
     def set_key(self, name):
         """Use ``name`` (an evdev KEY_/BTN_ name) as the toggle key."""
-        self._updating = True
         self.entry.set_text(name)
         self.entry.remove_css_class("error")
-        self._updating = False
         if self.mouse.toggle_key != name:
             self.mouse.toggle_key = name
-            self._show_key()
             self.changed("toggle_key")
-        else:
-            self._show_key()
+        self._show_key()
         self.toast(f"Toggle key: {hw.describe_key(name)}")
 
-    def _on_entry_applied(self, row):
-        if self._updating:
-            return
-        name = normalize_key_name(row.get_text(), "")
+    def use_typed_key(self):
+        """Take the key name in the entry; returns False and marks the entry when it is none."""
+        name = normalize_key_name(self.entry.get_text(), "")
         # Keys come from the evdev table; mouse buttons cannot be checked here.
         if name not in KNOWN_KEYS and not name.startswith("BTN_") and hw.code_for_name(name) is None:
-            row.add_css_class("error")
-            self.toast(f"“{row.get_text().strip()}” is not a key name")
-            return
-        self.set_key(name)
+            self.entry.add_css_class("error")
+            self.toast(f"“{self.entry.get_text().strip()}” is not a key name")
+            return False
+        self.entry.remove_css_class("error")
+        if name != self.mouse.toggle_key:
+            self.set_key(name)
+        return True
 
 
 class SetupAssistant:
-    """The first-run dialog: what was found, then the modes to use.
+    """The first-run dialog: what was found, the modes to use, how to use the dial.
 
     ``rescan()`` returns a fresh ``hardware.Detected``; ``finish(main,
-    spacemouse, device, toggle_key)`` applies the choice; ``dismissed()`` runs
-    when the dialog is closed without applying it."""
+    spacemouse, mouse)`` applies the choice (``mouse`` is a MouseConfig);
+    ``dismissed()`` runs when the dialog is closed without applying it."""
 
     def __init__(self, config, found, rescan, finish, dismissed, toast):
         self.config = config
@@ -244,18 +243,20 @@ class SetupAssistant:
         self.done = False
         self._finding_rows = []
         self.mouse = dataclasses.replace(config.mouse)
-        self.suggestion = hw.suggest_modes(found)
-        # A first run takes the suggestion; later runs start from what is set.
-        if config.setup_done:
-            self.main = hw.current_main_mode(config)
-            self.spacemouse = config.spacemouse.enabled
-        else:
-            self.main = self.suggestion.main or hw.current_main_mode(config)
-            self.spacemouse = self.suggestion.spacemouse
+        self.main = hw.current_main_mode(config)
+        self.spacemouse = config.spacemouse.enabled
+        self._suggest()
         self.dialog = None
         self.nav = None
         self.picker = None
         self._findings_group = None
+
+    def _suggest(self):
+        """A first run takes the suggestion; later runs start from what is set."""
+        self.suggestion = hw.suggest_modes(self.found)
+        if not self.config.setup_done:
+            self.main = self.suggestion.main or self.main
+            self.spacemouse = self.suggestion.spacemouse
 
     # Layout helpers ---------------------------------------------------------------------
 
@@ -287,9 +288,8 @@ class SetupAssistant:
         self.dialog = Adw.Dialog(title="Set up devices", content_width=560, content_height=640)
         self.nav = Adw.NavigationView()
         self.nav.add(self._summary_page())
-        self.dialog.set_child(self.nav)
+        self.dialog.set_child(Adw.ToastOverlay(child=self.nav))
         self.dialog.connect("closed", self._on_closed)
-        self.parent = parent
         self.dialog.present(parent)
 
     def _on_closed(self, _dialog):
@@ -340,7 +340,7 @@ class SetupAssistant:
 
     def _rescan(self):
         self.found = self.rescan()
-        self.suggestion = hw.suggest_modes(self.found)
+        self._suggest()
         self._fill_findings()
 
     # Step 2: the modes ---------------------------------------------------------------------
@@ -407,10 +407,10 @@ class SetupAssistant:
         self.notes = _wrapped_label("", "dim-label", "caption")
         content.append(self.notes)
 
-        apply_button = Gtk.Button(label="Apply and restart the driver")
-        apply_button.add_css_class("suggested-action")
-        apply_button.connect("clicked", lambda _button: self._apply())
-        page = self._page("Modes", "modes", content, [apply_button])
+        self.apply_button = Gtk.Button()
+        self.apply_button.add_css_class("suggested-action")
+        self.apply_button.connect("clicked", lambda _button: self._apply())
+        page = self._page("Modes", "modes", content, [self.apply_button])
         self.nav.push(page)
         self._update()
 
@@ -429,8 +429,23 @@ class SetupAssistant:
         notes = hw.mode_notes(self.found, self.main, self.spacemouse)
         self.notes.set_label("\n".join(notes))
         self.notes.set_visible(bool(notes))
+        restart = hw.needs_restart(self.config, self.main, self.spacemouse, self.mouse)
+        self.apply_button.set_label("Apply and restart the driver" if restart else "Apply")
 
     def _apply(self):
+        if self.main == hw.MODE_MOUSE and not self.picker.use_typed_key():
+            return
         self.done = True
-        self.dialog.close()
-        self.finish(self.main, self.spacemouse, self.mouse.device, self.mouse.toggle_key)
+        self.finish(self.main, self.spacemouse, self.mouse)
+        self._show_how_to()
+
+    # Step 3: how to use it -------------------------------------------------------------------
+
+    def _show_how_to(self):
+        close = Gtk.Button(label="Done")
+        close.add_css_class("suggested-action")
+        close.connect("clicked", lambda _button: self.dialog.close())
+        # Nothing to go back to: the choice is made.
+        self.nav.replace([
+            self._page("How to use the dial", "how-to", how_to_content(self.config, self.found), [close]),
+        ])
