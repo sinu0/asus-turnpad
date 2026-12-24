@@ -1,35 +1,22 @@
 """DialPad emulation on touchpads without a DialPad: geometry, touchpad
 detection, configuration and the driver's switching, without hardware."""
 
-import ast
 import math
 import os
 import sys
 import tempfile
-import threading
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import layout_detect  # noqa: E402
 from config.schema import DialPadConfig, EmulationConfig, _decoder, _encoder  # noqa: E402
 from dial_gesture import EMULATED_CORNER_MM, emulated_dial  # noqa: E402
+from driver import config_file, dial, hardware, publish, remote, worker  # noqa: E402
+from driver.state import state  # noqa: E402
 from spacenav_client import RestoreFile  # noqa: E402
-from test_driver_reload import driver_functions  # noqa: E402
-
-# Functions of dialpad.py that switch the dial; extracted like test_driver_state.
-SWITCH_FUNCTIONS = {
-    "send_value_to_touchpad",
-    "activate_dialpad",
-    "deactivate_dialpad",
-    "set_emulated_dial_owns_touchpad",
-    "sync_emulated_send_events",
-    "on_dbus_start_calibration",
-    "on_dbus_toggle",
-    "toggle_top_right_icon",
-}
+from tests.driver_case import DriverTestCase, set_state  # noqa: E402
 
 
 class EmulatedGeometryTest(unittest.TestCase):
@@ -114,164 +101,146 @@ class FakeTouchpad:
         self.calls.append("ungrab")
 
 
-def load_switching(emulation):
-    with open(os.path.join(ROOT, "dialpad.py"), encoding="utf-8") as source:
-        tree = ast.parse(source.read())
-    functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in SWITCH_FUNCTIONS]
-    self_check = {node.name for node in functions}
-    assert self_check == SWITCH_FUNCTIONS, SWITCH_FUNCTIONS - self_check
-    hardware, queued, send_events = [], [], []
-    noop = staticmethod(lambda *a, **k: None)
-    namespace = {
-        "emulation": emulation,
-        "physical_dial_path": None,
-        "touchpad_free": False,
-        "dialpad": False,
-        "pending_calibration": None,
-        "driver_state_lock": threading.RLock(),
-        "touchpad_events_lock": threading.RLock(),
-        "last_event_time": 5.0,
-        "time": lambda: 1000.0,
-        "d_t": FakeTouchpad(),
-        "CONFIG_ENABLED": "enabled",
-        "config_set": lambda *a, **k: None,
-        "reset_center": lambda: None,
-        "apply_backlight": lambda: None,
-        "overlay_enabled": lambda: False,
-        "send_to_socket": lambda payload: None,
-        "show_initial_function_state": lambda: None,
-        "send_value_to_touchpad_via_hidraw": lambda value: hardware.append(value) or True,
-        "send_value_to_touchpad_via_i2c": lambda value: hardware.append(value) or True,
-        "set_touchpad_prop_send_events": send_events.append,
-        "enqueue_action": lambda job, required=False: queued.append(job),
-        "log": type("Log", (), {"info": noop, "debug": noop, "warning": noop})(),
-    }
-    exec(compile(ast.Module(body=functions, type_ignores=[]), "dialpad.py", "exec"), namespace)
-    return namespace, hardware, queued, send_events
+class DriverSwitchingTest(DriverTestCase):
+    def load_switching(self, emulation):
+        """A driver that has just started; what it sent to the touchpad, queued, and did to its send events."""
+        self.fresh_state()
+        sent, queued, send_events = [], [], []
+        set_state(emulation=emulation, last_event_time=5.0, d_t=FakeTouchpad())
+        self.replace_everywhere(time=lambda: 1000.0)
+        self.replace(config_file, config_set=lambda *a, **k: None)
+        self.replace(dial, show_initial_function_state=lambda: None)
+        self.replace(publish, overlay_enabled=lambda: False, send_to_socket=lambda payload: None)
+        self.replace(
+            hardware,
+            send_value_to_touchpad_via_hidraw=lambda value: sent.append(value) or True,
+            send_value_to_touchpad_via_i2c=lambda value: sent.append(value) or True,
+            set_touchpad_prop_send_events=send_events.append,
+        )
+        self.replace(worker, enqueue_action=lambda job, required=False: queued.append(job))
+        return sent, queued, send_events
 
-
-class DriverSwitchingTest(unittest.TestCase):
     def run_queue(self, queued):
         while queued:
             queued.pop(0)()
 
     def test_emulation_takes_the_touchpad_without_hardware_commands(self):
-        driver, hardware, queued, send_events = load_switching(emulation=True)
-        driver["activate_dialpad"]()
+        sent, queued, send_events = self.load_switching(emulation=True)
+        dial.activate_dialpad()
         self.run_queue(queued)
-        self.assertTrue(driver["dialpad"])
-        self.assertEqual(driver["d_t"].calls, ["grab"])
+        self.assertTrue(state.dialpad)
+        self.assertEqual(state.d_t.calls, ["grab"])
         self.assertEqual(send_events, [0])
 
-        driver["deactivate_dialpad"]()
+        dial.deactivate_dialpad()
         self.run_queue(queued)
-        self.assertFalse(driver["dialpad"])
-        self.assertEqual(driver["d_t"].calls, ["grab", "ungrab"])
+        self.assertFalse(state.dialpad)
+        self.assertEqual(state.d_t.calls, ["grab", "ungrab"])
         self.assertEqual(send_events, [0, 1])
-        self.assertEqual(hardware, [])
+        self.assertEqual(sent, [])
 
     def test_late_jobs_follow_the_dial_as_it_is(self):
-        driver, _hardware, queued, send_events = load_switching(emulation=True)
-        driver["activate_dialpad"]()
-        driver["deactivate_dialpad"]()
+        _sent, queued, send_events = self.load_switching(emulation=True)
+        dial.activate_dialpad()
+        dial.deactivate_dialpad()
         self.run_queue(queued)
         self.assertEqual(send_events, [1, 1])  # the touchpad never ends switched off
 
     def test_the_job_that_switches_the_touchpad_is_never_dropped(self):
-        driver, *_ = load_switching(emulation=True)
+        self.load_switching(emulation=True)
         required = {}
-        driver["enqueue_action"] = lambda job, required=False, seen=required: seen.update({job: required})
-        driver["set_emulated_dial_owns_touchpad"](False)
-        self.assertEqual(required, {driver["sync_emulated_send_events"]: True})
+        self.replace(worker, enqueue_action=lambda job, required=False, seen=required: seen.update({job: required}))
+        hardware.set_emulated_dial_owns_touchpad(False)
+        self.assertEqual(required, {hardware.sync_emulated_send_events: True})
 
     def test_inactivity_counts_from_switching_on(self):
-        driver, *_ = load_switching(emulation=False)
-        driver["activate_dialpad"]()
-        self.assertEqual(driver["last_event_time"], 1000.0)
+        self.load_switching(emulation=False)
+        dial.activate_dialpad()
+        self.assertEqual(state.last_event_time, 1000.0)
 
     def test_a_stopped_service_keeps_the_dial_enabled_for_the_next_start(self):
-        driver, *_ = load_switching(emulation=False)
+        self.load_switching(emulation=False)
         saved = []
-        driver["config_set"] = lambda key, value: saved.append(value)
-        driver["activate_dialpad"]()
-        driver["deactivate_dialpad"](stay_enabled=True)
+        self.replace(config_file, config_set=lambda key, value: saved.append(value))
+        dial.activate_dialpad()
+        dial.deactivate_dialpad(stay_enabled=True)
         self.assertEqual(saved, [True])
-        driver["deactivate_dialpad"]()
+        dial.deactivate_dialpad()
         self.assertEqual(saved, [True, False])
 
     def test_dialpad_hardware_is_switched_as_before(self):
-        driver, hardware, queued, send_events = load_switching(emulation=False)
-        driver["activate_dialpad"]()
-        driver["deactivate_dialpad"]()
+        sent, queued, send_events = self.load_switching(emulation=False)
+        dial.activate_dialpad()
+        dial.deactivate_dialpad()
         self.run_queue(queued)
-        self.assertEqual(hardware, ["0x60", "0x01", "0x61", "0x00"])
-        self.assertEqual(driver["d_t"].calls, [])
+        self.assertEqual(sent, ["0x60", "0x01", "0x61", "0x00"])
+        self.assertEqual(state.d_t.calls, [])
         self.assertEqual(send_events, [])
 
     def test_toggle_over_dbus_runs_on_the_action_thread(self):
-        driver, _hardware, queued, _send_events = load_switching(emulation=True)
-        self.assertTrue(driver["on_dbus_toggle"]())
-        self.assertFalse(driver["dialpad"])
+        _sent, queued, _send_events = self.load_switching(emulation=True)
+        self.assertTrue(remote.on_dbus_toggle())
+        self.assertFalse(state.dialpad)
         self.run_queue(queued)
-        self.assertTrue(driver["dialpad"])
-        driver["on_dbus_toggle"]()
+        self.assertTrue(state.dialpad)
+        remote.on_dbus_toggle()
         self.run_queue(queued)
-        self.assertFalse(driver["dialpad"])
+        self.assertFalse(state.dialpad)
 
     def test_no_calibration_for_the_emulated_dial(self):
-        driver, *_ = load_switching(emulation=True)
-        self.assertFalse(driver["on_dbus_start_calibration"]())
-        self.assertIsNone(driver["pending_calibration"])
-        driver, *_ = load_switching(emulation=False)
-        self.assertTrue(driver["on_dbus_start_calibration"]())
+        self.load_switching(emulation=True)
+        self.assertFalse(remote.on_dbus_start_calibration())
+        self.assertIsNone(state.pending_calibration)
+        self.load_switching(emulation=False)
+        self.assertTrue(remote.on_dbus_start_calibration())
 
 
-class TouchpadSwitchTest(unittest.TestCase):
+class TouchpadSwitchTest(DriverTestCase):
     """Who switched the touchpad off, and which program is asked."""
 
     def setUp(self):
+        super().setUp()
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = os.path.join(directory.name, "touchpad-off.json")
         self.asked = []
 
-    def driver(self, kde=False):
+    def start_driver(self, kde=False):
         def program(name):
             return lambda value: self.asked.append((name, value)) or True
 
-        return driver_functions(
-            {"set_touchpad_prop_send_events", "_set_touchpad_prop_send_events", "restore_touchpad_at_start"},
-            {
-                "touchpad_events_lock": threading.RLock(), "touchpad_switched_off": False,
-                "touchpad_off_file": RestoreFile(self.path),
-                "kwin_script": type("KWin", (), {"is_kde": staticmethod(lambda: kde)}),
-                "gsettings_failure_count": 0, "gsettings_max_failure_count": 3,
-                "qdbus_failure_count": 0, "qdbus_max_failure_count": 3,
-                "gsettingsSetTouchpadSendEvents": program("gsettings"),
-                "qdbusSetTouchpadEnabled": program("kwin"),
-            },
+        self.fresh_state()
+        set_state(touchpad_off_file=RestoreFile(self.path))
+        self.replace(
+            hardware,
+            kwin_script=type("KWin", (), {"is_kde": staticmethod(lambda: kde)}),
+            gsettingsSetTouchpadSendEvents=program("gsettings"),
+            qdbusSetTouchpadEnabled=program("kwin"),
         )
 
     def test_a_killed_run_is_undone_at_the_next_start(self):
-        killed = self.driver()
-        killed["set_touchpad_prop_send_events"](0)
-        self.assertTrue(killed["touchpad_switched_off"])
-        self.driver()["restore_touchpad_at_start"]()
+        self.start_driver()
+        hardware.set_touchpad_prop_send_events(0)
+        self.assertTrue(state.touchpad_switched_off)
+        self.start_driver()
+        hardware.restore_touchpad_at_start()
         self.assertEqual(self.asked, [("gsettings", 0), ("gsettings", 1)])
         self.assertFalse(os.path.exists(self.path))
 
     def test_a_touchpad_the_user_switched_off_stays_off(self):
-        driver = self.driver()
-        driver["set_touchpad_prop_send_events"](0)
-        driver["set_touchpad_prop_send_events"](1)
-        self.assertFalse(driver["touchpad_switched_off"])
+        self.start_driver()
+        hardware.set_touchpad_prop_send_events(0)
+        hardware.set_touchpad_prop_send_events(1)
+        self.assertFalse(state.touchpad_switched_off)
         self.asked.clear()
-        self.driver()["restore_touchpad_at_start"]()
+        self.start_driver()
+        hardware.restore_touchpad_at_start()
         self.assertEqual(self.asked, [])
 
     def test_kwin_is_asked_on_kde(self):
         # gsettings would succeed there too, and change nothing.
-        self.driver(kde=True)["set_touchpad_prop_send_events"](0)
+        self.start_driver(kde=True)
+        hardware.set_touchpad_prop_send_events(0)
         self.assertEqual(self.asked, [("kwin", 0)])
 
 

@@ -1,6 +1,6 @@
 """Profile contexts: variants of an application's profile by window title and by
 the mode the linked application reports. Schema, legacy adapter, profile text
-and the driver's selection (the state functions extracted from dialpad.py)."""
+and the driver's selection."""
 
 import json
 import os
@@ -16,8 +16,10 @@ from config.profile_share import PROFILE_FORMAT, ProfileTextError, profiles_from
 from config.schema import (  # noqa: E402
     CONTEXT_TITLE_MAX, CONTEXTS_MAX, DialPadConfig, MacroStep, Profile, ProfileContext, SpaceMouseAction,
     SpaceMouseButton, StepType, _decoder, _encoder, config_from_text, context_title_error, matching_context,
-    merge_spacemouse_layers, shell_commands, spacemouse_binds,
+    shell_commands,
 )
+from driver import dial, profile, publish, remote, spacemouse, window  # noqa: E402
+from driver.state import state  # noqa: E402
 from tests.test_driver_control import DriverCase  # noqa: E402
 
 
@@ -327,132 +329,132 @@ class DriverContextTest(DriverCase):
             ],
         )
         self.config.profiles.append(self.blender)
-        self.driver["gui_config"] = self.config
-        self.driver["app_shortcuts"] = shortcuts_from_config(self.config)
+        state.gui_config = self.config
+        state.app_shortcuts = shortcuts_from_config(self.config)
         self.link = FakeLink()
-        self.driver["app_link"] = self.link
-        self.driver["window_was_changed"](self.BLENDER)
+        state.app_link = self.link
+        window.window_was_changed(self.BLENDER)
 
     def state(self):
-        return self.driver["driver_state"]()
+        return publish.driver_state()
 
     def push(self, app, title):
-        self.driver["on_dbus_active_window"](app, title)
+        remote.on_dbus_active_window(app, title)
         self.process()
 
     def test_no_condition_met_is_the_plain_profile(self):
-        self.assertEqual(self.driver["app_name"], "org.blender.Blender.desktop")
-        self.assertEqual(self.driver["context_name"], "")
+        self.assertEqual(state.app_name, "org.blender.Blender.desktop")
+        self.assertEqual(state.context_name, "")
         self.assertEqual(self.state()["context"], "")
-        self.assertEqual(self.driver["multi_app_mode_titles"][:2], [zoom_wheel().title, volume().title])
+        self.assertEqual(state.multi_app_mode_titles[:2], [zoom_wheel().title, volume().title])
 
     def test_the_mode_of_the_linked_application_selects_a_context(self):
         self.link.context = {"mode": "EDIT_MESH", "label": "Edit Mesh", "detail": "Vertex"}
-        self.driver["on_app_link_change"]("context")
-        self.assertTrue(self.driver["pending_context_refresh"])
+        remote.on_app_link_change("context")
+        self.assertTrue(state.pending_context_refresh)
         self.process()
-        self.assertEqual(self.driver["context_name"], "Edit")
+        self.assertEqual(state.context_name, "Edit")
         self.assertEqual(self.state()["context"], "Edit")
         self.assertEqual(self.state()["app_context"]["label"], "Edit Mesh")
-        self.assertEqual(self.driver["multi_app_mode_titles"][:2], [tracks().title, volume().title])
-        self.assertEqual(self.driver["profile_meta"]()["context"], "Edit")
+        self.assertEqual(state.multi_app_mode_titles[:2], [tracks().title, volume().title])
+        self.assertEqual(profile.profile_meta()["context"], "Edit")
         # Back to object mode: the plain profile.
         self.link.context = {"mode": "OBJECT", "label": "Object Mode", "detail": ""}
-        self.driver["on_app_link_change"]("context")
+        remote.on_app_link_change("context")
         self.process()
-        self.assertEqual(self.driver["context_name"], "")
-        self.assertEqual(self.driver["multi_app_mode_titles"][:2], [zoom_wheel().title, volume().title])
-        self.assertNotIn("context", self.driver["profile_meta"]())
+        self.assertEqual(state.context_name, "")
+        self.assertEqual(state.multi_app_mode_titles[:2], [zoom_wheel().title, volume().title])
+        self.assertNotIn("context", profile.profile_meta())
 
     def test_the_title_comes_with_a_push_and_can_change_inside_the_same_window(self):
         self.push(self.BLENDER, "User Manual - Blender")
-        self.assertEqual(self.driver["context_name"], "Manual")
+        self.assertEqual(state.context_name, "Manual")
         self.push(self.BLENDER, "Cube.blend - Blender")
-        self.assertEqual(self.driver["context_name"], "")
-        self.assertEqual(self.driver["pushed_window_title"], "Cube.blend - Blender")
+        self.assertEqual(state.context_name, "")
+        self.assertEqual(state.pushed_window_title, "Cube.blend - Blender")
 
     def test_a_push_waits_for_a_finger_on_the_dial(self):
-        self.driver["on_dbus_active_window"](self.BLENDER, "manual")
+        remote.on_dbus_active_window(self.BLENDER, "manual")
         self.process(gesture_idle=False)
-        self.assertEqual(self.driver["context_name"], "")
+        self.assertEqual(state.context_name, "")
         self.process()
-        self.assertEqual(self.driver["context_name"], "Manual")
+        self.assertEqual(state.context_name, "Manual")
 
     def test_an_application_change_without_title_goes_back_to_the_polled_one(self):
         self.push(self.BLENDER, "manual")
-        self.assertEqual(self.driver["context_name"], "Manual")
-        self.driver["window_title"] = "something else"
-        self.driver["on_dbus_active_application"](self.BLENDER)
+        self.assertEqual(state.context_name, "Manual")
+        state.window_title = "something else"
+        remote.on_dbus_active_application(self.BLENDER)
         self.process()
-        self.assertIsNone(self.driver["pushed_window_title"])
-        self.assertEqual(self.driver["context_name"], "")
+        self.assertIsNone(state.pushed_window_title)
+        self.assertEqual(state.context_name, "")
 
     def test_the_first_matching_context_wins(self):
         self.link.context = {"mode": "SCULPT", "label": "", "detail": ""}
         self.push(self.BLENDER, "Manual")
-        self.assertEqual(self.driver["context_name"], "Sculpt")
+        self.assertEqual(state.context_name, "Sculpt")
 
     def test_other_applications_have_no_contexts(self):
         self.link.context = {"mode": "EDIT_MESH", "label": "", "detail": ""}
         self.push("org.kde.krita.desktop", "manual")
-        self.assertEqual(self.driver["app_name"], "org.kde.krita.desktop")
-        self.assertEqual(self.driver["context_name"], "")
+        self.assertEqual(state.app_name, "org.kde.krita.desktop")
+        self.assertEqual(state.context_name, "")
 
     def test_the_context_buttons_are_the_ones_in_force(self):
         def types():
-            return {key: button.press.type for key, button in self.driver["spacemouse_effective_buttons"]().items()
+            return {key: button.press.type for key, button in spacemouse.spacemouse_effective_buttons().items()
                     if key in ("1", "2")}
 
         self.assertEqual(types(), {"1": "dial", "2": "modifier"})
-        plain_meta = self.driver["profile_meta"]()
+        plain_meta = profile.profile_meta()
         self.link.context = {"mode": "EDIT_MESH"}
-        self.driver["on_app_link_change"]("context")
+        remote.on_app_link_change("context")
         self.process()
         self.assertEqual(types(), {"1": "select", "2": "modifier"})
         # D2 re-syncs hidden buttons and ends latched layers when this object changes.
-        self.assertIsNot(self.driver["profile_meta"](), plain_meta)
+        self.assertIsNot(profile.profile_meta(), plain_meta)
         self.link.context = {"mode": "SCULPT"}
-        self.driver["on_app_link_change"]("context")
+        remote.on_app_link_change("context")
         self.process()
         self.assertEqual(types(), {"1": "dial", "2": "back"})
 
     def test_a_context_with_the_same_menu_keeps_the_selected_function(self):
-        self.driver["dialpad"] = True
-        self.driver["title"] = zoom_wheel().title
-        self.driver["select_multifunction_segment"]()
-        self.assertTrue(self.driver["center_activated"])
+        state.dialpad = True
+        state.title = zoom_wheel().title
+        dial.select_multifunction_segment()
+        self.assertTrue(state.center_activated)
         self.link.context = {"mode": "SCULPT"}
-        self.driver["on_app_link_change"]("context")
+        remote.on_app_link_change("context")
         self.process()
-        self.assertEqual(self.driver["context_name"], "Sculpt")
-        self.assertTrue(self.driver["center_activated"])
-        self.assertEqual(self.driver["title"], zoom_wheel().title)
+        self.assertEqual(state.context_name, "Sculpt")
+        self.assertTrue(state.center_activated)
+        self.assertEqual(state.title, zoom_wheel().title)
 
     def test_a_context_with_another_menu_returns_to_it(self):
-        self.driver["dialpad"] = True
-        self.driver["title"] = zoom_wheel().title
-        self.driver["select_multifunction_segment"]()
+        state.dialpad = True
+        state.title = zoom_wheel().title
+        dial.select_multifunction_segment()
         self.link.context = {"mode": "EDIT_MESH"}
-        self.driver["on_app_link_change"]("context")
+        remote.on_app_link_change("context")
         self.process()
-        self.assertFalse(self.driver["center_activated"])
+        self.assertFalse(state.center_activated)
 
     def test_the_last_function_is_remembered_per_context(self):
-        self.driver["dialpad"] = True
-        self.driver["title"] = zoom_wheel().title
-        self.driver["select_multifunction_segment"]()
-        remembered = self.driver["last_function_by_app"]
+        state.dialpad = True
+        state.title = zoom_wheel().title
+        dial.select_multifunction_segment()
+        remembered = state.last_function_by_app
         self.assertIn("org.blender.Blender.desktop", remembered)
         self.link.context = {"mode": "SCULPT"}
-        self.driver["on_app_link_change"]("context")
+        remote.on_app_link_change("context")
         self.process()
-        self.driver["title"] = volume().title
-        self.driver["select_multifunction_segment"]()
+        state.title = volume().title
+        dial.select_multifunction_segment()
         self.assertIn(("org.blender.Blender.desktop", "Sculpt"), remembered)
         self.assertEqual(remembered["org.blender.Blender.desktop"][1], zoom_wheel().title)
 
     def test_link_changes_are_published(self):
-        self.driver["on_app_link_change"]("hello")
+        remote.on_app_link_change("hello")
         self.assertTrue(self.states)
 
 
@@ -472,41 +474,39 @@ class ButtonsOnlyProfileTest(DriverCase):
             name="Blender", app_id="org.blender.Blender.desktop", spacemouse_motion={"sensitivity": 2.0},
             contexts=[ProfileContext("Edit", app_modes=["EDIT_MESH"])],
         ))
-        self.driver["gui_config"] = self.config
-        self.driver["spacemouse_binds"] = spacemouse_binds
-        self.driver["merge_spacemouse_layers"] = merge_spacemouse_layers
-        self.driver["app_shortcuts"] = shortcuts_from_config(self.config)
+        state.gui_config = self.config
+        state.app_shortcuts = shortcuts_from_config(self.config)
         self.link = FakeLink()
-        self.driver["app_link"] = self.link
-        self.driver["window_was_changed"]("none")
+        state.app_link = self.link
+        window.window_was_changed("none")
 
     def in_blender(self, mode):
         self.link.context = {"mode": mode}
-        self.driver["window_was_changed"](self.BLENDER)
+        window.window_was_changed(self.BLENDER)
         self.process()
 
     def test_the_default_profiles_buttons_do_not_leak(self):
-        self.driver["window_was_changed"]("none")
-        self.assertEqual(self.driver["spacemouse_effective_buttons"]()["1"].press.type, "macro")
-        self.assertIn(9, self.driver["spacemouse_bound_buttons"]())
+        window.window_was_changed("none")
+        self.assertEqual(spacemouse.spacemouse_effective_buttons()["1"].press.type, "macro")
+        self.assertIn(9, spacemouse.spacemouse_bound_buttons())
         for mode in ("OBJECT", "EDIT_MESH"):  # without and with the context matching
             with self.subTest(mode=mode):
                 self.in_blender(mode)
-                self.assertEqual(self.driver["context_name"], "Edit" if mode == "EDIT_MESH" else "")
-                buttons = self.driver["spacemouse_effective_buttons"]()
+                self.assertEqual(state.context_name, "Edit" if mode == "EDIT_MESH" else "")
+                buttons = spacemouse.spacemouse_effective_buttons()
                 self.assertEqual(buttons["1"].press.type, "select")  # the global map's
                 self.assertNotIn("9", buttons)
-                self.assertNotIn(9, self.driver["spacemouse_bound_buttons"]())
-                meta = self.driver["profile_meta"]()
+                self.assertNotIn(9, spacemouse.spacemouse_bound_buttons())
+                meta = profile.profile_meta()
                 self.assertEqual(meta["name"], "Blender")
                 self.assertEqual(meta["spacemouse_motion"], {"sensitivity": 2.0})
                 for key in ("spacemouse_buttons", "spacemouse_layers", "screen"):
                     self.assertNotIn(key, meta)
-        self.assertEqual(self.driver["spacemouse_effective_buttons"]("Default layer"), self.driver["spacemouse_effective_buttons"]())
+        self.assertEqual(spacemouse.spacemouse_effective_buttons("Default layer"), spacemouse.spacemouse_effective_buttons())
 
 
 class FakeLink:
-    """What dialpad.py asks of the app link server."""
+    """What the driver asks of the app link server."""
 
     def __init__(self):
         self.context = {}

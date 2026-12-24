@@ -31,7 +31,7 @@ jobs:
       - name: Syntax checks
         run: |
           python3 -c "import ast; ast.parse(open('dialpad.py').read())"
-          python3 -m compileall -q config config_app desktop overlay tools dialpad_dbus.py
+          python3 -m compileall -q config config_app desktop driver overlay tools dialpad_dbus.py
           bash -n install*.sh uninstall.sh
 
       # The settings pictures show the apps installed on the desktop that

@@ -2,25 +2,24 @@
 state machine, the configuration section and the driver's centre decision,
 without hardware."""
 
-import ast
 import math
 import os
 import sys
-import threading
 import types
 import unittest
 
-from libevdev import EV_KEY, EV_REL, InputEvent, device
+from libevdev import EV_KEY, EV_REL, InputEvent
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from config.schema import DialPadConfig, MouseConfig, _decoder, _encoder  # noqa: E402
-from dial_gesture import RotationTracker, slice_index, touch_angle  # noqa: E402
+from dial_gesture import touch_angle  # noqa: E402
+from driver import actions, dial, loops, profile, publish, sources, updates  # noqa: E402
+from driver.state import state  # noqa: E402
 from mouse_dial import CLOCKWISE, COUNTERCLOCKWISE, MouseDial, MousePointer, find_mouse, has_bit  # noqa: E402
-import test_driver_state  # noqa: E402
-from test_driver_state import last_state  # noqa: E402
+from tests.driver_case import DriverTestCase, set_state  # noqa: E402
+from tests.test_driver_state import MenuCase, last_state  # noqa: E402
 
 KEY_3 = 4
 KEY_F13 = 183
@@ -391,18 +390,16 @@ class MouseConfigTest(unittest.TestCase):
         self.assertEqual(_decoder(data, DialPadConfig).mouse.toggle_key, "KEY_F13")
 
 
-class MouseDriverTest(unittest.TestCase):
+class MouseDriverTest(MenuCase):
     """What the mouse loop does with the actions, through the driver's state
     functions (the same ones the touch loop uses)."""
 
-    setUp = test_driver_state.DriverStateTest.setUp
-    focus = test_driver_state.DriverStateTest.focus
-
     def prepare(self, app_id):
         self.rotations, self.center_runs = [], []
-        self.driver.update(
-            center_hold_time=0.5,
-            shortcut_has_scroll_action=lambda _shortcuts, direction: direction == "clockwise",
+        set_state(center_hold_time=0.5)
+        self.replace(profile, shortcut_has_scroll_action=lambda _shortcuts, direction: direction == "clockwise")
+        self.replace(
+            actions,
             run_rotation_action=lambda *args: self.rotations.append(args),
             run_function_center_action=lambda *args: self.center_runs.append(("function", args[2])),
             run_center_action=lambda *args: self.center_runs.append(("single", args[3])),
@@ -416,44 +413,44 @@ class MouseDriverTest(unittest.TestCase):
 
     def test_wheel_steps_round_the_menu_and_wraps(self):
         self.prepare("org.kde.krita.desktop")  # Zoom, Volume and two empty sectors
-        rotate = self.driver["rotate_dial"]
-        self.assertIsNone(self.driver["title"])
+        rotate = dial.rotate_dial
+        self.assertIsNone(state.title)
         rotate("clockwise")
-        self.assertEqual(self.driver["title"], "Zoom")
+        self.assertEqual(state.title, "Zoom")
         self.assertEqual(last_state(self.sent)["titles"][:2], ["Zoom", "Volume"])
         self.assertEqual(last_state(self.sent)["title"], "Zoom")
         rotate("clockwise")
-        self.assertEqual(self.driver["title"], "Volume")
+        self.assertEqual(state.title, "Volume")
         rotate("clockwise")
-        self.assertEqual(self.driver["title"], "Zoom")
+        self.assertEqual(state.title, "Zoom")
         rotate("counterclockwise")
-        self.assertEqual(self.driver["title"], "Volume")
-        self.assertFalse(self.driver["center_activated"])
+        self.assertEqual(state.title, "Volume")
+        self.assertFalse(state.center_activated)
 
     def test_first_step_back_starts_at_the_last_entry(self):
         self.prepare("org.kde.krita.desktop")
-        self.driver["rotate_dial"]("counterclockwise")
-        self.assertEqual(self.driver["title"], "Volume")
+        dial.rotate_dial("counterclockwise")
+        self.assertEqual(state.title, "Volume")
 
     def test_wheel_moves_the_highlight_of_an_open_list(self):
         self.prepare("org.gnome.Nautilus.desktop")
-        self.driver["title"] = "Display"
-        self.driver["select_multifunction_segment"]()
-        self.assertEqual(self.driver["title"], "Brightness")
-        self.driver["rotate_dial"]("clockwise")
-        self.assertEqual(self.driver["title"], "Mute")
-        self.driver["rotate_dial"]("clockwise")
-        self.driver["rotate_dial"]("clockwise")
-        self.assertEqual(self.driver["title"], "Volume")  # stops at the end
-        self.driver["rotate_dial"]("counterclockwise")
-        self.assertEqual(self.driver["title"], "Mute")
+        state.title = "Display"
+        dial.select_multifunction_segment()
+        self.assertEqual(state.title, "Brightness")
+        dial.rotate_dial("clockwise")
+        self.assertEqual(state.title, "Mute")
+        dial.rotate_dial("clockwise")
+        dial.rotate_dial("clockwise")
+        self.assertEqual(state.title, "Volume")  # stops at the end
+        dial.rotate_dial("counterclockwise")
+        self.assertEqual(state.title, "Mute")
 
     def test_wheel_turns_the_selected_function(self):
         self.prepare("org.kde.krita.desktop")
-        self.driver["enter_function"]("Zoom")
+        dial.enter_function("Zoom")
         self.queued.clear()
-        self.driver["rotate_dial"]("clockwise")
-        self.driver["rotate_dial"]("counterclockwise")
+        dial.rotate_dial("clockwise")
+        dial.rotate_dial("counterclockwise")
         self.run_queue()
         self.assertEqual([(args[1], args[4], args[5]) for args in self.rotations],
                          [("clockwise", "Zoom", True), ("counterclockwise", "Zoom", True)])
@@ -462,90 +459,82 @@ class MouseDriverTest(unittest.TestCase):
 
     def test_wheel_in_single_function_mode(self):
         self.prepare("mpv.desktop")
-        self.assertEqual(self.driver["title"], "Volume")
+        self.assertEqual(state.title, "Volume")
         self.queued.clear()
-        self.driver["rotate_dial"]("clockwise")
+        dial.rotate_dial("clockwise")
         self.run_queue()
         self.assertEqual([(args[1], args[4]) for args in self.rotations], [("clockwise", "Volume")])
 
     def test_sector_highlight_is_a_finger_slice(self):
         self.prepare("org.kde.krita.desktop")
-        self.driver["highlight_menu_slice"](1)
-        self.assertEqual(self.driver["title"], "Volume")
+        dial.highlight_menu_slice(1)
+        self.assertEqual(state.title, "Volume")
         self.assertEqual(last_state(self.sent)["title"], "Volume")
-        self.driver["highlight_menu_slice"](3)  # an empty sector
-        self.assertIsNone(self.driver["title"])
-        self.driver["highlight_menu_slice"](9)
-        self.assertIsNone(self.driver["title"])
+        dial.highlight_menu_slice(3)  # an empty sector
+        self.assertIsNone(state.title)
+        dial.highlight_menu_slice(9)
+        self.assertIsNone(state.title)
 
     def test_angle_in_a_function_crosses_the_threshold_into_an_action(self):
-        from dial_gesture import RotationTracker, scroll_acceleration_multiplier
+        from dial_gesture import RotationTracker
 
         self.prepare("org.kde.krita.desktop")
         clock = [100.0]
-        self.driver.update(
-            time=lambda: clock[0], default_treshold=90, socket_send_progress_above_treshold=120,
-            SCROLL_TRIGGER_DEGREES=15, scroll_acceleration_multiplier=scroll_acceleration_multiplier,
-        )
-        self.driver["enter_function"]("Zoom")
+        self.replace_everywhere(time=lambda: clock[0])
+        set_state(default_treshold=90, socket_send_progress_above_treshold=120)
+        dial.enter_function("Zoom")
         self.queued.clear()
         rotation = RotationTracker(3, 30)
-        self.driver["turn_selected_function"](rotation, 0.0)
+        dial.turn_selected_function(rotation, 0.0)
         clock[0] += 1.0
-        self.driver["turn_selected_function"](rotation, 40.0)
+        dial.turn_selected_function(rotation, 40.0)
         self.run_queue()
         self.assertEqual([(args[1], args[4]) for args in self.rotations], [("clockwise", "Zoom")])
 
     def test_middle_button_tap_selects_in_the_menu(self):
         self.prepare("org.kde.krita.desktop")
-        self.driver["title"] = "Zoom"
-        self.driver["release_center"](0.1, False)
-        self.assertTrue(self.driver["center_activated"])
-        self.assertEqual(self.driver["title"], "Zoom")
+        state.title = "Zoom"
+        dial.release_center(0.1, False)
+        self.assertTrue(state.center_activated)
+        self.assertEqual(state.title, "Zoom")
 
     def test_middle_button_tap_in_a_function_runs_its_centre_action(self):
         self.prepare("org.kde.krita.desktop")
-        self.driver["enter_function"]("Zoom")
+        dial.enter_function("Zoom")
         self.queued.clear()
-        self.driver["release_center"](0.1, False)
+        dial.release_center(0.1, False)
         self.run_queue()
         self.assertEqual(self.center_runs, [("function", "Zoom")])
-        self.assertTrue(self.driver["center_activated"])
+        self.assertTrue(state.center_activated)
 
     def test_long_middle_press_or_hold_goes_back(self):
         self.prepare("org.kde.krita.desktop")
-        self.driver["enter_function"]("Zoom")
-        self.driver["release_center"](0.9, False)
-        self.assertFalse(self.driver["center_activated"])
+        dial.enter_function("Zoom")
+        dial.release_center(0.9, False)
+        self.assertFalse(state.center_activated)
         self.assertEqual(last_state(self.sent)["title"], "Menu")
         # The hold already went back: the release does nothing more.
-        self.driver["enter_function"]("Zoom")
-        self.driver["release_center"](0.9, True)
-        self.assertTrue(self.driver["center_activated"])
+        dial.enter_function("Zoom")
+        dial.release_center(0.9, True)
+        self.assertTrue(state.center_activated)
 
     def test_single_function_centre(self):
         self.prepare("mpv.desktop")
         self.queued.clear()
-        self.driver["release_center"](0.1, False)
+        dial.release_center(0.1, False)
         self.run_queue()
         self.assertEqual(self.center_runs, [("single", "Volume")])
 
     def test_menu_shows_again_after_the_gesture(self):
         self.prepare("org.kde.krita.desktop")
-        self.driver["title"] = "Zoom"
-        self.driver["show_menu_after_gesture"]()
+        state.title = "Zoom"
+        dial.show_menu_after_gesture()
         self.assertEqual(last_state(self.sent)["title"], "Menu")
         self.sent.clear()
-        self.driver["enter_function"]("Zoom")
+        dial.enter_function("Zoom")
         self.sent.clear()
-        self.driver["show_menu_after_gesture"]()
+        dial.show_menu_after_gesture()
         self.assertEqual(self.sent, [])
-
-
-MOUSE_FUNCTIONS = {
-    "mouse_toggle_key", "set_mouse_grab", "close_mouse", "listen_input_sources", "go_back",
-}
-MOUSE_CLASSES = {"CenterGesture", "InputSource", "MouseSource"}
 
 
 def rel(code, value):
@@ -587,57 +576,41 @@ def key(code, value):
     return InputEvent(code, value)
 
 
-class MouseLoopTest(unittest.TestCase):
+class MouseLoopTest(DriverTestCase):
     """listen_input_sources() with a scripted select(): each step feeds events,
     the loop runs one pass, and the step's checks look at the result."""
 
     def setUp(self):
-        with open(os.path.join(ROOT, "dialpad.py"), encoding="utf-8") as source:
-            tree = ast.parse(source.read())
-        functions = [
-            node for node in tree.body
-            if (isinstance(node, ast.FunctionDef) and node.name in MOUSE_FUNCTIONS)
-            or (isinstance(node, ast.ClassDef) and node.name in MOUSE_CLASSES)
-        ]
-        self.assertEqual({node.name for node in functions}, MOUSE_FUNCTIONS | MOUSE_CLASSES)
+        super().setUp()
         self.calls, self.sent, self.steps, self.failures = [], [], [], []
         self.clock = 1000.0
         self.mouse = FakeMouse(self.calls)
-        noop = staticmethod(lambda *a, **k: None)
-        namespace = {
-            "EV_KEY": EV_KEY, "EV_REL": EV_REL, "device": device,
-            "MouseDial": MouseDial, "time": lambda: self.clock, "sleep": self.sleep,
-            "select": types.SimpleNamespace(select=self.select),
-            "log": type("Log", (), {"info": noop, "debug": noop, "warning": noop, "error": noop, "exception": noop})(),
-            "gui_config": types.SimpleNamespace(mouse=MouseConfig()),
-            "MousePointer": MousePointer, "RotationTracker": RotationTracker, "slice_index": slice_index,
-            "SUBMENU_STEP_DEGREES": 30, "slices_minimum_count": 4, "angle_hysteresis": 3,
-            "multi_app_mode_titles": ["Zoom", "Volume", None, None],
-            "profile_float": lambda _key: 1.0,
-            "show_pointer_enabled": lambda: True,
-            "send_details": lambda **details: self.sent.append({"details": details}),
-            "highlight_menu_slice": lambda index: self.calls.append(("slice", index)),
-            "move_submenu_highlight": lambda direction: self.calls.append(("list", direction)),
-            "turn_selected_function": self.turn_selected_function,
-            "mouse_lock": threading.Lock(),
-            "mouse_device": self.mouse, "mouse_file": FakeFile(), "mouse_grabbed": False,
-            "MOUSE_RETRY_SECONDS": 2, "MOUSE_POLL_SECONDS": 0.05,
-            "stop_threads": False, "last_event_time": 0,
-            "dialpad": False, "title": None, "center_activated": False, "treshold": None,
-            "multi_app_mode": True, "submenu": None, "center_hold_time": 0.5,
-            "overlay_enabled": lambda: True,
-            "send_to_socket": self.sent.append,
-            "process_pending_driver_updates": lambda gesture_idle=True: None,
-            "toggle_top_right_icon": self.toggle,
-            "rotate_dial": lambda direction: self.calls.append(("rotate", direction)),
-            "release_center": lambda duration, hold_fired: self.calls.append(("release", hold_fired)),
-            "leave_function": lambda: self.calls.append("leave"),
-            "show_menu_after_gesture": lambda: self.calls.append("menu"),
-            "open_mouse": lambda _code: False,
-            "mouse_mode": True, "spacemouse_mode": False, "input_sources": [],
-        }
-        exec(compile(ast.Module(body=functions, type_ignores=[]), "dialpad.py", "exec"), namespace)
-        self.driver = namespace
+        set_state(gui_config=types.SimpleNamespace(mouse=MouseConfig()), mouse_mode=True, angle_hysteresis=3,
+                  multi_app_mode=True, multi_app_mode_titles=["Zoom", "Volume", None, None],
+                  mouse_device=self.mouse, mouse_file=FakeFile())
+        self.replace_everywhere(time=lambda: self.clock, sleep=self.sleep)
+        self.replace(loops, select=types.SimpleNamespace(select=self.select))
+        self.replace(sources, open_mouse=lambda _code: False)
+        self.replace(updates, process_pending_driver_updates=lambda gesture_idle=True: None)
+        self.replace(profile, profile_float=lambda _key: 1.0)
+        self.replace(
+            publish,
+            show_pointer_enabled=lambda: True,
+            overlay_enabled=lambda: True,
+            send_details=lambda **details: self.sent.append({"details": details}),
+            send_to_socket=self.sent.append,
+        )
+        self.replace(
+            dial,
+            highlight_menu_slice=lambda index: self.calls.append(("slice", index)),
+            move_submenu_highlight=lambda direction: self.calls.append(("list", direction)),
+            turn_selected_function=self.turn_selected_function,
+            toggle_top_right_icon=self.toggle,
+            rotate_dial=lambda direction: self.calls.append(("rotate", direction)),
+            release_center=lambda duration, hold_fired: self.calls.append(("release", hold_fired)),
+            leave_function=lambda: self.calls.append("leave"),
+            show_menu_after_gesture=lambda: self.calls.append("menu"),
+        )
 
     def turn_selected_function(self, rotation, angle):
         """Like the driver's: the tracker counts the turn; records whether it started afresh."""
@@ -647,7 +620,7 @@ class MouseLoopTest(unittest.TestCase):
 
     def toggle(self, current):
         self.calls.append("toggle")
-        self.driver["dialpad"] = not current
+        state.dialpad = not current
 
     def sleep(self, seconds):
         self.clock += seconds
@@ -655,7 +628,7 @@ class MouseLoopTest(unittest.TestCase):
     def select(self, _read, _write, _error, timeout):
         self.clock += timeout
         if not self.steps:
-            self.driver["stop_threads"] = True
+            state.stop_threads = True
             return [], [], []
         step = self.steps.pop(0)
         try:
@@ -663,11 +636,11 @@ class MouseLoopTest(unittest.TestCase):
         except AssertionError as error:
             # The loop would log and swallow it: raise it from run_steps().
             self.failures.append(error)
-        return ([self.driver["mouse_file"]] if self.mouse.pending else []), [], []
+        return ([state.mouse_file] if self.mouse.pending else []), [], []
 
     def run_steps(self, *steps):
         self.steps = list(steps)
-        self.driver["listen_input_sources"]()
+        loops.listen_input_sources()
         if self.failures:
             raise self.failures[0]
 
@@ -694,9 +667,9 @@ class MouseLoopTest(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
     def test_middle_button_is_the_centre(self):
-        self.driver["dialpad"] = True
+        state.dialpad = True
         self.run_steps(
-            lambda: self.driver.update(title="Zoom"),
+            lambda: set_state(title="Zoom"),
             self.feed(key(EV_KEY.BTN_MIDDLE, 1)),
             lambda: self.assertEqual(self.sent[-1], {"input": "center", "value": 1, "title": "Zoom"}),
             self.feed(key(EV_KEY.BTN_MIDDLE, 0)),
@@ -705,10 +678,10 @@ class MouseLoopTest(unittest.TestCase):
         self.assertEqual(self.sent[-1], {"input": "center", "value": 0, "title": "Zoom"})
 
     def test_holding_the_middle_button_goes_back_once(self):
-        self.driver["dialpad"] = True
-        self.driver["center_hold_time"] = 0.0
+        state.dialpad = True
+        state.center_hold_time = 0.0
         self.run_steps(
-            lambda: self.driver.update(title="Zoom", center_activated=True),
+            lambda: set_state(title="Zoom", center_activated=True),
             self.feed(key(EV_KEY.BTN_MIDDLE, 1)),
             lambda: None,
             lambda: None,
@@ -719,16 +692,16 @@ class MouseLoopTest(unittest.TestCase):
 
     def test_dial_switched_over_dbus_grabs_and_releases_the_mouse(self):
         self.run_steps(
-            lambda: self.driver.update(dialpad=True),
+            lambda: set_state(dialpad=True),
             lambda: self.assertEqual(self.calls, ["grab"]),
-            lambda: self.driver.update(dialpad=False),
+            lambda: set_state(dialpad=False),
         )
         self.assertEqual(self.calls, ["grab", "ungrab"])
         self.assertEqual([p for p in self.sent if "touching" in p], [{"touching": True}, {"touching": False}])
 
     def test_toggle_off_with_the_key_releases_after_the_key(self):
-        self.driver["dialpad"] = True
-        self.driver["mouse_grabbed"] = True
+        state.dialpad = True
+        state.mouse_grabbed = True
         self.run_steps(
             self.feed(key(EV_KEY.KEY_F13, 1)),
             lambda: self.assertEqual(self.calls, ["toggle"]),
@@ -740,12 +713,12 @@ class MouseLoopTest(unittest.TestCase):
         again = FakeMouse(self.calls)
 
         def open_again(_code):
-            self.driver.update(mouse_device=again, mouse_file=FakeFile())
+            set_state(mouse_device=again, mouse_file=FakeFile())
             return True
 
-        self.driver["open_mouse"] = open_again
-        self.driver["dialpad"] = True
-        self.driver["mouse_grabbed"] = True
+        self.replace(sources, open_mouse=open_again)
+        state.dialpad = True
+        state.mouse_grabbed = True
 
         def unplug():
             self.mouse.gone = True
@@ -757,13 +730,13 @@ class MouseLoopTest(unittest.TestCase):
         )
         self.assertEqual(self.calls[0], "ungrab")
         # Searching again every two seconds finds it.
-        self.assertIs(self.driver["mouse_device"], again)
+        self.assertIs(state.mouse_device, again)
         self.assertGreaterEqual(self.clock, 1000.0 + 2)
 
     def test_left_click_selects_and_right_click_goes_back(self):
-        self.driver["dialpad"] = True
+        state.dialpad = True
         self.run_steps(
-            lambda: self.driver.update(title="Zoom", center_activated=True, submenu=None),
+            lambda: set_state(title="Zoom", center_activated=True, submenu=None),
             self.feed(key(EV_KEY.BTN_LEFT, 1)),
             lambda: self.assertEqual(self.sent[-1], {"input": "center", "value": 1, "title": "Zoom"}),
             self.feed(key(EV_KEY.BTN_LEFT, 0)),
@@ -772,14 +745,14 @@ class MouseLoopTest(unittest.TestCase):
         self.assertEqual(self.calls, ["grab", ("release", False), "menu", "leave"])
 
     def test_right_click_in_the_plain_menu_does_nothing(self):
-        self.driver["dialpad"] = True
+        state.dialpad = True
         self.run_steps(self.feed(key(EV_KEY.BTN_RIGHT, 1)))
         self.assertNotIn("leave", self.calls)
 
     def test_right_click_in_a_list_goes_back(self):
-        self.driver["dialpad"] = True
+        state.dialpad = True
         self.run_steps(
-            lambda: self.driver.update(submenu="Display"),
+            lambda: set_state(submenu="Display"),
             self.feed(key(EV_KEY.BTN_RIGHT, 1)),
         )
         self.assertIn("leave", self.calls)
@@ -788,7 +761,7 @@ class MouseLoopTest(unittest.TestCase):
         return self.feed(rel(EV_REL.REL_X, dx), rel(EV_REL.REL_Y, dy))
 
     def test_motion_is_ignored_unless_switched_on(self):
-        self.driver["dialpad"] = True
+        state.dialpad = True
         self.run_steps(self.motion(0, -250))
         self.assertEqual([c for c in self.calls if c != "grab"], [])
 
@@ -799,8 +772,8 @@ class MouseLoopTest(unittest.TestCase):
         return [c for c in self.calls if isinstance(c, tuple) and c[0] == "turn"]
 
     def test_motion_highlights_the_sector_the_hand_moves_towards(self):
-        self.driver["gui_config"].mouse.motion = True
-        self.driver["dialpad"] = True
+        state.gui_config.mouse.motion = True
+        state.dialpad = True
         self.run_steps(
             self.motion(10, -10),   # too little travel: nothing
             self.motion(0, -150),   # straight up: sector 0
@@ -812,26 +785,26 @@ class MouseLoopTest(unittest.TestCase):
         self.assertTrue(pointers and pointers[0] >= 0)
 
     def test_nothing_happens_until_the_hand_has_travelled(self):
-        self.driver["gui_config"].mouse.motion = True
-        self.driver["gui_config"].mouse.motion_radius = 100  # 35 counts of travel
-        self.driver["dialpad"] = True
+        state.gui_config.mouse.motion = True
+        state.gui_config.mouse.motion_radius = 100  # 35 counts of travel
+        state.dialpad = True
         self.run_steps(self.motion(10, 10), self.motion(-5, 5))
         self.assertEqual([c for c in self.calls if c != "grab"], [])
         self.assertEqual([p for p in self.sent if "details" in p], [])
 
     def test_circling_turns_a_list_clockwise_and_back(self):
-        self.driver["gui_config"].mouse.motion = True
-        self.driver["dialpad"] = True
-        self.run_steps(lambda: self.driver.update(submenu="Display"), *self.circle_steps(100, 2))
+        state.gui_config.mouse.motion = True
+        state.dialpad = True
+        self.run_steps(lambda: set_state(submenu="Display"), *self.circle_steps(100, 2))
         moves = [c[1] for c in self.calls if isinstance(c, tuple) and c[0] == "list"]
         self.assertGreaterEqual(len(moves), 10)
         self.assertEqual(set(moves), {"clockwise"})
 
     def test_circling_turns_the_selected_function_once_per_lap(self):
-        self.driver["gui_config"].mouse.motion = True
-        self.driver["dialpad"] = True
+        state.gui_config.mouse.motion = True
+        state.dialpad = True
         self.run_steps(
-            lambda: self.driver.update(title="Zoom", center_activated=True, submenu=None),
+            lambda: set_state(title="Zoom", center_activated=True, submenu=None),
             *self.circle_steps(100, 3),
         )
         turns = self.turns()
@@ -842,19 +815,19 @@ class MouseLoopTest(unittest.TestCase):
         self.assertEqual([t[2] for t in turns].count(True), 1)  # only the first call starts afresh
 
     def test_circling_the_other_way_turns_back(self):
-        self.driver["gui_config"].mouse.motion = True
-        self.driver["dialpad"] = True
+        state.gui_config.mouse.motion = True
+        state.dialpad = True
         self.run_steps(
-            lambda: self.driver.update(title="Zoom", center_activated=True, submenu=None),
+            lambda: set_state(title="Zoom", center_activated=True, submenu=None),
             *self.circle_steps(100, 2, clockwise=False),
         )
         self.assertEqual({t[3] for t in self.turns() if t[3]}, {"counterclockwise"})
 
     def test_reversing_a_stroke_starts_the_tracker_again_and_fires_nothing(self):
-        self.driver["gui_config"].mouse.motion = True
-        self.driver["dialpad"] = True
+        state.gui_config.mouse.motion = True
+        state.dialpad = True
         self.run_steps(
-            lambda: self.driver.update(title="Zoom", center_activated=True, submenu=None),
+            lambda: set_state(title="Zoom", center_activated=True, submenu=None),
             *[self.motion(20, 0) for _ in range(10)],
             *[self.motion(-20, 0) for _ in range(15)],
         )
@@ -864,22 +837,22 @@ class MouseLoopTest(unittest.TestCase):
         self.assertEqual(turns[-1][1], 270)
 
     def test_the_heading_starts_again_after_entering_a_function(self):
-        self.driver["gui_config"].mouse.motion = True
-        self.driver["dialpad"] = True
+        state.gui_config.mouse.motion = True
+        state.dialpad = True
         self.run_steps(
             self.motion(0, -250),
-            lambda: self.driver.update(title="Zoom", center_activated=True),
+            lambda: set_state(title="Zoom", center_activated=True),
             self.motion(0, 20),  # too little travel since: no angle
         )
         self.assertEqual(self.turns(), [])
 
     def test_unknown_toggle_key_falls_back_to_f13(self):
-        self.driver["gui_config"].mouse.toggle_key = "KEY_NO_SUCH_KEY"
-        self.assertEqual(self.driver["mouse_toggle_key"](), EV_KEY.KEY_F13)
-        self.driver["gui_config"].mouse.toggle_key = "KEY_3"
-        self.assertEqual(self.driver["mouse_toggle_key"](), EV_KEY.KEY_3)
-        self.driver["gui_config"].mouse.toggle_key = "BTN_LEFT"
-        self.assertEqual(self.driver["mouse_toggle_key"](), EV_KEY.BTN_LEFT)
+        state.gui_config.mouse.toggle_key = "KEY_NO_SUCH_KEY"
+        self.assertEqual(sources.mouse_toggle_key(), EV_KEY.KEY_F13)
+        state.gui_config.mouse.toggle_key = "KEY_3"
+        self.assertEqual(sources.mouse_toggle_key(), EV_KEY.KEY_3)
+        state.gui_config.mouse.toggle_key = "BTN_LEFT"
+        self.assertEqual(sources.mouse_toggle_key(), EV_KEY.BTN_LEFT)
 
 
 def EV_REL_WHEEL(value):

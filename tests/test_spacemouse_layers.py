@@ -19,11 +19,14 @@ from config.schema import (  # noqa: E402
     default_spacemouse_buttons, effective_motion, merge_spacemouse_layers, motion_rule, portable_config,
     Segment, shell_commands, spacemouse_hold_keys, spacemouse_macros, merge_portable, MacroStep, StepType,
 )
+from driver import publish, updates, window  # noqa: E402
+from driver.state import state  # noqa: E402
 from fake_spacenavd import FakeSpacenavd  # noqa: E402
 from spacemouse_dial import (  # noqa: E402
     ButtonMachine, LayerState, MotionSession, motion_neutral, motion_values,
 )
-from test_spacemouse_loop import SpaceMouseTestCase, axis, button  # noqa: E402
+from tests.driver_case import set_state  # noqa: E402
+from tests.test_spacemouse_loop import SpaceMouseTestCase, button  # noqa: E402
 
 
 def macro(*keys):
@@ -415,7 +418,7 @@ class LayerLoopTest(SpaceMouseTestCase):
 
     def macros(self):
         self.run_queue()
-        return [steps[0].keys for steps in self.state.macros]
+        return [steps[0].keys for steps in self.loop.macros]
 
     def base_buttons(self, mode):
         return {
@@ -465,10 +468,10 @@ class LayerLoopTest(SpaceMouseTestCase):
             lambda: self.deliver(server, button(4, True)),
             lambda: self.deliver(server, button(3, False)),
             lambda: None,
-            lambda: self.assertEqual(self.driver["spacemouse_target_keys"][0].name, "KEY_Z"),
+            lambda: self.assertEqual(state.spacemouse_target_keys[0].name, "KEY_Z"),
             lambda: self.deliver(server, button(4, False)),     # its release is the layer one's, not the base F5
             lambda: None,
-            lambda: self.assertEqual(self.driver["spacemouse_target_keys"], []),
+            lambda: self.assertEqual(state.spacemouse_target_keys, []),
         )
         self.assertEqual(self.macros(), [])
 
@@ -545,7 +548,7 @@ class LayerLoopTest(SpaceMouseTestCase):
             lambda: self.deliver(server, button(3, True)),
             lambda: self.deliver(server, button(3, False)),
             lambda: self.assertEqual(self.source().layers.active, "Fn"),
-            lambda: self.driver["window_was_changed"]("org.gnome.Nautilus.desktop"),
+            lambda: window.window_was_changed("org.gnome.Nautilus.desktop"),
             lambda: None,
             lambda: self.assertEqual(self.source().layers.active, ""),
         )
@@ -553,11 +556,11 @@ class LayerLoopTest(SpaceMouseTestCase):
     def test_toggle_stays_when_two_applications_share_the_default_profile(self):
         server = self.start(self.base_buttons("toggle"), self.LAYERS)
         self.run_steps(
-            lambda: self.driver["window_was_changed"]("org.example.One.desktop"),
+            lambda: window.window_was_changed("org.example.One.desktop"),
             lambda: None,
             lambda: self.deliver(server, button(3, True)),
             lambda: self.deliver(server, button(3, False)),
-            lambda: self.driver["window_was_changed"]("org.example.Two.desktop"),
+            lambda: window.window_was_changed("org.example.Two.desktop"),
             lambda: None,
             lambda: self.assertEqual(self.source().layers.active, "Fn"),
         )
@@ -566,7 +569,7 @@ class LayerLoopTest(SpaceMouseTestCase):
         server = self.start(self.base_buttons("hold"), self.LAYERS)
         self.run_steps(
             lambda: self.deliver(server, button(3, True)),
-            lambda: self.driver["window_was_changed"]("org.gnome.Nautilus.desktop"),
+            lambda: window.window_was_changed("org.gnome.Nautilus.desktop"),
             lambda: None,
             lambda: self.assertEqual(self.source().layers.active, "Fn"),
             lambda: self.deliver(server, button(3, False)),
@@ -608,13 +611,13 @@ class LayerLoopTest(SpaceMouseTestCase):
     def test_the_layer_does_not_end_a_menu_waiting_for_its_opener(self):
         server = self.start({"3": layer_button("Fn"), "4": macro("KEY_F5")}, self.LAYERS, **{})
         # The global map without the default: the menu button is bound here.
-        self.driver["gui_config"].spacemouse.buttons["0"] = SpaceMouseButton(press=SpaceMouseAction("dial"))
+        state.gui_config.spacemouse.buttons["0"] = SpaceMouseButton(press=SpaceMouseAction("dial"))
         self.run_steps(
             lambda: self.deliver(server, button(0, True)),
             lambda: self.deliver(server, button(0, False)),      # sticky menu
             lambda: self.deliver(server, button(3, True)),
             lambda: self.deliver(server, button(3, False)),
-            lambda: self.assertTrue(self.driver["dialpad"]),
+            lambda: self.assertTrue(state.dialpad),
             lambda: self.assertEqual(self.source().buttons.opener, 0),
         )
 
@@ -631,21 +634,21 @@ class LayerLoopTest(SpaceMouseTestCase):
         )
 
     def test_control_can_latch_a_layer_and_press_a_button_in_it(self):
-        server = self.start(self.base_buttons("latch"), self.LAYERS)
+        self.start(self.base_buttons("latch"), self.LAYERS)
         self.run_steps(
             lambda: None,
-            lambda: self.driver["apply_control"](("button", 3)),
+            lambda: updates.apply_control(("button", 3)),
             lambda: self.assertEqual(self.source().layers.active, "Fn"),
-            lambda: self.driver["apply_control"](("button", 4)),     # runs the layer's action
+            lambda: updates.apply_control(("button", 4)),     # runs the layer's action
             lambda: None,
         )
         self.assertEqual(self.macros(), [["KEY_F6"]])
 
     def test_control_cannot_hold_a_layer(self):
-        server = self.start(self.base_buttons("hold"), self.LAYERS)
+        self.start(self.base_buttons("hold"), self.LAYERS)
         self.run_steps(
             lambda: None,
-            lambda: self.driver["apply_control"](("button", 3)),
+            lambda: updates.apply_control(("button", 3)),
             lambda: self.assertEqual(self.source().layers.active, ""),
         )
 
@@ -658,7 +661,7 @@ class LayerLoopTest(SpaceMouseTestCase):
         self.run_steps(
             lambda: None,
             lambda: self.assertTrue({3, 40, 41} <= hidden()),
-            lambda: self.driver["window_was_changed"]("org.gnome.Nautilus.desktop"),
+            lambda: window.window_was_changed("org.gnome.Nautilus.desktop"),
             lambda: None,
             lambda: self.assertIn(40, hidden()),
             lambda: self.assertNotIn(41, hidden()),     # Krita's layer is not Nautilus'
@@ -679,13 +682,10 @@ class LayerLoopTest(SpaceMouseTestCase):
             lambda: self.deliver(server, button(3, False)),
             lambda: self.assertEqual(self.source().layers.active, "Fn"),
         )
-        driver = self.driver
-        driver.update(
-            config_status={"revision": "r"}, driver_state_publish_lock=__import__("threading").Lock(),
-        )
-        state = driver["driver_state"]()
-        self.assertEqual(state["layer"], "Fn")
-        self.assertEqual(state["motion"], {"sensitivity": 1.0, "rotation": True, "translation": True})
+        set_state(config_status={"revision": "r"})
+        shown = publish.driver_state()
+        self.assertEqual(shown["layer"], "Fn")
+        self.assertEqual(shown["motion"], {"sensitivity": 1.0, "rotation": True, "translation": True})
 
 
 class MotionLoopTest(SpaceMouseTestCase):
@@ -766,10 +766,10 @@ class MotionLoopTest(SpaceMouseTestCase):
             lambda: None,
             lambda: None,
             lambda: (self.assertAlmostEqual(server.sensitivity, 1.5, places=5), self.assertAxes(server, [0, 0, 0, 1, 1, 1])),
-            lambda: self.driver["window_was_changed"]("org.gnome.Nautilus.desktop"),
+            lambda: window.window_was_changed("org.gnome.Nautilus.desktop"),
             lambda: None,
             lambda: (self.assertAlmostEqual(server.sensitivity, 0.5, places=5), self.assertAxes(server, [1] * 6)),
-            lambda: self.driver["window_was_changed"]("org.example.Other.desktop"),    # the default profile: global only
+            lambda: window.window_was_changed("org.example.Other.desktop"),    # the default profile: global only
             lambda: None,
             lambda: (self.assertAlmostEqual(server.sensitivity, 1.5, places=5), self.assertAxes(server, [1] * 6)),
         )
@@ -783,7 +783,7 @@ class MotionLoopTest(SpaceMouseTestCase):
             lambda: None,
             lambda: self.assertAlmostEqual(server.sensitivity, 2.5, places=5),
             lambda: self.assertIsNotNone(self.saved()),
-            lambda: self.driver["window_was_changed"]("org.gnome.Nautilus.desktop"),
+            lambda: window.window_was_changed("org.gnome.Nautilus.desktop"),
             lambda: None,
             lambda: None,
             lambda: (
@@ -809,7 +809,7 @@ class MotionLoopTest(SpaceMouseTestCase):
             lambda: self.deliver(server, button(0, False)),
             lambda: None,
             lambda: (self.assertEqual(server.sensitivity, 0.0), self.assertAlmostEqual(self.saved()["sensitivity"], 2.0, places=5)),
-            lambda: self.driver["window_was_changed"]("org.gnome.Nautilus.desktop"),   # the profile changes while muted
+            lambda: window.window_was_changed("org.gnome.Nautilus.desktop"),   # the profile changes while muted
             lambda: None,
             lambda: (self.assertEqual(server.sensitivity, 0.0), self.assertAlmostEqual(self.saved()["sensitivity"], 3.0, places=5)),
             lambda: self.deliver(server, button(0, True)),     # the dial off
@@ -827,7 +827,7 @@ class MotionLoopTest(SpaceMouseTestCase):
             lambda: self.deliver(server, button(0, False)),
             lambda: None,
             lambda: self.assertEqual(server.sensitivity, 0.0),
-            lambda: self.driver["window_was_changed"]("org.gnome.Nautilus.desktop"),
+            lambda: window.window_was_changed("org.gnome.Nautilus.desktop"),
             lambda: None,
             lambda: None,
             lambda: self.assertEqual(self.saved()["motion"]["sens"], 1.5),
@@ -883,10 +883,10 @@ class MotionLoopTest(SpaceMouseTestCase):
         server = self.start(motion={"sensitivity": 2.0}, daemon={"sensitivity": 1.0})
 
         def reload():
-            config = copy.copy(self.driver["gui_config"])
+            config = copy.copy(state.gui_config)
             config.spacemouse = copy.copy(config.spacemouse)
             config.spacemouse.motion = {"sensitivity": 0.5}
-            self.driver["gui_config"] = config
+            state.gui_config = config
 
         self.run_steps(
             lambda: None, lambda: None,
@@ -939,14 +939,14 @@ class MotionLoopTest(SpaceMouseTestCase):
             lambda: None,
             *self.press(server, 29),
             lambda: self.assertAlmostEqual(server.sensitivity, 1.25, places=5),
-            lambda: self.driver["window_was_changed"]("org.gnome.Nautilus.desktop"),
+            lambda: window.window_was_changed("org.gnome.Nautilus.desktop"),
             lambda: None,
             lambda: self.assertAlmostEqual(server.sensitivity, 1.0, places=5),     # another application
-            lambda: self.driver["window_was_changed"]("org.kde.krita.desktop"),
+            lambda: window.window_was_changed("org.kde.krita.desktop"),
             lambda: None,
             lambda: self.assertAlmostEqual(server.sensitivity, 1.25, places=5),    # back: remembered
-            lambda: self.driver["gui_config"].spacemouse.buttons.update({"28": motion_button("reset")}),
-            lambda: self.driver["gui_config"].spacemouse.buttons.update(default_spacemouse_buttons()),
+            lambda: state.gui_config.spacemouse.buttons.update({"28": motion_button("reset")}),
+            lambda: state.gui_config.spacemouse.buttons.update(default_spacemouse_buttons()),
             *self.press(server, 28),
             lambda: self.assertAlmostEqual(server.sensitivity, 1.0, places=5),
             lambda: self.assertIsNone(self.saved()),
@@ -955,13 +955,13 @@ class MotionLoopTest(SpaceMouseTestCase):
     def test_session_changes_are_not_saved_in_the_configuration(self):
         server = self.start()
         self.run_steps(lambda: None, *self.press(server, 26))
-        self.assertEqual(self.driver["gui_config"].spacemouse.motion, {})
+        self.assertEqual(state.gui_config.spacemouse.motion, {})
 
     def test_control_can_press_a_motion_button(self):
         server = self.start()
         self.run_steps(
             lambda: None,
-            lambda: self.driver["apply_control"](("button", 27)),
+            lambda: updates.apply_control(("button", 27)),
             lambda: None,
             lambda: self.assertAxes(server, [0, 0, 0, 1, 1, 1]),
         )

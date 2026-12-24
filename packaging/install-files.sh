@@ -32,7 +32,7 @@ for module in *.py; do
     [[ $module == dialpad.py || $module == dialpad_ui.py ]] || MODULES+=("$module")
 done
 install -Dm644 -t "$APP" "${MODULES[@]}" laptop_touchpad_dialpad_layouts.csv
-for dir in config config_app desktop layouts overlay screen; do
+for dir in config config_app desktop driver layouts overlay screen; do
     install -Dm644 -t "$APP/$dir" "$dir"/*.py
 done
 chmod 755 "$APP/config_app/main.py"

@@ -64,7 +64,7 @@ TYPELIBS = {
 def shipped_modules():
     """Python files install.sh copies to the program directory."""
     files = list(ROOT.glob("*.py"))
-    for package in ("config", "config_app", "desktop", "overlay", "layouts", "screen"):
+    for package in ("config", "config_app", "desktop", "driver", "overlay", "layouts", "screen"):
         files += (ROOT / package).glob("*.py")
     return files
 
@@ -88,7 +88,7 @@ class InstallTest(unittest.TestCase):
                     self.assertIn(f"gnome/extension/{name}", text)
 
     def test_installer_copies_modules_the_driver_imports(self):
-        tree = ast.parse((ROOT / "dialpad.py").read_text())
+        tree = ast.parse("\n".join(path.read_text() for path in (ROOT / "dialpad.py", *(ROOT / "driver").glob("*.py"))))
         names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
         names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
         text = (ROOT / "install.sh").read_text()
@@ -108,7 +108,7 @@ class InstallTest(unittest.TestCase):
         self.assertIn("for module in *.py; do\n        [[ $module == dialpad_ui.py ]] || sudo install -m 644 ", installer)
         self.assertIn("for module in *.py; do", packaged)
         self.assertIn("$module == dialpad_ui.py ]] || MODULES+=", packaged)
-        for package in ("config", "config_app", "desktop", "layouts", "overlay", "screen"):
+        for package in ("config", "config_app", "desktop", "driver", "layouts", "overlay", "screen"):
             with self.subTest(package=package):
                 self.assertIn(f"{package}/*.py", installer)
                 self.assertRegex(packaged, rf"for dir in [^;]*\b{package}\b")
@@ -470,7 +470,7 @@ class DistributionPackagesTest(unittest.TestCase):
                     self.assertIn((manager, group), groups)
 
     def test_every_imported_library_has_a_package(self):
-        local = {path.stem for path in ROOT.glob("*.py")} | {"config", "config_app", "desktop", "overlay", "layouts", "screen"}
+        local = {path.stem for path in ROOT.glob("*.py")} | {"config", "config_app", "desktop", "driver", "overlay", "layouts", "screen"}
         imported = {}
         for path in shipped_modules():
             for node in ast.walk(ast.parse(path.read_text())):
