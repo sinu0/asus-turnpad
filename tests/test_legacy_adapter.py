@@ -381,6 +381,14 @@ class ConfigTextTest(unittest.TestCase):
         self.assertEqual(list(menu), ["_meta", "center", "Center", "meta", "Zoom"])
         self.assertEqual((menu["_meta"]["name"], menu["center"]), ("P", []))
 
+    def test_functions_with_the_same_title_are_all_kept(self):
+        titles = ["center", "Center", "_x", "x", "x"]
+        segments = [Segment(title=title) for title in titles]
+        segments.append(Segment(title="Group", items=[Segment(title="A"), Segment(title="A")]))
+        menu = shortcuts_from_config(DialPadConfig(profiles=[Profile(name="P", segments=segments)]))["none"]
+        self.assertEqual(list(menu), ["_meta", "center", "Center", "Center 2", "x", "x 2", "x 3", "Group"])
+        self.assertEqual(list(menu["Group"]["items"]), ["A", "A 2"])
+
     def test_an_unreadable_file_is_kept_under_another_name(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"

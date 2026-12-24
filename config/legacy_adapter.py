@@ -32,6 +32,18 @@ def _menu_title(title: str) -> str:
     return title.capitalize() if title in DRIVER_KEYS else title
 
 
+def _by_title(functions: list[tuple[str, dict]]) -> dict[str, dict]:
+    """(title, entry) pairs as a dictionary; a title that is taken gets a number,
+    so no function hides another one."""
+    entries: dict[str, dict] = {}
+    for title, entry in functions:
+        name, number = title, 2
+        while name in entries:
+            name, number = f"{title} {number}", number + 1
+        entries[name] = entry
+    return entries
+
+
 def _legacy_trigger(macro: list[MacroStep], title: str, modifier: str | None = None) -> list[dict]:
     if not macro:
         return []
@@ -97,10 +109,10 @@ def _legacy_group(group: Segment, index: int) -> dict:
         "center": [],
         "color": segment_color(group, index),
         "hints": {},
-        "items": {
-            item.title: _legacy_segment(item, position)
+        "items": _by_title([
+            (item.title, _legacy_segment(item, position))
             for position, item in enumerate(group.active_items())
-        },
+        ]),
     }
     if group.overlay:
         result["overlay"] = dict(group.overlay)
@@ -159,10 +171,10 @@ def _profile_shortcuts(profile: Profile) -> dict | None:
     return {
         META_KEY: meta,
         "center": [],
-        **{
-            _menu_title(segment.title): _legacy_group(segment, index) if segment.is_group else _legacy_segment(segment, index)
+        **_by_title([
+            (_menu_title(segment.title), _legacy_group(segment, index) if segment.is_group else _legacy_segment(segment, index))
             for index, segment in enumerate(segments)
-        },
+        ]),
     }
 
 
