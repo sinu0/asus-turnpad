@@ -94,6 +94,18 @@ class MatchTest(FocusedProfileCase):
                 self.assertEqual(window.profile_for_window(window_id), profile_id)
 
 
+    def test_a_profile_matches_at_the_start_of_a_word(self):
+        self.load_profiles("code.desktop", "com.obsproject.Studio.desktop")
+        for window_id, profile_id in (
+            ("org.gnome.Decoder.desktop", "none"),
+            ("visual-studio-code", "code.desktop"),
+            ("obs", "com.obsproject.Studio.desktop"),
+            ("obsidian", "none"),
+        ):
+            with self.subTest(window_id=window_id):
+                self.assertEqual(window.profile_for_window(window_id), profile_id)
+
+
 class PushedWindowTest(FocusedProfileCase):
     def test_the_poll_does_not_replace_what_the_desktop_pushes(self):
         # GNOME on X11: the extension pushes desktop ids, the poll finds the program.

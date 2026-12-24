@@ -5,7 +5,8 @@ Read this before changing `driver/spacemouse.py`, `spacemouse_dial.py`, `spacena
 | Module | Holds |
 |---|---|
 | `spacemouse_dial.py` (pure) | `ButtonMachine`, `LayerState`, `SpaceCap`, `ListStepper`, `MotionSession`, `MuteLease` |
-| `spacenav_client.py` | The spacenavd client in the standard library, no libspnav: `StreamParser`, `pack_request()`, `StringAssembler`, `socket_candidates()`, `SpacenavClient`, `RestoreFile` |
+| `spacenav_client.py` | The spacenavd client in the standard library, no libspnav: `StreamParser`, `pack_request()`, `StringAssembler`, `socket_candidates()`, `SpacenavClient` |
+| `restore_file.py` | `RestoreFile`: values to give back after a crash (also the touchpad's setting) |
 | `spacemouse_devices.py` (pure) | The physical keys and raw indexes: `Model`, `Key`, `SPACEPILOT_PRO`, `model_for_name()`, `key_for_index()`, `index_label()`, `screens_present()`, `spacemice_present()` |
 | `driver/spacemouse.py` | `SpaceMouseSource` in the input loop, `run_spacemouse_action()`, the bindings in force |
 

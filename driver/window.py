@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import sys
 import threading
 from time import monotonic, sleep
@@ -30,6 +31,10 @@ def get_active_window():
     return state.active_window.query()
 
 
+# Window classes with no part of the desktop id in them.
+X11_CLASSES = {"obs": "com.obsproject.studio"}
+
+
 def profile_matches_window(profile_id, value):
     """Match a desktop id as well as the human app name supplied by AT-SPI."""
     if not value:
@@ -50,7 +55,8 @@ def profile_matches_window(profile_id, value):
             last_component = parts[-2]
         if len(last_component) >= 3 and last_component not in GENERIC_DESKTOP_ID_WORDS:
             candidates.add(last_component)
-    return any(candidate and candidate in value for candidate in candidates)
+    # At the start of a word: "code" is in "visual-studio-code", not in "org.gnome.Decoder".
+    return any(re.search(rf"(?<![a-z]){re.escape(candidate)}", value) for candidate in candidates if candidate)
 
 
 def profile_exists_for_window(window_id):
@@ -69,6 +75,7 @@ def profile_for_window(window_id):
     else the first one that matches part of it, "none" without either."""
     profile_ids = [profile_id for profile_id in list(state.app_shortcuts) if profile_id != "none"]
     exact = str(window_id).lower().removesuffix(".desktop")
+    exact = X11_CLASSES.get(exact, exact)
     for profile_id in profile_ids:
         if profile_id.lower().removesuffix(".desktop") == exact:
             return profile_id

@@ -173,6 +173,14 @@ class ScopeTest(unittest.TestCase):
         labels = [label for label, _scope in cx.scope_entries(self.config)]
         self.assertEqual(labels, ["Default", "Blender  ·  app", "Blender › Sculpt", "Blender › Edit"])
 
+    def test_equal_profiles_are_told_apart(self):
+        config = DialPadConfig(profiles=[Profile(name="Same"), Profile(name="Same")])
+        first, second = config.profiles
+        self.assertEqual(cx.scope_position([scope for _label, scope in cx.scope_entries(config)], second), 1)
+        config.profiles[:] = [second]
+        self.assertFalse(cx.scope_alive(config, first))
+        self.assertTrue(cx.scope_alive(config, second))
+
     def test_scopes_compare_by_what_they_point_at(self):
         scope = cx.ContextScope(self.blender, self.sculpt)
         self.assertEqual(scope, cx.ContextScope(self.blender, self.sculpt))

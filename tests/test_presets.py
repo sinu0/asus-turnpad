@@ -281,7 +281,8 @@ class PackMatchTest(unittest.TestCase):
             "org.kde.dolphin.desktop": "Files",
             "vlc.desktop": "Video player",
             "io.mpv.Mpv.desktop": "Video player",
-            "libreoffice-calc.desktop": "LibreOffice",
+            "libreoffice-calc.desktop": "LibreOffice Calc",
+            "libreoffice-impress.desktop": "LibreOffice",
             "com.microsoft.VSCode.desktop": "Code editor",
             "vscodium.desktop": "Code editor",
             "com.vscodium.codium.desktop": "Code editor",
@@ -324,6 +325,7 @@ class ShortcutsTest(unittest.TestCase):
         "GIMP": ["KEY_LEFTCTRL", "KEY_Y"],
         "KiCad": ["KEY_LEFTCTRL", "KEY_Y"],
         "LibreOffice": ["KEY_LEFTCTRL", "KEY_Y"],
+        "LibreOffice Calc": ["KEY_LEFTCTRL", "KEY_Y"],
     }
 
     def function(self, profile, title):
@@ -338,6 +340,13 @@ class ShortcutsTest(unittest.TestCase):
     def test_shotcut_zooms_in_with_plus(self):
         zoom = self.function(profile_for_pack(pack_for_app("org.shotcut.Shotcut.desktop")), "Timeline zoom")
         self.assertEqual(chords(zoom.macro_cw), [["KEY_KPPLUS"]])
+
+    def test_calc_has_no_font_size(self):
+        pack = pack_for_app("libreoffice-calc.desktop")
+        for advanced in (False, True):
+            titles = [segment.title for segment in functions(profile_for_pack(pack, advanced))]
+            self.assertNotIn("Font size", titles)
+            self.assertIn("Zoom", titles)
 
     def test_libreoffice_never_gets_ctrl_0(self):
         documents = next(preset.factory() for preset in FUNCTION_LIBRARY if preset.title == "Documents")

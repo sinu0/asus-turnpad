@@ -14,6 +14,7 @@ from config.schema import DARKTABLE_APP_ID, Profile, shell_commands
 from config_app import files
 from config_app import profile_list as pl
 from config_app.commandline import resolve_app
+from config_app.contexts import scope_position
 from config_app.widgets import _clear_children, _icon_button
 
 
@@ -168,7 +169,7 @@ class ProfilesPage:
         # A copy of an application profile would shadow the original.
         clone.app_id = None
         # The first default profile is the active one: the copy of another profile goes last.
-        position = self.config.profiles.index(profile) + 1 if profile.app_id is None else len(self.config.profiles)
+        position = scope_position(self.config.profiles, profile) + 1 if profile.app_id is None else len(self.config.profiles)
         self.config.profiles.insert(position, clone)
         self._select_profile(clone, show=False)
         self._schedule_save()

@@ -1,5 +1,6 @@
 """Start, stop and applying a configuration: dialpad.main() with the devices left out."""
 
+import contextlib
 import json
 import os
 import signal
@@ -24,6 +25,14 @@ CONFIG = DialPadConfig(
     activation=ActivationConfig(activation_time=0.7, coactivator_keys=["Shift"]),
     gesture=GestureConfig(hysteresis=5, center_hold_time=0.8, default_threshold=45, disable_inactivity_time=33),
 )
+
+
+class LayoutTest(DriverTestCase):
+    def test_an_unknown_layout_names_the_known_ones_from_any_directory(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
+            with mock.patch.object(dialpad, "log") as log, self.assertRaises(SystemExit):
+                dialpad.load_layout("missing")
+        self.assertIn("proartp16", log.error.call_args.args[0])
 
 
 class MainTest(DriverTestCase):

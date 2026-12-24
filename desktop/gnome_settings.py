@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 
+READ_BY = {"GNOME", "UNITY", "BUDGIE", "PANTHEON"}
 NOT_READ_BY = {"KDE", "SWAY", "HYPRLAND", "NIRI", "COSMIC"}
 
 

@@ -22,6 +22,7 @@ from config.schema import (  # noqa: E402
 from driver import publish, updates, window  # noqa: E402
 from driver.state import state  # noqa: E402
 from fake_spacenavd import FakeSpacenavd  # noqa: E402
+from restore_file import RestoreFile  # noqa: E402
 from spacemouse_dial import (  # noqa: E402
     ButtonMachine, LayerState, MotionSession, motion_neutral, motion_values,
 )
@@ -705,7 +706,7 @@ class MotionLoopTest(SpaceMouseTestCase):
         return server
 
     def saved(self):
-        return proto.RestoreFile(self.restore_path).load()
+        return RestoreFile(self.restore_path).load()
 
     def assertAxes(self, server, expected):
         for got, want in zip(server.axis_sensitivity, expected):
@@ -850,7 +851,7 @@ class MotionLoopTest(SpaceMouseTestCase):
 
     def test_a_crashed_run_is_given_back_at_the_next_connection(self):
         server = self.start(daemon={"sensitivity": 9.0, "axis_sensitivity": [0] * 6, "invert": [1] * 6})
-        proto.RestoreFile(self.restore_path).save({"motion": {"sens": 1.25, "axis": [1, 1, 1, 2, 2, 2], "invert": [0, 1, 0, 0, 0, 0]}})
+        RestoreFile(self.restore_path).save({"motion": {"sens": 1.25, "axis": [1, 1, 1, 2, 2, 2], "invert": [0, 1, 0, 0, 0, 0]}})
         self.run_steps(*self.pump(2))
         self.assertAlmostEqual(server.sensitivity, 1.25, places=5)
         self.assertAxes(server, [1, 1, 1, 2, 2, 2])
@@ -859,7 +860,7 @@ class MotionLoopTest(SpaceMouseTestCase):
 
     def test_a_crashed_run_with_a_broken_motion_entry_does_no_harm(self):
         server = self.start(daemon={"sensitivity": 9.0})
-        proto.RestoreFile(self.restore_path).save({"motion": {"sens": "x", "axis": [1], "invert": 3}})
+        RestoreFile(self.restore_path).save({"motion": {"sens": "x", "axis": [1], "invert": 3}})
         self.run_steps(*self.pump(2))
         self.assertEqual(server.sensitivity, 9.0)
         self.assertIsNone(self.saved())

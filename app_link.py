@@ -499,6 +499,9 @@ class AppLink:
             except (BlockingIOError, InterruptedError):
                 return
             except OSError:
+                # Out of file descriptors: the client keeps waiting, and without
+                # a rest the selector would name the listener again at once.
+                time.sleep(LOOP_SECONDS)
                 return
             with self._lock:
                 crowded = len(self._clients) >= MAX_CLIENTS

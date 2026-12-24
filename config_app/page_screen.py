@@ -6,6 +6,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 from config.identity import SCREEN_SERVICE
 from config.schema import SCREEN_PAGES
 from config_app import screen_page as sp
+from config_app.contexts import scope_position
 from config_app.widgets import (
     DEFAULT_ACCENT,
     _clear_children,
@@ -424,7 +425,7 @@ class ScreenPage:
         """Follow profiles that were added, renamed or removed."""
         if self._screen_app_box is None or self.config is None:
             return
-        if self._screen_scope is not None and self._screen_scope not in self.config.profiles:
+        if self._screen_scope is not None and scope_position(self.config.profiles, self._screen_scope) is None:
             self._screen_scope = None
         labels = ["All applications"] + [
             profile.name if profile.app_id is None else f"{profile.name}  ·  app" for profile in self.config.profiles
@@ -432,7 +433,7 @@ class ScreenPage:
         row = self._screen_scope_row
         row.handler_block(self._screen_scope_handler)
         row.set_model(Gtk.StringList.new(labels))
-        row.set_selected(0 if self._screen_scope is None else self.config.profiles.index(self._screen_scope) + 1)
+        row.set_selected(0 if self._screen_scope is None else scope_position(self.config.profiles, self._screen_scope) + 1)
         row.handler_unblock(self._screen_scope_handler)
         self._fill_screen_app()
         self._queue_screen_preview()

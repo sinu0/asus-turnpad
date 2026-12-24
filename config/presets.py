@@ -1123,6 +1123,19 @@ def libreoffice_segments() -> list[Segment]:
     return [vertical_scroll(), zoom_without_reset(), font_size(), undo_redo([CTRL, "KEY_Y"])]
 
 
+# Calc has no keys for the font size: Ctrl+[ and Ctrl+] mark precedents and
+# dependents there (officecfg Accelerators.xcu).
+def calc_segments() -> list[Segment]:
+    return [vertical_scroll(), horizontal_scroll(), zoom_without_reset(), undo_redo([CTRL, "KEY_Y"])]
+
+
+def calc_advanced_segments() -> list[Segment]:
+    segments = libreoffice_advanced_segments()
+    text = next(segment for segment in segments if segment.title == "Text")
+    text.items = [item for item in text.items or [] if item.title != "Font size"]
+    return segments
+
+
 def libreoffice_advanced_segments() -> list[Segment]:
     text = _group("Text", [
         font_size(),
@@ -1472,6 +1485,8 @@ APP_PACKS: tuple[AppPack, ...] = (
             "Audio", "Assign Ctrl+Shift+F8 to F12 in OBS: Settings, Hotkeys", advanced=obs_advanced_segments),
     AppPack("Browser", ("firefox", "chrom", "brave", "vivaldi", "microsoft-edge", "epiphany", "librewolf", "zen_browser", "zen-browser"),
             browser_segments, "firefox.desktop", "Everyday", advanced=browser_advanced_segments),
+    AppPack("LibreOffice Calc", ("libreoffice-calc",), calc_segments, "libreoffice-calc.desktop", "Everyday",
+            advanced=calc_advanced_segments),
     AppPack("LibreOffice", ("libreoffice",), libreoffice_segments, "libreoffice-writer.desktop", "Everyday",
             advanced=libreoffice_advanced_segments),
     AppPack("Code editor", ("code", "vscode", "codium", "vscodium", "zed", "gnome.textedit", "kate"), code_editor_segments,

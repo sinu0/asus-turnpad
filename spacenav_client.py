@@ -22,7 +22,6 @@ button mapping and key emulation, to every client that asked for them with
 REQ_SET_EVMASK, so they are the same whatever the daemon's configuration is.
 """
 
-import json
 import os
 import select
 import socket
@@ -423,37 +422,3 @@ class SpacenavClient:
 
     def set_button_map(self, button, mapped):
         return self.request(REQ_SCFG_BNMAP, [button, mapped]) is not None
-
-
-class RestoreFile:
-    """What a run changed outside the program (spacenavd's settings, the
-    touchpad), kept in a small JSON file so the next start can undo it after a crash."""
-
-    def __init__(self, path):
-        self.path = path
-
-    def load(self):
-        try:
-            with open(self.path, "r", encoding="utf-8") as handle:
-                data = json.load(handle)
-        except (OSError, ValueError):
-            return None
-        return data if isinstance(data, dict) else None
-
-    def save(self, data):
-        if not self.path:
-            return
-        try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            temporary = self.path + ".tmp"
-            with open(temporary, "w", encoding="utf-8") as handle:
-                json.dump(data, handle)
-            os.replace(temporary, self.path)
-        except OSError:
-            pass
-
-    def clear(self):
-        try:
-            os.unlink(self.path)
-        except OSError:
-            pass

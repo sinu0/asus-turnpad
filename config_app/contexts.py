@@ -262,10 +262,17 @@ def scope_entries(config) -> list[tuple[str, object]]:
     return entries
 
 
+def scope_position(scopes, scope) -> int | None:
+    """Where ``scope`` itself is; two copies of a profile are equal, so not ``index()``."""
+    return next((place for place, known in enumerate(scopes)
+                 if known is scope or (isinstance(scope, ContextScope) and known == scope)), None)
+
+
 def scope_alive(config, scope) -> bool:
     """Whether ``scope`` (None, a Profile or a ContextScope) still exists in ``config``."""
     if scope is None:
         return True
     if isinstance(scope, ContextScope):
-        return scope.parent in config.profiles and scope.context in scope.parent.contexts
-    return scope in config.profiles
+        return (scope_position(config.profiles, scope.parent) is not None
+                and scope_position(scope.parent.contexts, scope.context) is not None)
+    return scope_position(config.profiles, scope) is not None

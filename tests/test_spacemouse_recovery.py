@@ -5,6 +5,7 @@ import time as real_time
 import unittest
 
 import spacenav_client as proto
+from restore_file import RestoreFile
 from tests.driver_case import set_state
 from tests.test_spacemouse_loop import SpaceMouseTestCase, button
 
@@ -24,10 +25,10 @@ class RecoveryCase(SpaceMouseTestCase):
         return server
 
     def saved(self):
-        return proto.RestoreFile(self.restore_path).load()
+        return RestoreFile(self.restore_path).load()
 
     def leave(self, **entry):
-        proto.RestoreFile(self.restore_path).save(entry)
+        RestoreFile(self.restore_path).save(entry)
 
 
 class HangingDaemonTest(RecoveryCase):

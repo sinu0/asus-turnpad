@@ -190,7 +190,7 @@ class SpaceMousePage:
         scopes = [scope for _label, scope in entries]
         self._sm_scope_row.handler_block(self._sm_scope_handler)
         self._sm_scope_row.set_model(Gtk.StringList.new(labels))
-        self._sm_scope_row.set_selected(0 if self._sm_scope is None else scopes.index(self._sm_scope) + 1)
+        self._sm_scope_row.set_selected(0 if self._sm_scope is None else cx.scope_position(scopes, self._sm_scope) + 1)
         self._sm_scope_row.handler_unblock(self._sm_scope_handler)
         self._refresh_layer_row()
         self._fill_motion()
@@ -201,7 +201,7 @@ class SpaceMousePage:
         index = row.get_selected()
         scopes = [scope for _label, scope in cx.scope_entries(self.config)] if self.config is not None else []
         scope = scopes[index - 1] if 1 <= index <= len(scopes) else None
-        if scope != self._sm_scope:
+        if cx.scope_position([scope], self._sm_scope) is None:
             self._sm_scope = scope
             self._refresh_layer_row()
             self._fill_motion()

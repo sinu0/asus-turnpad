@@ -43,10 +43,11 @@ To update, install the new version the same way as before. Then install the Blen
 - The dial shows no value instead of "0%" without `brightnessctl`, and a value that arrives late or while you touch the centre no longer changes what it shows
 - A slow command, a hanging program or a lost display no longer blocks the dial, and the clock set back no longer stops it
 - Profiles keep switching after a failed or hanging window lookup
-- FreeCAD, Shotcut and Audacity: Redo works on Linux; LibreOffice: tapping Zoom no longer changes the paragraph style
+- FreeCAD, Shotcut and Audacity: Redo works on Linux; LibreOffice: tapping Zoom no longer changes the paragraph style, and Calc has its own pack without the font size keys, which mark cells there
 - SpaceMouse: a spacenavd that hangs, starts again or was left muted no longer stops the dial or other 3D programs; a device plugged in later shows its name and keys
 - SpacePilot Pro screen: the service tries again while the device is plugged in but cannot be opened
 - The value is readable on the light skin, PNG icons show outside GNOME, more than 12 functions no longer overlap, and "no animations" is respected
+- X11 on Xfce, i3 and Cinnamon: the pointer stays still on the dial; OBS gets its profile, and a code editor's profile no longer switches on in Decoder
 - X11 window: it lights up the right sector, listens again after a driver restart, and one that hangs no longer stops the dial
 - `install.sh` installs the window for X11 on Arch again, writes valid udev rules on every computer and gets gtk4-layer-shell for Ubuntu 24.04 again
 - The driver needs much less processor time while idle

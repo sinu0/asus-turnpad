@@ -159,6 +159,7 @@ class MacroRecorderDialog(EditorDialog):
             following = child.get_next_sibling()
             self.steps_list.remove(child)
             child = following
+        self.steps_list.set_placeholder(self._placeholder())  # it was a child too
         steps = self.recording.steps(self.pauses.get_active())
         for step in steps:
             row = Adw.ActionRow(title=GLib.markup_escape_text(describe_step(step)))

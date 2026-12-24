@@ -16,13 +16,13 @@ from config.schema import (
 )
 from dial_gesture import RotationTracker, slice_index
 from mouse_dial import MouseDial
+from restore_file import RestoreFile
 from spacemouse_dial import ButtonMachine, LayerState, ListStepper, MotionSession, SpaceCap, motion_neutral, motion_values
 from spacenav_client import (
     DEV_REMOVED,
     EVMASK_DEV,
     EVMASK_RAWAXIS,
     EVMASK_RAWBUTTON,
-    RestoreFile,
     SpacenavClient,
     UEV_DEV,
     UEV_MOTION,

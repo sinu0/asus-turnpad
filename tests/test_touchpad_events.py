@@ -56,6 +56,11 @@ class SwitchesTest(unittest.TestCase):
         self.assertEqual(self.names("XFCE", "x11", settings=False), ["xinput", "synclient"])
         self.assertEqual(self.names("", "wayland", settings=False), [])
 
+    def test_x11_programs_first_where_nobody_reads_gnomes_settings(self):
+        for desktop in ("XFCE", "X-Cinnamon", "i3", ""):
+            self.assertEqual(self.names(desktop, "x11"), ["xinput", "synclient", "gnome"])
+        self.assertEqual(self.names("GNOME", "x11"), ["gnome", "xinput", "synclient"])
+
     def test_gnome_settings_are_not_opened_where_nothing_reads_them(self):
         for desktop in ("KDE", "sway", "Hyprland", "niri", "pop:COSMIC"):
             self.assertIsNone(gnome_settings.open_settings("org.gnome.desktop.input-sources", {"XDG_CURRENT_DESKTOP": desktop}))

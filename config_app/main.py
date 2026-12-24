@@ -26,6 +26,7 @@ from config.schema import (
     DialPadConfig,
     Profile,
     load_config,
+    config_lock,
     save_config,
     set_config_aside,
 )
@@ -330,6 +331,10 @@ class Application(
         if self._save_source:
             GLib.source_remove(self._save_source)
             self._save_source = 0
+        with config_lock():
+            return self._write_config()
+
+    def _write_config(self):
         if self._outside_change_waits():
             self._unsaved = True
             return False

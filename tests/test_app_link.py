@@ -1,6 +1,7 @@
 """The app link server (app_link.py) against a fake client on a real Unix
 socket in a private temporary directory (never the user's runtime directory)."""
 
+import errno
 import json
 import os
 import socket
@@ -180,6 +181,15 @@ class SocketTest(unittest.TestCase):
         link.start()
         link.stop()
         self.assertFalse(os.path.exists(self.path))
+
+
+class DescriptorsTest(unittest.TestCase):
+    def test_the_link_rests_when_no_file_descriptor_is_free(self):
+        link = AppLink("unused")
+        link._listener = mock.Mock(**{"accept.side_effect": OSError(errno.EMFILE, "Too many open files")})
+        with mock.patch.object(app_link.time, "sleep") as sleep:
+            link._accept()
+        sleep.assert_called_once_with(app_link.LOOP_SECONDS)
 
 
 class HelloAndCatalogTest(ServerCase):

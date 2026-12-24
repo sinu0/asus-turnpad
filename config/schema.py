@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import copy
+import fcntl
 import json
 import os
 import re
@@ -1556,13 +1558,32 @@ def save_config(cfg: DialPadConfig) -> None:
     _write_document(_encoder(cfg))
 
 
+@contextlib.contextmanager
+def config_lock():
+    """Hold this from reading config.json to writing it: the settings app and the
+    screen service both save. Not twice in one program, it would wait for itself."""
+    folder = None
+    try:
+        # The folder itself: a lock file in it would wake everybody who watches it.
+        folder = os.open(CONFIG_DIR, os.O_RDONLY | os.O_DIRECTORY)
+        fcntl.flock(folder, fcntl.LOCK_EX)
+    except OSError:
+        pass  # no folder yet, or a file system without locks
+    try:
+        yield
+    finally:
+        if folder is not None:
+            os.close(folder)
+
+
 def save_screen(values: dict) -> None:
     """Change these fields of the ``screen`` section in config.json; everything
     else stays as it is in the file, also settings this version does not know."""
-    data = _json_object(CONFIG_FILE.read_text())
-    screen = data.get("screen")
-    data["screen"] = {**(screen if isinstance(screen, dict) else {}), **values}
-    _write_document(data)
+    with config_lock():
+        data = _json_object(CONFIG_FILE.read_text())
+        screen = data.get("screen")
+        data["screen"] = {**(screen if isinstance(screen, dict) else {}), **values}
+        _write_document(data)
 
 
 def _stored_version() -> int:

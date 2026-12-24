@@ -12,7 +12,7 @@ from time import monotonic
 from config.identity import SLUG
 from driver import worker
 from driver.state import state
-from spacenav_client import RestoreFile
+from restore_file import RestoreFile
 
 log = logging.getLogger(SLUG)
 

@@ -5,6 +5,7 @@ import os
 import stat
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +19,7 @@ from config.schema import (  # noqa: E402
     _default_config,
     _encoder,
     config_from_text,
+    config_lock,
     merge_portable,
     save_config,
     save_screen,
@@ -88,6 +90,26 @@ class NewerFileTest(ConfigFileCase):
         self.file.write_text('{"screen": null}')
         save_screen({"brightness": 5})
         self.assertEqual(json.loads(self.file.read_text()), {"screen": {"brightness": 5}})
+
+
+class LockTest(ConfigFileCase):
+    def test_the_screen_waits_until_the_window_has_saved(self):
+        save_config(_default_config())
+        saving = threading.Thread(target=save_screen, args=({"brightness": 5},))
+        with config_lock():
+            config = config_from_text(self.file.read_text())
+            saving.start()
+            saving.join(0.1)
+            self.assertTrue(saving.is_alive())
+            config.overlay.scale = 1.5
+            save_config(config)
+        saving.join(5)
+        stored = config_from_text(self.file.read_text())
+        self.assertEqual((stored.overlay.scale, stored.screen.brightness), (1.5, 5))
+
+    def test_without_a_folder(self):
+        with patch("config.schema.CONFIG_DIR", self.directory / "missing"), config_lock():
+            pass
 
 
 class UnusableStepTest(unittest.TestCase):

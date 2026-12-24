@@ -27,6 +27,7 @@ from driver import (  # noqa: E402
 )
 from driver.state import state  # noqa: E402
 from fake_spacenavd import FakeSpacenavd  # noqa: E402
+from restore_file import RestoreFile  # noqa: E402
 from tests.driver_case import DialCase, set_state  # noqa: E402
 from tests.test_driver_state import MenuCase, last_state  # noqa: E402
 from tests.test_mouse_dial import FakeFile, FakeMouse  # noqa: E402
@@ -342,7 +343,7 @@ class LoopTest(SpaceMouseTestCase):
                 self.assertTrue(state.dialpad),
                 self.assertEqual(state.title, "Zoom"),
                 self.assertEqual(server.sensitivity, 0.0),
-                self.assertEqual(proto.RestoreFile(self.restore_path).load()["sensitivity"], 1.0),
+                self.assertEqual(RestoreFile(self.restore_path).load()["sensitivity"], 1.0),
                 self.assertIn({"touching": True}, self.sent),
             ),
             lambda: self.deliver(server, button(0, False)),  # release: select
@@ -363,7 +364,7 @@ class LoopTest(SpaceMouseTestCase):
             lambda: (
                 self.assertFalse(state.dialpad),
                 self.assertEqual(server.sensitivity, 1.0),
-                self.assertIsNone(proto.RestoreFile(self.restore_path).load()),
+                self.assertIsNone(RestoreFile(self.restore_path).load()),
             ),
         )
 
@@ -536,7 +537,7 @@ class LoopTest(SpaceMouseTestCase):
         self.assertEqual(server.sensitivity, 0.0)
         source.close()
         self.assertEqual(server.sensitivity, 1.0)
-        self.assertIsNone(proto.RestoreFile(self.restore_path).load())
+        self.assertIsNone(RestoreFile(self.restore_path).load())
 
     def test_unplugging_a_turned_spacemouse_stops_the_dial_and_lets_go_of_its_keys(self):
         self.autorun = True
@@ -593,12 +594,12 @@ class LoopTest(SpaceMouseTestCase):
         self.run_steps(*self.pump(2))
         self.assertEqual(server.button_map.get(0), 63)
         self.assertEqual(server.button_map.get(25), 63)
-        saved = proto.RestoreFile(self.restore_path).load()
+        saved = RestoreFile(self.restore_path).load()
         self.assertEqual(saved["bnmap"]["0"], 0)
         self.source().close()
         self.assertEqual(server.button_map.get(0), 0)
         self.assertEqual(server.button_map.get(25), 25)
-        self.assertIsNone(proto.RestoreFile(self.restore_path).load())
+        self.assertIsNone(RestoreFile(self.restore_path).load())
 
     def test_not_muting_when_asked_not_to(self):
         server = self.default_start(mute_others=False)
@@ -617,7 +618,7 @@ class LoopTest(SpaceMouseTestCase):
                 self.assertFalse(state.dialpad),
                 self.assertEqual(server.sensitivity, 0.0),
                 self.assertTrue(self.source().muted),
-                self.assertEqual(proto.RestoreFile(self.restore_path).load()["sensitivity"], 1.0),
+                self.assertEqual(RestoreFile(self.restore_path).load()["sensitivity"], 1.0),
             ),
             lambda: setattr(self.loop, "clock", self.loop.clock + 2.0),  # renewed in time: still muted
             lambda: lease.grant(3000, self.loop.clock),
@@ -630,7 +631,7 @@ class LoopTest(SpaceMouseTestCase):
             lambda: (
                 self.assertEqual(server.sensitivity, 1.0),
                 self.assertFalse(self.source().muted),
-                self.assertIsNone(proto.RestoreFile(self.restore_path).load()),
+                self.assertIsNone(RestoreFile(self.restore_path).load()),
             ),
         )
 
@@ -668,7 +669,7 @@ class LoopTest(SpaceMouseTestCase):
         self.assertEqual(server.sensitivity, 0.0)
         self.source().close()
         self.assertEqual(server.sensitivity, 1.0)
-        self.assertIsNone(proto.RestoreFile(self.restore_path).load())
+        self.assertIsNone(RestoreFile(self.restore_path).load())
 
     def test_cleanup_gives_the_daemon_back(self):
         server = self.default_start()
@@ -676,7 +677,7 @@ class LoopTest(SpaceMouseTestCase):
         self.assertEqual(server.sensitivity, 0.0)
         self.source().close()
         self.assertEqual(server.sensitivity, 1.0)
-        self.assertIsNone(proto.RestoreFile(self.restore_path).load())
+        self.assertIsNone(RestoreFile(self.restore_path).load())
 
 
 class CombinedLoopTest(SpaceMouseTestCase):
@@ -947,31 +948,31 @@ class ReviewFixesTest(SpaceMouseTestCase):
         server = self.start_server()
         server.sensitivity = 0.0
         server.button_map = {0: 63}
-        proto.RestoreFile(self.restore_path).save({"sensitivity": 0.7, "bnmap": {"0": 0}})
+        RestoreFile(self.restore_path).save({"sensitivity": 0.7, "bnmap": {"0": 0}})
         self.restore_at_start(server)
         self.assertAlmostEqual(server.sensitivity, 0.7, places=5)
         self.assertEqual(server.button_map[0], 0)
-        self.assertIsNone(proto.RestoreFile(self.restore_path).load())
+        self.assertIsNone(RestoreFile(self.restore_path).load())
 
     def test_driver_start_keeps_the_file_when_spacenavd_is_not_there(self):
         server = self.start_server()
-        proto.RestoreFile(self.restore_path).save({"sensitivity": 0.7})
+        RestoreFile(self.restore_path).save({"sensitivity": 0.7})
         self.restore_at_start(server, os.path.join(self.directory.name, "nothing.sock"))
-        self.assertEqual(proto.RestoreFile(self.restore_path).load(), {"sensitivity": 0.7})
+        self.assertEqual(RestoreFile(self.restore_path).load(), {"sensitivity": 0.7})
 
     def test_driver_start_keeps_the_file_when_spacenavd_does_not_answer(self):
         server = self.start_server()
         server.sensitivity = 0.0
         server.silent = {proto.REQ_GCFG_SENS}
-        proto.RestoreFile(self.restore_path).save({"sensitivity": 0.7})
+        RestoreFile(self.restore_path).save({"sensitivity": 0.7})
         self.restore_at_start(server)
-        self.assertEqual(proto.RestoreFile(self.restore_path).load(), {"sensitivity": 0.7})
+        self.assertEqual(RestoreFile(self.restore_path).load(), {"sensitivity": 0.7})
 
     def test_a_slow_spacenavd_gets_its_settings_back_at_a_later_connection(self):
         server = self.start_server()
         server.sensitivity = 0.0
         server.silent = {proto.REQ_GCFG_SENS}
-        proto.RestoreFile(self.restore_path).save({"sensitivity": 0.7})
+        RestoreFile(self.restore_path).save({"sensitivity": 0.7})
         self.load(self.config(server))
         self.run_steps(
             lambda: self.assertFalse(self.source().connected),
@@ -980,7 +981,7 @@ class ReviewFixesTest(SpaceMouseTestCase):
         )
         self.assertTrue(self.source().connected)
         self.assertAlmostEqual(server.sensitivity, 0.7, places=5)
-        self.assertIsNone(proto.RestoreFile(self.restore_path).load())
+        self.assertIsNone(RestoreFile(self.restore_path).load())
 
     def test_driver_start_without_a_file_does_not_connect(self):
         server = self.start_server()
@@ -1106,11 +1107,11 @@ class HoldKeysLoopTest(SpaceMouseTestCase):
             lambda: None,
             lambda: self.assertEqual(hidden(), (default_bound - {12, 22}) | {3}),
             lambda: self.assertEqual(server.button_map.get(4, 4), 4),  # Nautilus' button given back
-            lambda: self.assertEqual(proto.RestoreFile(self.restore_path).load()["bnmap"]["3"], 3),
+            lambda: self.assertEqual(RestoreFile(self.restore_path).load()["bnmap"]["3"], 3),
         )
         self.source().close()
         self.assertEqual(hidden(), set())
-        self.assertIsNone(proto.RestoreFile(self.restore_path).load())
+        self.assertIsNone(RestoreFile(self.restore_path).load())
 
     def test_hidden_buttons_still_arrive_as_raw_buttons(self):
         server = self.start(hide_buttons=True)
@@ -1198,7 +1199,7 @@ class SecondReviewTest(SpaceMouseTestCase):
         server.button_map = {0: 5}
         seen = []
         server.on_set_bnmap = lambda button_, mapped: seen.append(
-            (button_, mapped, (proto.RestoreFile(self.restore_path).load() or {}).get("bnmap", {}).get(str(button_))))
+            (button_, mapped, (RestoreFile(self.restore_path).load() or {}).get("bnmap", {}).get(str(button_))))
         self.load(self.config(server, hide_buttons=True))
         self.run_steps(*self.pump(2))
         hide = [entry for entry in seen if entry[0] == 0 and entry[1] == 63]
@@ -1210,7 +1211,7 @@ class SecondReviewTest(SpaceMouseTestCase):
         self.run_steps(*self.pump(2))
         server.refuse_bnmap_values = set(range(0, 63))  # only 63 is accepted now
         self.source().close()
-        saved = proto.RestoreFile(self.restore_path).load()
+        saved = RestoreFile(self.restore_path).load()
         self.assertTrue(saved and saved["bnmap"]["0"] == 0 and "17" in saved["bnmap"])
 
     # 8. a button that is down keeps its mapping until it is up

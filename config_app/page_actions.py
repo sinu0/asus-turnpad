@@ -8,6 +8,7 @@ from gi.repository import Adw, GLib, Gtk, Pango
 from config.labels import describe_macro, segment_icon
 from config.presets import pack_for_app, segment_color, variant_summary
 from config_app.context_dialogs import contexts_group
+from config_app.contexts import scope_position
 from config_app.kept_focus import kept_focus
 from config_app.widgets import (
     DEFAULT_ACCENT,
@@ -129,8 +130,9 @@ class ActionsPage:
         ]
         self._profile_dropdown.set_model(Gtk.StringList.new(labels))
         profile = self._current_profile()
-        if profile in self.config.profiles:
-            self._profile_dropdown.set_selected(self.config.profiles.index(profile))
+        position = scope_position(self.config.profiles, profile)
+        if position is not None:
+            self._profile_dropdown.set_selected(position)
         self._profile_dropdown.handler_unblock(self._profile_dropdown_handler)
 
     def _rebuild_actions_page(self):

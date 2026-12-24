@@ -185,7 +185,10 @@ def switches_for(session_type, touchpad_name, node, environ=None) -> list[Switch
     elif settings := gnome_settings.open_settings(GnomeSwitch.SCHEMA, environ):
         switches.append(GnomeSwitch(settings))
     if session_type == "x11":
-        switches += [XinputSwitch(touchpad_name), SynclientSwitch()]
+        x11 = [XinputSwitch(touchpad_name), SynclientSwitch()]
+        # Xfce, i3 and Cinnamon may have GNOME's schema, but do not read it.
+        obeyed = desktops & {"KDE", *gnome_settings.READ_BY}
+        switches = switches + x11 if obeyed else x11 + switches
     if not switches:
         log.info("This desktop cannot switch a touchpad off: only Touchpad mode holds the pointer still")
     return switches

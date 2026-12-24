@@ -67,14 +67,14 @@ def setup_logging():
 
 def load_layout(model):
     """Load the DialPad's layout; packages start the driver without knowing the laptop."""
+    layouts_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "layouts")
     if model in (None, "", layout_detect.AUTO):
-        model = layout_detect.detect_layout(os.path.join(os.path.dirname(os.path.abspath(__file__)), "layouts"))
+        model = layout_detect.detect_layout(layouts_dir)
         log.info("Layout detected for this laptop: %s", model)
     try:
         model_layout = importlib.import_module('layouts.' + model)
     except Exception:
-        layouts_dir = "layouts"
-        available_layouts = [os.path.splitext(f)[0] for f in os.listdir(layouts_dir) if f.endswith(".py")]
+        available_layouts = [os.path.splitext(f)[0] for f in sorted(os.listdir(layouts_dir)) if f.endswith(".py")]
 
         log.error(
             f"DialPad layout *.py from dir '{layouts_dir}' is required as first argument. "

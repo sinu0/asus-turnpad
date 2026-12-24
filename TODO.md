@@ -112,10 +112,10 @@ Left for later:
 
 - [ ] Try the split driver by hand: centre hold, Ctrl variants, calibration, sleep and wake, X11, StudioBook knob, SpaceMouse
 - [x] Read the settings again only when `dialpad_dev` changes, not for every file in the config directory (`config_dir_event()`)
-- [ ] Lock `config.json` while the settings app or the screen service reads, changes and writes it
-- [ ] Keep the app link quiet when no file descriptor is free (`app_link._accept()`)
+- [x] Lock `config.json` while the settings app or the screen service reads, changes and writes it
+- [x] Keep the app link quiet when no file descriptor is free (`app_link._accept()`)
 - [x] Follow keymap changes after the start on X11 (`listening_touchpad_events_started` is never set)
-- [ ] List the layouts next to `dialpad.py`, not in the working directory, when the layout is unknown
+- [x] List the layouts next to `dialpad.py`, not in the working directory, when the layout is unknown
 
 ## Blender add-on
 
@@ -217,7 +217,7 @@ Tests:
 
 Before the next push and release:
 
-- [ ] Run `python3 tools/update_previews.py` and commit the pictures; CI fails while the overlay ones are old
+- [x] Run `python3 tools/update_previews.py` and commit the pictures; CI fails while the overlay ones are old
 - [ ] Put the tag into the top heading of `CHANGELOG.md` before tagging (see `packaging/README.md`)
 - [ ] Watch the first run of the workflows: `deb-update`, and `tests.yml` called by `release.yml`
 
@@ -233,13 +233,13 @@ Try on real hardware and sessions:
 
 Left open by the third review:
 
-- [ ] Switch the touchpad off with xinput first on Xfce, i3 and Cinnamon (GNOME's key is there but nobody reads it)
+- [x] Switch the touchpad off with xinput first on Xfce, i3 and Cinnamon (GNOME's key is there but nobody reads it)
 - [ ] Follow the layout in use on sway and niri; use Plasma's own layout settings without pywayland
 - [ ] Name the focused application on COSMIC (`zcosmic_toplevel_info_v1`)
-- [ ] Match OBS on X11 (class `obs`), and stop "code" from matching inside words such as "Decoder"
-- [ ] Give LibreOffice Calc its own font size keys
-- [ ] Show "Nothing recorded yet" again after the recorder's steps are cleared
-- [ ] Tell two equal profiles apart on the SpaceMouse page
+- [x] Match OBS on X11 (class `obs`), and stop "code" from matching inside words such as "Decoder"
+- [x] Give LibreOffice Calc its own font size keys
+- [x] Show "Nothing recorded yet" again after the recorder's steps are cleared
+- [x] Tell two equal profiles apart on the SpaceMouse page
 - [ ] Ask about an outside change of `config.json` also while the window closes
 - [ ] Decide: dial on again after unlocking, a typed value command without Enter, Basic as the default pack, access without the group `input`
 - [ ] Decide on a COPR and an apt repository, and on attested releases

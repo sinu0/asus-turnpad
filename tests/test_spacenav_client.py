@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import spacenav_client as proto  # noqa: E402
 from fake_spacenavd import FakeSpacenavd  # noqa: E402
+from restore_file import RestoreFile  # noqa: E402
 
 
 class ParsingTest(unittest.TestCase):
@@ -206,7 +207,7 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(client.proto, 1)
 
     def test_restore_file(self):
-        restore = proto.RestoreFile(os.path.join(self.directory.name, "sub", "restore.json"))
+        restore = RestoreFile(os.path.join(self.directory.name, "sub", "restore.json"))
         self.assertIsNone(restore.load())
         restore.save({"sensitivity": 0.5, "bnmap": {"3": 3}})
         self.assertEqual(restore.load(), {"sensitivity": 0.5, "bnmap": {"3": 3}})
