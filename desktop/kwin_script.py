@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 from pathlib import Path
 
 from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH, SLUG
@@ -26,6 +28,10 @@ PLUGIN_NAME = "asus-turnpad-active-window"
 KWIN = "org.kde.KWin"
 SCRIPTING_PATH = "/Scripting"
 SCRIPTING_INTERFACE = "org.kde.kwin.Scripting"
+# KWin can be too busy to answer when the session starts.
+RETRY_PAUSES_S = (2, 5, 15)
+# One load at a time: KWin may come back while an earlier load is still trying.
+_loading = threading.Lock()
 
 SCRIPT = """// Written by Turnpad: reports the active window's application and title to the driver.
 var current = null;
@@ -111,8 +117,19 @@ class KWinScript:
         return self.bus.call(KWIN, SCRIPTING_PATH, SCRIPTING_INTERFACE, method, args)
 
     def load(self) -> int:
-        """Write the script, drop an older instance, load and start it; returns the script id."""
+        """Write the script, drop an older instance, load and start it; returns the script id.
+        Tries again after each of RETRY_PAUSES_S, so never call it in a main loop."""
         private_directory(self.path.parent)
+        with _loading:
+            for pause in RETRY_PAUSES_S:
+                try:
+                    return self._load_once()
+                except Exception as error:  # a D-Bus error or a refusal
+                    log.info("KWin did not take the script (%s), trying again in %s s", error, pause)
+                time.sleep(pause)
+            return self._load_once()
+
+    def _load_once(self) -> int:
         self.path.write_text(script_text(), encoding="utf-8")
         # A previous driver may have been killed before it unloaded its script.
         self._scripting("unloadScript", PLUGIN_NAME)
@@ -151,8 +168,6 @@ def watch_kwin(on_appeared) -> None:
     """Call ``on_appeared`` when KWin is on the session bus: now or once it starts, and
     again after a restart, which loses the script. Each call has a thread of its own,
     the name is watched by the driver's D-Bus loop."""
-    import threading
-
     from gi.repository import Gio
 
     from desktop.active_window import _session_connection

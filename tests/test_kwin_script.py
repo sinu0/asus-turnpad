@@ -78,6 +78,9 @@ class LoadTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "asus-turnpad" / "kwin-active-window.js"
+        once = mock.patch.object(kwin_script, "RETRY_PAUSES_S", ())
+        once.start()
+        self.addCleanup(once.stop)
 
     def test_unload_old_then_load_then_start(self):
         bus = FakeBus()
@@ -126,6 +129,9 @@ class SafetyTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "asus-turnpad" / "kwin-active-window.js"
+        once = mock.patch.object(kwin_script, "RETRY_PAUSES_S", ())
+        once.start()
+        self.addCleanup(once.stop)
 
     def test_start_failing_after_a_successful_load_unloads_the_script(self):
         bus = FakeBus(fail="start")
@@ -254,6 +260,38 @@ class DriverHookTest(unittest.TestCase):
         namespace["start_kwin_script"]()
         self.assertEqual(events, ["load", "unload"])
         self.assertIsNone(namespace["kde_script"])
+
+    def test_a_failed_load_is_tried_again_and_a_stop_meanwhile_still_unloads(self):
+        for stopped in (False, True):
+            with self.subTest(stopped=stopped), tempfile.TemporaryDirectory() as directory:
+                namespace, _events = self.hooks()
+                path = Path(directory) / "asus-turnpad" / "kwin-active-window.js"
+                bus = FakeBus(fail="loadScript")
+                pauses = []
+
+                def sleep(pause):
+                    pauses.append(pause)
+                    if len(pauses) == 2:
+                        bus.fail = None  # KWin answers now
+                        if stopped:
+                            namespace["stop_kwin_script"]()
+
+                namespace["kwin_script"].KWinScript = lambda _bus: kwin_script.KWinScript(bus, path)
+                with mock.patch.object(kwin_script.time, "sleep", sleep):
+                    namespace["start_kwin_script"]()
+                self.assertEqual(pauses, [2, 5])
+                methods = [call[3] for call in bus.calls]
+                self.assertEqual(methods, ["unloadScript", "loadScript"] * 3 + ["start"] + ["unloadScript"] * stopped)
+                self.assertEqual((namespace["kde_script"] is None, path.exists()), (stopped, not stopped))
+
+    def test_a_load_that_never_works_gives_up(self):
+        bus = FakeBus(fail="start")
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(kwin_script.time, "sleep"):
+            path = Path(directory) / "asus-turnpad" / "kwin-active-window.js"
+            with self.assertRaises(OSError):
+                kwin_script.KWinScript(bus, path).load()
+            self.assertFalse(path.exists())
+        self.assertEqual([call[3] for call in bus.calls], ["unloadScript", "loadScript", "start", "unloadScript"] * 4)
 
     def test_a_driver_already_stopped_does_not_load(self):
         namespace, events = self.hooks()
