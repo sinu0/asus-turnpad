@@ -505,6 +505,10 @@ class DistributionPackagesTest(unittest.TestCase):
                 with self.subTest(manager=manager, group=group):
                     self.assertIn((manager, group), groups)
 
+    def test_the_legacy_window_gets_qt_svg(self):
+        # Arch only suggests it with pyside6, and dialpad_ui.py imports QtSvg.
+        self.assertIn("qt6-svg", package_groups()[("pacman", "ui")])
+
     def test_the_program_behind_the_brightness_value_is_recommended(self):
         groups = package_groups()
         for manager in ("apt", "dnf", "pacman", "zypper"):

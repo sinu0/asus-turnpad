@@ -37,7 +37,8 @@ class ScriptCase(unittest.TestCase):
     def groups(self, joined, active):
         """The user's groups in the user database, and those of the user's service manager."""
         self.stand_in("id", f'case "$*" in -u) echo 1000 ;; *) echo "{joined}" ;; esac')
-        self.stand_in("systemd-run", f'echo "{active}"')
+        # The status of id when the manager still has a group that was removed.
+        self.stand_in("systemd-run", f'echo "{active} 1002"; exit 1')
 
     def called(self):
         return self.calls.read_text().splitlines() if self.calls.exists() else []
@@ -109,11 +110,9 @@ class HelpersTest(ScriptCase):
         self.assertEqual(self.run_helpers("migrate_legacy_config"), "")
         self.assertEqual(taken.read_text(), "mine")
 
-    def test_changed_layouts_of_the_original_driver_are_copied(self):
+    def test_layouts_of_the_original_driver_are_copied(self):
         kept = self.home / ".config" / "asus-turnpad" / "old-layouts"
-        shutil.copytree(ROOT / "layouts", self.folder / "old" / "layouts")
-        self.assertEqual(self.run_helpers("keep_legacy_layouts"), "")  # the shipped ones
-        self.assertFalse(kept.exists())
+        (self.folder / "old" / "layouts").mkdir(parents=True)
         (self.folder / "old" / "layouts" / "mylayout.py").write_text("# mine\n")
         self.assertIn(str(kept), self.run_helpers("keep_legacy_layouts"))
         self.assertEqual((kept / "mylayout.py").read_text(), "# mine\n")
