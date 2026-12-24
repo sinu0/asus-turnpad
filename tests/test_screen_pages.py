@@ -12,7 +12,6 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import cairo
 
 from config.schema import (
     SCREEN_TEXT_SIZES, SCREEN_THEMES, MacroStep, Profile, ProfileContext, Segment, SpaceMouseAction, SpaceMouseButton,

@@ -23,10 +23,9 @@ from config.skins import DEFAULT_SKIN, parse_color, resolve_skin
 from overlay import look
 from overlay.painter import DialView, paint_dial
 from screen import icons
-from screen.canvas import HEIGHT, WIDTH
+from screen.canvas import WIDTH
 from screen.content import (
     EffectiveScreen,
-    KeyEntry,
     KeyFace,
     bar_chips,
     format_speed,

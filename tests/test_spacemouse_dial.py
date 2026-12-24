@@ -2,7 +2,6 @@
 tilt, twist and push, the list auto-repeat and the configuration."""
 
 import json
-import math
 import os
 import sys
 import types

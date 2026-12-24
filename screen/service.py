@@ -284,7 +284,6 @@ class ScreenService:
     # --- start and stop
 
     def start(self) -> None:
-        import gi
         from gi.repository import Gio
 
         self.Gio = Gio

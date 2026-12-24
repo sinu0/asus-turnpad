@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 import configparser
 import importlib
-import json
 import os
 from pathlib import Path
 
@@ -16,7 +15,6 @@ from config.schema import (
     Segment,
     StepType,
     TouchGeometry,
-    load_config,
     save_config,
 )
 
@@ -212,7 +210,7 @@ def _parse_old_app_config(app_config: dict, app_id: str | None) -> Profile:
     if app_id:
         profile_name = app_id.removesuffix(".desktop").replace("-", " ").replace(".", " ").title()
 
-    segments: list[Segment] = []
+    segments = []
 
     titled_entries: dict[str, dict] = {}
 

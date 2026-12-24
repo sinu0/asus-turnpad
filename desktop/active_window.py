@@ -22,7 +22,7 @@ import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Any, Callable
 
 from config.identity import SLUG
 
@@ -42,7 +42,7 @@ class Context:
     session_type: str | None
     # Returns the driver's current Xlib display (it is reopened when the
     # keyboard layout changes), or None.
-    x11_display: Callable[[], object] = lambda: None
+    x11_display: Callable[[], Any] = lambda: None
     qdbus: str | None = field(default_factory=lambda: shutil.which("qdbus") or shutil.which("qdbus6"))
 
 

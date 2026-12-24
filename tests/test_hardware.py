@@ -2,12 +2,10 @@
 list, key capture helpers, what is found, the suggested modes and which pages
 are useful, all from texts and temporary folders (no hardware)."""
 
-import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

@@ -13,7 +13,6 @@ from config.profile_share import PROFILE_FORMAT, ProfileTextError, profile_json,
 from config.schema import (
     SCREEN_PAGES,
     DialPadConfig,
-    Profile,
     ScreenConfig,
     SpaceMouseAction,
     SpaceMouseButton,

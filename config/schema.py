@@ -455,7 +455,7 @@ class Segment:
 
     def turns(self) -> bool:
         """False for a launcher: nothing to turn, with or without a modifier."""
-        holders = [self, *self.with_modifier.values()]
+        holders: list[Segment | ModifierActions] = [self, *self.with_modifier.values()]
         return any(holder.macro_cw or holder.macro_ccw for holder in holders)
 
 
@@ -1066,7 +1066,7 @@ def _decoder(d: dict, cls: type):
             type=StepType(d["type"]),
             value=_whole(d.get("value"), -100000, 100000, None),
             duration=_clamp(d.get("duration"), 0.0, 3600.0, None),
-            **{name: _texts(d.get(name)) for name in ("keys", "args", "modifiers")},
+            **{name: _texts(d.get(name)) for name in ("keys", "args", "modifiers")},  # type: ignore[arg-type]
             **{name: _text(d.get(name)) for name in ("direction", "program", "script", "title", "axis", "command")},
         )
     raise TypeError(f"Unknown class: {cls}")

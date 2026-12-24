@@ -10,8 +10,8 @@ import sys
 from datetime import datetime
 
 from screen import pages
-from screen.canvas import HEIGHT, WIDTH, preview_surface
-from screen.content import catalog_index, face_buttons, find_profile, resolve
+from screen.canvas import preview_surface
+from screen.content import catalog_index, face_buttons, resolve
 from screen.ui import ScreenUI
 
 PAGE_TITLES = {"keys": "Keys", "dial": "Dial", "device": "All buttons", "motion": "Motion", "clock": "Clock"}

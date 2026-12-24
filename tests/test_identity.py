@@ -93,7 +93,7 @@ class IdentityTest(unittest.TestCase):
         self.assertIn(f"{identity.PACKAGE_DIR}/screen/service.py", read(f"packaging/{identity.SCREEN_SERVICE}"))
         self.assertIn('"packaging/$SCREEN_SERVICE" "$ROOT/usr/lib/systemd/user/$SCREEN_SERVICE"', files)
         self.assertIn(f'SYSTEMD_USER_WANTS}}+="{identity.SCREEN_SERVICE}"', read(f"packaging/70-{identity.SLUG}.rules"))
-        self.assertIn(f'UDEV_RULE_SCREEN="$INSTALL_UDEV_DIR_PATH/rules.d/70-$SLUG-screen.rules"', read("install_paths.sh"))
+        self.assertIn('UDEV_RULE_SCREEN="$INSTALL_UDEV_DIR_PATH/rules.d/70-$SLUG-screen.rules"', read("install_paths.sh"))
         self.assertIn(identity.INSTALL_DIR, setup)
         self.assertIn(f"[ -d {identity.PACKAGE_DIR} ]", read("install.sh"))
 
