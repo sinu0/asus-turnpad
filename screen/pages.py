@@ -560,7 +560,7 @@ def device_blocks(entries: list, large: bool = False) -> list:
             merged[-1] = ("Motion & system keys", merged[-1][1] + members)
         else:
             merged.append((title, members))
-    blocks = []
+    blocks: list[tuple] = []
     for title, members in merged:
         blocks.append(("header", title, header_h))
         if any(entry.long_index is not None for entry in members):

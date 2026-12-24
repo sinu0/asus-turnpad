@@ -2,7 +2,7 @@
 
 import logging
 import os
-from time import time
+from time import monotonic as time
 
 from config.identity import SLUG
 from config.schema import (
@@ -159,12 +159,23 @@ def reconcile_spacemouse_keys():
     publish.publish_driver_state()
 
 
+def own_sensitivity(value):
+    """What to give back when spacenavd says ``value``: 0 is no setting of its own but
+    a mute somebody left behind, the original is lost then."""
+    return value or 1.0
+
+
 def restore_spacenav_leftovers(client, restore):
     """Undo what a run that was killed left in spacenavd: other programs muted
     (sensitivity 0) or buttons hidden. The restore file says what it was; False
     (and the file stays) when spacenavd did not take everything back."""
     saved = restore.load()
     if not saved or client.proto < 1:
+        return True
+    pid = client.daemon_pid()
+    if saved.get("pid", pid) != pid:
+        # spacenavd was started again since: it has its own settings, perhaps new ones.
+        restore.clear()
         return True
     done = True
     sensitivity = saved.get("sensitivity")
@@ -173,17 +184,19 @@ def restore_spacenav_leftovers(client, restore):
         if current is None:
             done = False
         elif current == 0.0:
-            done = client.set_sensitivity(float(sensitivity))
+            done = client.set_sensitivity(own_sensitivity(float(sensitivity)))
             log.info("SpaceMouse: restored spacenavd's sensitivity %s", sensitivity)
-    for button, mapped in (saved.get("bnmap") or {}).items():
-        try:
-            done = client.set_button_map(int(button), int(mapped)) and done
-        except (TypeError, ValueError):
-            pass
+    button_map = saved.get("bnmap")
+    if isinstance(button_map, dict):
+        for button, mapped in button_map.items():
+            try:
+                done = client.set_button_map(int(button), int(mapped)) and done
+            except (TypeError, ValueError):
+                pass
     motion = saved.get("motion")
     if isinstance(motion, dict):
         try:
-            sens = float(motion["sens"])
+            sens = own_sensitivity(float(motion["sens"]))
             axis = [float(value) for value in motion["axis"]]
             invert = [bool(value) for value in motion["invert"]]
         except (KeyError, TypeError, ValueError):
@@ -324,7 +337,7 @@ class SpaceMouseSource(sources.InputSource):
             client.send_name("Turnpad")
             if not client.set_evmask(EVMASK_RAWAXIS | EVMASK_RAWBUTTON | EVMASK_DEV):
                 log.warning("spacenavd refused the raw event mask; the SpaceMouse may not work")
-            self.device_name = " ".join((client.device_name() or "").split())
+            self.read_device_name()
             self.hidden_for = None  # sync() hides what the profile binds
         else:
             self.device_name = ""
@@ -332,6 +345,10 @@ class SpaceMouseSource(sources.InputSource):
                 "spacenavd speaks protocol 0 (old): no raw events, so spacenavd's own button "
                 "mapping and dead zones apply, and other programs are not muted"
             )
+
+    def read_device_name(self):
+        """The name of the SpaceMouse that is plugged in, "" without one."""
+        self.device_name = " ".join((self.client.device_name() or "").split())
 
     def give_back_leftovers(self):
         """A previous run that crashed may have left other programs muted or buttons hidden."""
@@ -362,19 +379,20 @@ class SpaceMouseSource(sources.InputSource):
         for button in sorted(set(self.hidden) - wanted - self.deferred_buttons):
             if self.client.set_button_map(button, self.hidden[button]):
                 del self.hidden[button]
+        originals = {}
         for button in sorted(wanted - set(self.hidden) - self.deferred_buttons):
             mapped = self.client.get_button_map(button)
-            if mapped is None:
-                continue
-            if mapped == SPACENAV_UNUSED_BUTTON:
+            if mapped is not None:
                 # Already hidden (by a run that left it so): its own button is what to give back.
-                mapped = button
-            # The original goes into the restore file before the mapping changes.
-            self.hidden[button] = mapped
-            self.save_restore()
-            if not self.client.set_button_map(button, SPACENAV_UNUSED_BUTTON):
-                del self.hidden[button]
+                originals[button] = button if mapped == SPACENAV_UNUSED_BUTTON else mapped
+        # The originals go into the restore file before a mapping changes.
+        self.hidden.update(originals)
         self.save_restore()
+        refused = [button for button in originals if not self.client.set_button_map(button, SPACENAV_UNUSED_BUTTON)]
+        if refused:
+            for button in refused:
+                del self.hidden[button]
+            self.save_restore()
 
     def save_restore(self):
         data = {}
@@ -385,6 +403,7 @@ class SpaceMouseSource(sources.InputSource):
         if self.motion_original is not None:
             data["motion"] = self.motion_original
         if data:
+            data["pid"] = self.client.daemon_pid()
             self.restore.save(data)
         else:
             self.restore.clear()
@@ -394,7 +413,7 @@ class SpaceMouseSource(sources.InputSource):
         sensitivity = self.client.get_sensitivity()
         if sensitivity is None:
             return
-        self.saved_sensitivity = sensitivity
+        self.saved_sensitivity = own_sensitivity(sensitivity)
         self.muted = True
         self.save_restore()
         self.client.set_sensitivity(0.0)
@@ -432,7 +451,7 @@ class SpaceMouseSource(sources.InputSource):
         invert = self.client.get_invert()
         if sens is None or axis is None or invert is None:
             return None
-        return {"sens": sens, "axis": axis, "invert": [1 if flag else 0 for flag in invert]}
+        return {"sens": own_sensitivity(sens), "axis": axis, "invert": [1 if flag else 0 for flag in invert]}
 
     def push_motion(self, sens, axis, invert):
         """Set spacenavd's sensitivity, axis sensitivities and inversion; True when it took all."""
@@ -662,6 +681,7 @@ class SpaceMouseSource(sources.InputSource):
                 if event.data[0] == DEV_REMOVED:
                     log.info("SpaceMouse unplugged")
                     self.let_go()
+                self.read_device_name()
             elif proto0 and event.type in (UEV_PRESS, UEV_RELEASE):
                 self.button(event.data[0], event.type == UEV_PRESS, now)
             elif proto0 and event.type == UEV_MOTION:

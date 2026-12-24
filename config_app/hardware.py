@@ -18,7 +18,7 @@ import physical_dial
 from config.labels import EVDEV_CODE_NAMES, format_keys
 from config.schema import CONFIG_DIR
 from layout_detect import TABLE, choose_layout, is_touchpad, touchpad_ids
-from mouse_dial import LONG_BITS, REL_WHEEL, find_mouse, has_bit
+from mouse_dial import LONG_BITS, REL_WHEEL, REL_X, REL_Y, find_mouse, has_bit, same_device
 from spacemouse_devices import screens_present, spacemice_present
 from spacenav_client import socket_candidates
 
@@ -30,7 +30,6 @@ OWN_DEVICE_WORDS = ("DialPad", "Turnpad")
 # ASUS's (and ELAN's) touchpads; the two product ids are other devices.
 DIALPAD_PREFIXES = ("ASUE", "ELAN", "ASUP", "ASUF", "ASCE", "ASCF", "ASCP")
 DIALPAD_EXCLUDED = ("9009", "9008")
-REL_X, REL_Y = 0, 1
 
 MODE_DIALPAD, MODE_TOUCHPAD, MODE_MOUSE = "dialpad", "touchpad", "mouse"
 MAIN_MODES = (MODE_DIALPAD, MODE_TOUCHPAD, MODE_MOUSE)
@@ -46,13 +45,14 @@ class InputDevice:
     product: str = ""
     key_mask: str = ""
     rel_mask: str = ""
+    phys: str = ""
 
 
 def parse_input_devices(text):
     """The devices of /proc/bus/input/devices that have an event node."""
     devices = []
     for block in re.split(r"\n\s*\n", text or ""):
-        name = vendor = product = handlers = key_mask = rel_mask = ""
+        name = vendor = product = phys = handlers = key_mask = rel_mask = ""
         for line in block.splitlines():
             if line.startswith("N: Name="):
                 name = line.split("=", 1)[1].strip().strip('"')
@@ -60,6 +60,8 @@ def parse_input_devices(text):
                 found = re.search(r"Vendor=([0-9a-fA-F]+) Product=([0-9a-fA-F]+)", line)
                 if found:
                     vendor, product = found.group(1).lower(), found.group(2).lower()
+            elif line.startswith("P: Phys="):
+                phys = line.split("=", 1)[1].strip()
             elif line.startswith("H: Handlers="):
                 handlers = line.split("=", 1)[1]
             elif line.startswith("B: KEY="):
@@ -68,7 +70,7 @@ def parse_input_devices(text):
                 rel_mask = line.split("=", 1)[1]
         node = re.search(r"\bevent\d+\b", handlers)
         if node and name:
-            devices.append(InputDevice(name, node.group(0), vendor, product, key_mask, rel_mask))
+            devices.append(InputDevice(name, node.group(0), vendor, product, key_mask, rel_mask, phys))
     return devices
 
 
@@ -83,7 +85,7 @@ class Mouse:
     """A pointer with a wheel. ``name`` is the device's name as the kernel gives
     it (what ``mouse.device`` stores and the driver searches for), ``label``
     the same with the padding spaces collapsed; ``nodes`` its event nodes (a
-    gaming mouse has several with one name)."""
+    gaming mouse has several, its keyboard part has a name of its own)."""
 
     name: str
     label: str
@@ -95,12 +97,12 @@ def list_mice(text, word_bits=LONG_BITS):
     X and Y plus REL_WHEEL. Same names are one entry; the driver's own virtual
     devices are left out."""
     found = {}
-    for device in parse_input_devices(text):
-        if _own_device(device.name):
-            continue
+    devices = [device for device in parse_input_devices(text) if not _own_device(device.name)]
+    for device in devices:
         if not all(has_bit(device.rel_mask, bit, word_bits) for bit in (REL_X, REL_Y, REL_WHEEL)):
             continue
-        found.setdefault(device.name, []).append(device.node)
+        parts = [other.node for other in devices if same_device(device.phys, other.phys)]
+        found.setdefault(device.name, {}).update(dict.fromkeys([device.node, *parts]))
     return [Mouse(name, " ".join(name.split()), tuple(nodes)) for name, nodes in found.items()]
 
 
@@ -209,6 +211,8 @@ def captured_key(name):
         return None, "That is not a key or a mouse button"
     if name in REFUSED_BUTTONS:
         return None, REFUSED_BUTTONS[name]
+    if name == "KEY_ESC":  # from a keyboard that shares its receiver with the mouse
+        return None, "Esc closes this window: choose another key"
     return name, ""
 
 
@@ -243,11 +247,12 @@ def gtk_button_name(button):
 
 def key_available(devices_text, device, key_name):
     """Whether the driver would find a mouse for ``device`` ("" = any) that
-    reports ``key_name`` and has a wheel; None when the key is unknown."""
+    sends ``key_name`` and has a wheel; None when the key is unknown."""
     code = code_for_name(key_name)
     if code is None:
         return None
-    return find_mouse(devices_text, device, code) is not None
+    mouse = find_mouse(devices_text, device, code)
+    return mouse is not None and mouse.key is not None
 
 
 # --- Devices -----------------------------------------------------------------------------------

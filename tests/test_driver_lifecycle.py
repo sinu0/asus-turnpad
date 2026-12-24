@@ -13,8 +13,8 @@ from unittest import mock
 import dialpad
 from config.schema import ActivationConfig, DialPadConfig, GestureConfig, TouchGeometry, _encoder
 from driver import (
-    calibration, config_file, config_sync, dial, hardware, keymap, loops, pointer_hold, publish, remote, spacemouse, updates,
-    virtual_device, window,
+    calibration, config_file, config_sync, dial, hardware, keymap, loops, pointer_hold, publish, remote, sources, spacemouse,
+    updates, virtual_device, window,
 )
 from driver.state import state
 from tests.driver_case import DriverTestCase, set_state
@@ -134,7 +134,7 @@ class SettingsFileTest(DriverTestCase):
 class MonotonicTimeTest(unittest.TestCase):
     def test_a_clock_that_is_set_back_changes_nothing(self):
         # These times are compared with each other across the modules.
-        for module in (calibration, dial, loops, remote, updates):
+        for module in (calibration, dial, loops, remote, sources, spacemouse, updates):
             with self.subTest(module=module.__name__):
                 self.assertIs(module.time, time.monotonic)
 

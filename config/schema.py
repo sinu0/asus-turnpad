@@ -793,13 +793,13 @@ def _encoder(obj):
     if isinstance(obj, (TouchGeometry, ActivationConfig, GestureConfig, OverlayConfig, BacklightConfig, EmulationConfig, MouseConfig, ScreenConfig)):
         return {item.name: getattr(obj, item.name) for item in fields(obj)}
     if isinstance(obj, SpaceMouseConfig):
-        result = {item.name: getattr(obj, item.name) for item in fields(obj) if item.name not in ("buttons", "layers", "motion")}
+        result: dict = {item.name: getattr(obj, item.name) for item in fields(obj) if item.name not in ("buttons", "layers", "motion")}
         result["buttons"] = _spacemouse_buttons_dict(obj.buttons)
         result["layers"] = _spacemouse_layers_dict(obj.layers)
         result["motion"] = dict(obj.motion)
         return result
     if isinstance(obj, Profile):
-        result: dict = {
+        result = {
             "name": obj.name,
             "segments": [_encoder(s) for s in obj.segments],
         }
@@ -840,7 +840,7 @@ def _encoder(obj):
             result["screen"] = dict(obj.screen)
         return result
     if isinstance(obj, Segment):
-        result: dict = {
+        result = {
             "title": obj.title,
             "macro_cw": [_encoder(m) for m in obj.macro_cw],
             "macro_ccw": [_encoder(m) for m in obj.macro_ccw],
@@ -876,7 +876,7 @@ def _encoder(obj):
             result["items"] = [_encoder(item) for item in obj.items]
         return result
     if isinstance(obj, MacroStep):
-        result: dict = {"type": obj.type.value}
+        result = {"type": obj.type.value}
         for attr in (
             "keys", "value", "direction", "duration", "program", "args",
             "script", "title", "modifiers", "axis", "command",

@@ -17,12 +17,13 @@ from config.schema import DialPadConfig, MouseConfig, _decoder, _encoder  # noqa
 from dial_gesture import touch_angle  # noqa: E402
 from driver import actions, dial, loops, profile, publish, sources, updates  # noqa: E402
 from driver.state import state  # noqa: E402
-from mouse_dial import CLOCKWISE, COUNTERCLOCKWISE, MouseDial, MousePointer, find_mouse, has_bit  # noqa: E402
+from mouse_dial import CLOCKWISE, COUNTERCLOCKWISE, MouseDial, MouseNodes, MousePointer, find_mouse, has_bit  # noqa: E402
 from tests.driver_case import DriverTestCase, set_state  # noqa: E402
 from tests.test_driver_state import MenuCase, last_state  # noqa: E402
 
 KEY_3 = 4
 KEY_F13 = 183
+BTN_MIDDLE = 0x112
 
 DEVICES = '''I: Bus=0019 Vendor=0000 Product=0001 Version=0000
 N: Name="Power Button"
@@ -77,30 +78,32 @@ B: REL=1943
 
 class FindMouseTest(unittest.TestCase):
     def test_g604_with_the_side_button_key(self):
-        self.assertEqual(find_mouse(DEVICES, "", KEY_3), "event2")
-        self.assertEqual(find_mouse(DEVICES, "Logitech G604", KEY_3), "event2")
-        self.assertEqual(find_mouse(DEVICES, "logitech", KEY_F13), "event2")
+        self.assertEqual(find_mouse(DEVICES, "", KEY_3), MouseNodes("event2", "event2"))
+        self.assertEqual(find_mouse(DEVICES, "Logitech G604", KEY_3), MouseNodes("event2", "event2"))
+        self.assertEqual(find_mouse(DEVICES, "logitech", KEY_F13), MouseNodes("event2", "event2"))
 
     def test_keyboard_without_a_wheel_is_skipped(self):
         # The G604's keyboard interface has the keys but no REL_WHEEL.
         self.assertEqual(find_mouse(DEVICES, "G604 Keyboard", KEY_F13), None)
 
     def test_key_the_mouse_does_not_have(self):
-        self.assertEqual(find_mouse(DEVICES, "Plain Mouse", KEY_F13), None)
         self.assertEqual(find_mouse(DEVICES, "", 9999), None)
+        # Asked for by name it is used all the same: its wheel turns the dial.
+        self.assertEqual(find_mouse(DEVICES, "Plain Mouse", KEY_F13), MouseNodes("event3", None))
+        self.assertEqual(find_mouse(DEVICES, "Plain Mouse", BTN_MIDDLE), MouseNodes("event3", "event3"))
 
     def test_name_is_a_substring_in_any_case(self):
-        self.assertEqual(find_mouse(DEVICES, "G604", KEY_3), "event2")
+        self.assertEqual(find_mouse(DEVICES, "G604", KEY_3), MouseNodes("event2", "event2"))
         self.assertEqual(find_mouse(DEVICES, "no such mouse", KEY_3), None)
 
     def test_any_mouse_with_wheel_and_key(self):
         # BTN_LEFT: both mice have it, the first one wins.
-        self.assertEqual(find_mouse(DEVICES, "", 0x110), "event2")  # BTN_LEFT, first match
-        self.assertEqual(find_mouse(DEVICES, "Plain", 0x110), "event3")
+        self.assertEqual(find_mouse(DEVICES, "", 0x110), MouseNodes("event2", "event2"))  # BTN_LEFT, first match
+        self.assertEqual(find_mouse(DEVICES, "Plain", 0x110), MouseNodes("event3", "event3"))
 
     def test_own_virtual_device_never_matches(self):
         self.assertEqual(find_mouse(OWN_DEVICE, "", KEY_F13), None)
-        self.assertEqual(find_mouse(OWN_DEVICE + "\n" + DEVICES, "", KEY_F13), "event2")
+        self.assertEqual(find_mouse(OWN_DEVICE + "\n" + DEVICES, "", KEY_F13), MouseNodes("event2", "event2"))
 
     def test_no_devices(self):
         self.assertEqual(find_mouse("", "", KEY_F13), None)
@@ -127,11 +130,9 @@ class MouseDialTest(unittest.TestCase):
         self.assertFalse(mouse.active)
         self.assertEqual(self.kinds(mouse.toggle_key(1)), ["toggle"])
         self.assertTrue(mouse.active)
-        self.assertTrue(mouse.toggle_down)
         self.assertEqual(mouse.toggle_key(2), [])
         self.assertTrue(mouse.active)
         self.assertEqual(mouse.toggle_key(0), [])
-        self.assertFalse(mouse.toggle_down)
         self.assertEqual(self.kinds(mouse.toggle_key(1)), ["toggle"])
         self.assertFalse(mouse.active)
 
@@ -590,7 +591,7 @@ class MouseLoopTest(DriverTestCase):
                   mouse_device=self.mouse, mouse_file=FakeFile())
         self.replace_everywhere(time=lambda: self.clock, sleep=self.sleep)
         self.replace(loops, select=types.SimpleNamespace(select=self.select))
-        self.replace(sources, open_mouse=lambda _code: False)
+        self.replace(sources, configured_mouse=lambda _code: None)
         self.replace(updates, process_pending_driver_updates=lambda gesture_idle=True: None)
         self.replace(profile, profile_float=lambda _key: 1.0)
         self.replace(
@@ -712,11 +713,11 @@ class MouseLoopTest(DriverTestCase):
     def test_lost_mouse_is_closed_released_and_found_again(self):
         again = FakeMouse(self.calls)
 
-        def open_again(_code):
+        def open_again(_nodes):
             set_state(mouse_device=again, mouse_file=FakeFile())
             return True
 
-        self.replace(sources, open_mouse=open_again)
+        self.replace(sources, configured_mouse=lambda _code: MouseNodes("event2", "event2"), open_mouse=open_again)
         state.dialpad = True
         state.mouse_grabbed = True
 

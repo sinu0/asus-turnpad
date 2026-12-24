@@ -88,6 +88,8 @@ class State:
         self.input_sources = []
         self.mouse_device = None
         self.mouse_file = None
+        # The mouse's keyboard part, when the toggle key comes from there; never grabbed.
+        self.mouse_key_device = None
         self.mouse_grabbed = False
         # The loop grabs, the action thread and cleanup() may release.
         self.mouse_lock = threading.Lock()

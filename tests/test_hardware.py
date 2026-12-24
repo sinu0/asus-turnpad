@@ -57,7 +57,8 @@ class MouseListTest(unittest.TestCase):
         mouse = hw.list_mice(DEVICES)[0]
         self.assertEqual(mouse.label, "Logitech G604")
         self.assertEqual(mouse.name, "Logitech G604 ")
-        self.assertEqual(mouse.nodes, ("event2",))
+        # With its keyboard part, which has a name of its own.
+        self.assertEqual(mouse.nodes, ("event2", "event1"))
 
     def test_own_virtual_devices_are_left_out(self):
         self.assertEqual(len(hw.list_mice(OWN_DEVICE + "\n" + DEVICES)), 2)
@@ -65,7 +66,7 @@ class MouseListTest(unittest.TestCase):
     def test_same_name_is_one_entry_with_all_nodes(self):
         twin = DEVICES.split("\n\n")[2].replace("event2", "event9")
         mice = hw.list_mice(DEVICES + "\n" + twin + "\n")
-        self.assertEqual([mouse.nodes for mouse in mice if mouse.label == "Logitech G604"], [("event2", "event9")])
+        self.assertEqual([mouse.nodes for mouse in mice if mouse.label == "Logitech G604"], [("event2", "event1", "event9")])
 
     def test_no_text_no_mice(self):
         self.assertEqual(hw.list_mice(""), [])
@@ -97,8 +98,8 @@ class MouseChoicesTest(unittest.TestCase):
         self.assertEqual(labels[selected], "Razer Viper (not connected)")
 
     def test_nodes_of_the_selected_mouse(self):
-        self.assertEqual(hw.mouse_nodes(self.mice, "G604"), ["event2"])
-        self.assertEqual(hw.mouse_nodes(self.mice, ""), ["event2", "event3"])
+        self.assertEqual(hw.mouse_nodes(self.mice, "G604"), ["event2", "event1"])
+        self.assertEqual(hw.mouse_nodes(self.mice, ""), ["event2", "event1", "event3"])
         self.assertEqual(hw.mouse_nodes(self.mice, "nothing"), [])
 
 
@@ -153,7 +154,8 @@ class KeyNamesTest(unittest.TestCase):
 
     def test_key_available_asks_the_driver_search(self):
         self.assertTrue(hw.key_available(DEVICES, "G604", "KEY_3"))
-        self.assertFalse(hw.key_available(DEVICES, "Plain Mouse", "KEY_F13"))
+        # The driver uses that mouse, but the key has to come from elsewhere.
+        self.assertIs(hw.key_available(DEVICES, "Plain Mouse", "KEY_F13"), False)
         self.assertIsNone(hw.key_available(DEVICES, "", "KEY_NOPE"))
 
 
