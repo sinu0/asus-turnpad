@@ -100,6 +100,7 @@ def demo_hardware():
 
     key_capture.open_node = unreadable
     hardware.save_app_settings = lambda settings, path=None: True
+    replace_in_app(pyusb_missing=lambda: False)
 
 
 def replace_in_app(**names):
