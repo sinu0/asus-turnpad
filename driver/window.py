@@ -26,7 +26,7 @@ GENERIC_DESKTOP_ID_WORDS = {"studio", "desktop", "app", "editor", "client", "pla
 SUGGESTION_SECONDS = 20
 
 
-def get_active_window_title():
+def get_active_window():
     return state.active_window.query()
 
 
@@ -64,31 +64,24 @@ def profile_exists_for_window(window_id):
     )
 
 
-def get_appropriate_app_name_and_shortcuts(window_binary, window_title):
+def profile_for_window(window_id):
+    """The key in app_shortcuts for this application: the profile with exactly its id,
+    else the first one that matches part of it, "none" without either."""
+    profile_ids = [profile_id for profile_id in list(state.app_shortcuts) if profile_id != "none"]
+    exact = str(window_id).lower().removesuffix(".desktop")
+    for profile_id in profile_ids:
+        if profile_id.lower().removesuffix(".desktop") == exact:
+            return profile_id
+    return next((profile_id for profile_id in profile_ids if profile_matches_window(profile_id, window_id)), "none")
 
-    app_name = None
 
-    # 1. window_binary (exact match)
-    if window_binary:
-        binary_lower = str(window_binary).lower()
-        app_name = next(
-            (app for app in state.app_shortcuts if app != "none" and profile_matches_window(app, binary_lower)),
-            None
-        )
-    # 2. window_title (may be only part of)
-    if not app_name and window_title:
-        app_name = next(
-            (app for app in state.app_shortcuts if app != "none" and profile_matches_window(app, window_title)),
-            None,
-        )
-
-    # 3. not a specific app -> 'none' shortcuts block
-    if not app_name:
-        app_name = "none"
-
-    shortcuts = state.app_shortcuts.get(app_name, state.app_shortcuts["none"])
-
-    return app_name, shortcuts
+def polled_application(info):
+    """The name of the application in a poll's answer (desktop.active_window.WindowInfo):
+    its id, or the path of its program where only that selects a profile (a layout file
+    names paths, and visual-studio-code.desktop calls its windows "code")."""
+    if profile_for_window(info.app_id) == "none" and profile_for_window(info.binary) != "none":
+        return info.binary
+    return info.app_id or info.binary
 
 
 def is_multifunction(app_config):
@@ -140,8 +133,8 @@ def window_was_changed(window_binary_local, force=False):
     if state.xdg_session_type == "wayland" and window_binary_local is None and state.window_binary is not None:
         return
 
-    app_name_local, state.app_specific_shortcuts = get_appropriate_app_name_and_shortcuts(window_binary_local, state.window_title)
-    context_local, state.app_specific_shortcuts = select_profile_context(window_binary_local, state.app_specific_shortcuts)
+    app_name_local = profile_for_window(window_binary_local)
+    context_local, state.app_specific_shortcuts = select_profile_context(window_binary_local, state.app_shortcuts[app_name_local])
     multi_app_mode_local, multi_app_mode_titles_local, multi_app_mode_icons_local = is_multifunction(state.app_specific_shortcuts)
 
     update = False
@@ -202,8 +195,11 @@ def window_was_changed(window_binary_local, force=False):
 
 def apply_polled_window(window_binary_local):
     """The poll's answer (check_window thread). It waits for the input loop like the
-    pushes from D-Bus, so lifting the finger acts on the application it began in."""
+    pushes from D-Bus, so lifting the finger acts on the application it began in.
+    Once those come, only they count: two sources name the same window differently."""
     with state.driver_state_lock:
+        if state.focus_pushed:
+            return
         # An answer without an application must not replace a change that waits.
         if window_binary_local or state.pending_active_application is None:
             state.pending_active_application = window_binary_local or ""
@@ -211,12 +207,13 @@ def apply_polled_window(window_binary_local):
 
 def check_window():
     while not state.stop_threads:
-        window_binary_local, window_title_local = get_active_window_title()
+        info = get_active_window()
+        window_binary_local = polled_application(info)
         if window_binary_local:
             state.focus_known = True
         # Where nothing here names the application, the one from AT-SPI stays.
         if state.focus_known or state.last_app is None:
-            state.window_title = window_title_local
+            state.window_title = info.title
             apply_polled_window(window_binary_local)
         sleep(0.5)
 
@@ -306,7 +303,9 @@ def check_window_pyatspi():
         "object:state-changed:active",
     )
 
-    pyatspi.Registry.start()
+    # Its default adds an idle callback to the loop of the D-Bus service that sleeps
+    # 10 ms at a time; PyGObject lets the other threads run without it.
+    pyatspi.Registry.start(gil=False)
 
 
 def start_kwin_script():
@@ -359,8 +358,8 @@ def send_profile_offer(suggestion):
         notifications.ActionNotifier().notify(
             "Ready profile for %s" % suggestion.pack,
             "Turnpad has a dial menu and buttons for %s. Create the profile?" % suggestion.pack,
-            [("create", "Create profile")],
-            lambda key: open_add_profile(suggestion) if key == "create" else None,
+            [("default", "Create profile"), ("create", "Create profile")],
+            lambda _key: open_add_profile(suggestion),
             icon=APP_ID,
         )
     except Exception as error:

@@ -13,6 +13,7 @@ from libevdev import EV_ABS, EV_SYN, InputEvent  # noqa: E402
 
 from config.presets import brightness, mute, tracks, vertical_scroll, volume, zoom_wheel  # noqa: E402
 from config.schema import DialPadConfig, Profile, Segment  # noqa: E402
+from desktop.active_window import WindowInfo  # noqa: E402
 from driver import (  # noqa: E402
     actions, config_sync, dial, hardware, loops, profile, publish, remote, updates, window,
 )
@@ -247,7 +248,7 @@ class FocusedWindowTest(MenuCase):
         self.replace(publish, publish_driver_state=lambda: None)
 
     def poll(self, *answers, loop=True):
-        """check_window() for these (binary, title) answers; the input loop looks for
+        """check_window() for these (program path, title) answers; the input loop looks for
         updates after each one, unless it is another thread's turn (``loop``)."""
         answers = list(answers)
 
@@ -258,7 +259,7 @@ class FocusedWindowTest(MenuCase):
 
         set_state(stop_threads=False)
         self.replace_everywhere(sleep=sleep)
-        self.replace(window, get_active_window_title=lambda: answers.pop(0))
+        self.replace(window, get_active_window=lambda: WindowInfo(None, *answers.pop(0)))
         window.check_window()
 
     def activate(self, name):

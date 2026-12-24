@@ -1,8 +1,8 @@
 """Which application has focus, one backend per desktop.
 
-The driver asks ActiveWindow.query() for (binary, title) of the focused
-window to pick the application profile. Each backend is a function that
-returns that pair or raises; the first backend that answers wins.
+The driver asks ActiveWindow.query() for the focused window's WindowInfo to
+pick the application profile. Each backend is a function that returns one or
+raises; the first backend that answers wins.
 
 Adding a desktop: write a function taking a Context, decorate it with
 @backend(name, sessions) and keep it cheap; read a program's answer with
@@ -22,13 +22,20 @@ import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 from config.identity import SLUG
 
 log = logging.getLogger(SLUG)
 
-WindowInfo = tuple  # (binary path or None, title or None)
+
+class WindowInfo(NamedTuple):
+    """What a desktop says about the focused window; None = it does not say."""
+
+    app_id: str | None = None  # the Wayland app_id or the X11 window class
+    binary: str | None = None  # the path of the program
+    title: str | None = None
+
 
 # The longest a backend may hold up the poll thread, and rest after failures.
 TIMEOUT_S = 2
@@ -67,6 +74,8 @@ def backend(name: str, sessions: tuple[str, ...], rests: bool = True):
 
 
 def binary_from_pid(pid):
+    if not pid:
+        return None
     try:
         return os.readlink(f"/proc/{pid}/exe")
     except OSError:  # the process is gone or belongs to another user
@@ -86,14 +95,15 @@ def x11(context: Context) -> WindowInfo:
 
     display = context.x11_display()
     if display is None:
-        return None, None
+        return WindowInfo()
     root = display.screen().root
     window_id = root.get_full_property(display.intern_atom("_NET_ACTIVE_WINDOW"), Xlib.X.AnyPropertyType).value[0]
     window = display.create_resource_object("window", window_id)
     name = window.get_full_property(display.intern_atom("_NET_WM_NAME"), Xlib.X.AnyPropertyType)
     title = name.value.decode() if name else None
     pid = window.get_full_property(display.intern_atom("_NET_WM_PID"), Xlib.X.AnyPropertyType)
-    return (binary_from_pid(pid.value[0]) if pid else None), title
+    window_class = window.get_wm_class()  # (instance, class)
+    return WindowInfo(window_class[1] if window_class else None, binary_from_pid(pid.value[0]) if pid else None, title)
 
 
 @backend("kde", ("wayland",))
@@ -104,7 +114,7 @@ def kde(context: Context) -> WindowInfo:
     path = f"/org/kde/KWin/Window/{window_id}"
     title = _output([context.qdbus, "org.kde.KWin", path, "org.kde.KWin.Window.caption"])
     pid = _output([context.qdbus, "org.kde.KWin", path, "org.kde.KWin.Window.pid"])
-    return binary_from_pid(pid), title
+    return WindowInfo(binary=binary_from_pid(pid), title=title)
 
 
 _session_bus = None
@@ -139,15 +149,14 @@ def gnome(_context: Context) -> WindowInfo:
         GLib.Variant("(ss)", ("org.gnome.Shell", "focusWindow")), GLib.VariantType("(v)"),
         Gio.DBusCallFlags.NO_AUTO_START, TIMEOUT_S * 1000, None,
     )
-    return None, reply.unpack()[0].get("title", None)
+    return WindowInfo(title=reply.unpack()[0].get("title"))
 
 
 @backend("niri", ("wayland",))
 def niri(_context: Context) -> WindowInfo:
     # null = no window has the focus (an empty workspace).
     window = json.loads(_output(["niri", "msg", "--json", "focused-window"])) or {}
-    pid = window.get("pid")
-    return (binary_from_pid(pid) if pid else None), window.get("title")
+    return WindowInfo(window.get("app_id"), binary_from_pid(window.get("pid")), window.get("title"))
 
 
 @backend("sway", ("wayland",))
@@ -163,16 +172,16 @@ def sway(_context: Context) -> WindowInfo:
 
     node = focused(json.loads(_output(["swaymsg", "-t", "get_tree"])))
     if not node:
-        return None, None
-    pid = node.get("pid")
-    return (binary_from_pid(pid) if pid else None), node.get("name")
+        return WindowInfo()
+    # X11 windows have no app_id but a class.
+    app_id = node.get("app_id") or node.get("window_properties", {}).get("class")
+    return WindowInfo(app_id, binary_from_pid(node.get("pid")), node.get("name"))
 
 
 @backend("hyprland", ("wayland",))
 def hyprland(_context: Context) -> WindowInfo:
     window = json.loads(_output(["hyprctl", "activewindow", "-j"]))
-    pid = window.get("pid")
-    return (binary_from_pid(pid) if pid else None), window.get("title")
+    return WindowInfo(window.get("class"), binary_from_pid(window.get("pid")), window.get("title"))
 
 
 class ActiveWindow:
@@ -196,7 +205,7 @@ class ActiveWindow:
             if self.clock() < self.resting_until[item.name]:
                 continue
             try:
-                binary, title = item.query(self.context)
+                info = item.query(self.context)
             except Exception as error:  # whatever a backend raises, the next one is asked
                 self.failures[item.name] += 1
                 if item.rests:
@@ -205,7 +214,7 @@ class ActiveWindow:
                 log.debug("%s window lookup failed (%d): %s", item.name, self.failures[item.name], error)
                 continue
             self.failures[item.name] = 0
-            if binary or title:
-                return binary, title
+            if any(info):
+                return info
         log.debug("No desktop backend reported the focused window.")
-        return None, None
+        return WindowInfo()

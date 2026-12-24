@@ -20,7 +20,7 @@ PENDING_CONTROLS_MAX = 32
 
 
 def on_dbus_active_application(app_id):
-    state.focus_known = True
+    state.focus_known = state.focus_pushed = True
     normalized_app_id = str(app_id).strip().lower() if app_id is not None else None
     with state.driver_state_lock:
         state.pending_active_application = normalized_app_id or None
@@ -33,7 +33,7 @@ def on_dbus_active_application(app_id):
 def on_dbus_active_window(app_id, window_title_text):
     """SetActiveWindow: the focused application and the window's title (a KWin
     script that follows caption changes, the Shell extension)."""
-    state.focus_known = True
+    state.focus_known = state.focus_pushed = True
     normalized_app_id = str(app_id).strip().lower() if app_id is not None else None
     with state.driver_state_lock:
         state.pending_active_application = normalized_app_id or None
