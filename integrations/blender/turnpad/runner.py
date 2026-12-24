@@ -2,9 +2,9 @@
 
 Only entries of catalog.CATALOG run, with the properties written there. An
 operator needs a window, screen, area and region (a timer has none), so the
-call is wrapped in `bpy.context.temp_override` of the area of the type the
-entry needs that is under the pointer, else the largest one. Without a window (`blender -b`) the entries that need one
-fail with a readable error."""
+call is wrapped in `bpy.context.temp_override` of an area of the type the
+entry needs: the one under the pointer, else the largest. Without a window
+(`blender -b`) the entries that need one fail with a readable error."""
 
 import bpy
 

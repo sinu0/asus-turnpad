@@ -174,11 +174,13 @@ def window_was_changed(window_binary_local, force=False):
 def apply_polled_window(window_binary_local):
     """The poll's answer (check_window thread). It waits for the input loop like the
     pushes from D-Bus, so lifting the finger acts on the application it began in.
-    Once those come, only they count: two sources name the same window differently.
-    False when it has to be given again."""
+    Once those come, only they name it: two sources name the same window differently.
+    A push without a title leaves that to the poll. False when it has to be given again."""
     with state.driver_state_lock:
         if state.focus_pushed:
-            return False
+            if state.pushed_window_title is None:
+                state.pending_context_refresh = True
+            return True
         # An answer without an application must not replace a change that waits.
         if not window_binary_local and state.pending_active_application is not None:
             return False

@@ -17,7 +17,8 @@ from config.schema import DialPadConfig, MouseConfig, _decoder, _encoder  # noqa
 from dial_gesture import touch_angle  # noqa: E402
 from driver import actions, dial, loops, profile, publish, sources, updates  # noqa: E402
 from driver.state import state  # noqa: E402
-from mouse_dial import CLOCKWISE, COUNTERCLOCKWISE, MouseDial, MouseNodes, MousePointer, find_mouse, has_bit  # noqa: E402
+from keyboards import has_bit  # noqa: E402
+from mouse_dial import CLOCKWISE, COUNTERCLOCKWISE, MouseDial, MouseNodes, MousePointer, find_mouse  # noqa: E402
 from tests.driver_case import DriverTestCase, set_state  # noqa: E402
 from tests.test_driver_state import MenuCase, last_state  # noqa: E402
 
