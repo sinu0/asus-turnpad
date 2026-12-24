@@ -21,17 +21,21 @@ _SHIFTS = {"left": 0, "center": 0.5, "right": 1}
 
 
 class Line:
-    """One line of text at a size in user units of the context."""
+    """One line of text at a size in user units.
 
-    def __init__(self, cr, text, size, bold=False):
-        self._layout = PangoCairo.create_layout(cr)
-        # Letters keep their distance at every scale instead of whole pixels.
-        self._layout.get_context().set_round_glyph_positions(False)
+    Laid out without the scale it is painted at, so letters have the same form
+    and place at every pixel density, and keep their distance instead of whole pixels."""
+
+    def __init__(self, text, size, bold=False):
+        context = PangoCairo.FontMap.get_default().create_context()
+        context.set_round_glyph_positions(False)
+        self._layout = Pango.Layout.new(context)
         self._layout.set_single_paragraph_mode(True)
         self._layout.set_text(str(text), -1)
         self._font = Pango.FontDescription()
         self._font.set_family(FONT)
-        self._font.set_weight(Pango.Weight.BOLD if bold else Pango.Weight.NORMAL)
+        # Small light text on a coloured disc needs more than the regular weight.
+        self._font.set_weight(Pango.Weight.BOLD if bold else Pango.Weight.MEDIUM)
         self.set_size(size)
 
     def set_size(self, size) -> None:
@@ -66,7 +70,7 @@ def draw(cr, text, x, y, size, color, room, align="center", bold=False, text_sca
     size (text_scale) as far as the room (a width) allows, gets a little smaller
     to fit and ends in "…" only when that is not enough."""
     wanted = size * bound_text_scale(text_scale)
-    line = Line(cr, text, wanted, bold)
+    line = Line(text, wanted, bold)
     width = line.width
     if width > room:
         smallest, fitting = size * TEXT_FIT_MIN, wanted * room / width

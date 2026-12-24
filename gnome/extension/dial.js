@@ -1225,14 +1225,17 @@ function boundTextScale(factor) {
 // desktop's text size as far as the room (a width) allows, gets a little
 // smaller to fit and ends in "…" only when that is not enough.
 function drawText(cr, view, text, x, y, { size, color, room, align = 'center', bold = false }) {
-    const layout = PangoCairo.create_layout(cr);
-    // Letters keep their distance at every scale instead of whole pixels.
-    layout.get_context().set_round_glyph_positions(false);
+    // Laid out without the scale of cr, so letters have the same form and place
+    // at every pixel density, and keep their distance instead of whole pixels.
+    const context = PangoCairo.FontMap.get_default().create_context();
+    context.set_round_glyph_positions(false);
+    const layout = Pango.Layout.new(context);
     layout.set_single_paragraph_mode(true);
     layout.set_text(text, -1);
     const font = new Pango.FontDescription();
     font.set_family(FONT);
-    font.set_weight(bold ? Pango.Weight.BOLD : Pango.Weight.NORMAL);
+    // Small light text on a coloured disc needs more than the regular weight.
+    font.set_weight(bold ? Pango.Weight.BOLD : Pango.Weight.MEDIUM);
     const setSize = pixels => {
         font.set_absolute_size(pixels * Pango.SCALE);
         layout.set_font_description(font);
