@@ -3,11 +3,14 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from config_app import Application
 from config_app.commandline import parse, resolve_app
+from gi.repository import Gio
 
 APPS = [
     ("org.blender.Blender.desktop", "Blender"),
@@ -29,6 +32,13 @@ class ParseTest(unittest.TestCase):
         add, error = parse(["--add-profile"])
         self.assertEqual(add, "")
         self.assertTrue(error)
+
+    def test_bad_arguments_exit_with_2(self):
+        # Only the methods PyGObject offers.
+        command_line = mock.Mock(spec=Gio.ApplicationCommandLine)
+        command_line.get_arguments.return_value = ["main.py", "--add-profile"]
+        self.assertEqual(Application().do_command_line(command_line), 2)
+        self.assertIn("--add-profile", command_line.printerr_literal.call_args.args[0])
 
     def test_other_arguments_are_left_to_gtk(self):
         self.assertEqual(parse(["--gapplication-service", "--add-profile", "x"]), ("x", None))

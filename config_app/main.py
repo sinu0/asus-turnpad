@@ -259,7 +259,7 @@ class Application(
         """--add-profile APP_ID: open Apps & Profiles and add a profile for that application."""
         add_profile, error = parse_command_line(command_line.get_arguments()[1:])
         if error:
-            command_line.printerr(f"{error}\nUsage: main.py [--add-profile APP_ID]\n")
+            command_line.printerr_literal(f"{error}\nUsage: main.py [--add-profile APP_ID]\n")
             return 2
         self.activate()
         if add_profile and self.config is not None:
