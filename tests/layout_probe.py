@@ -230,6 +230,11 @@ def editing_faults(app):
     app._selected_profile = selected
     app._refresh_all()
 
+    # Another subscription would handle every step of a calibration twice.
+    subscribed = app._calibration_signal
+    app._rebuild_page("calibration")
+    check(subscribed and app._calibration_signal == subscribed, "a rebuilt calibration page listens once more")
+
     # Stored settings are no longer this window's changes (the screen service may change them).
     app._screen_sync.mark("brightness")
     saved_config = []
