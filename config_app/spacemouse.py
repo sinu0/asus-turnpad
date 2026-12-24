@@ -67,7 +67,6 @@ LAYER_MODES = (
     ("latch", "Once", "The next press of another button uses the layer, then it ends"),
     ("toggle", "Toggle", "The layer stays on until this button is pressed again"),
 )
-LAYER_MODE_LABELS = {key: label for key, label, _text in LAYER_MODES}
 # The cap-motion actions (SpaceMouseAction.motion): (key, label).
 MOTION_CHOICES = (
     ("rotation", "Rotation on / off"),

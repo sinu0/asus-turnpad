@@ -656,6 +656,7 @@ class Application(
             while (editor := self._window.get_visible_dialog()) is not None:
                 editor.force_close()
             self._unsaved = self._restart_due = False
+            self._calibration_backup = None
             self._screen_sync.clear()
             self._use_config(changed)
 
