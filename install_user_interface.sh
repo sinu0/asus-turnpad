@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# Works from any directory: the files it needs lie next to it.
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" || exit 1
+
 source non_sudo_check.sh
 
 source install_common.sh "$@"

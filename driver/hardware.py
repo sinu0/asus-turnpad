@@ -227,7 +227,12 @@ def open_touchpad():
     if state.touchpad_free:
         return
 
-    state.fd_t = open('/dev/input/event' + str(state.touchpad), 'rb')
+    path = '/dev/input/event' + str(state.touchpad)
+    try:
+        state.fd_t = open(path, 'rb')
+    except PermissionError:
+        log.error('No permission to read the touchpad %s: it needs the group input, which the driver gets with the next restart of the computer', path)
+        raise
     os.set_blocking(state.fd_t.fileno(), False)
     state.d_t = Device(state.fd_t)
 

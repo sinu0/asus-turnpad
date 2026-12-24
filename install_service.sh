@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# Works from any directory: the files it needs lie next to it.
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" || exit 1
+
 source non_sudo_check.sh
 
 source install_common.sh "$@"
@@ -44,6 +47,10 @@ start_unit() {
     systemctl --user daemon-reload || { echo "Something went wrong when reloading the systemd user manager"; exit 1; }
     # reenable: drops the links of an earlier unit with other targets.
     systemctl --user reenable "$name" || { echo "Something went wrong when enabling $name"; exit 1; }
+    if [ "$name" == "$DRIVER_SERVICE" ] && ! driver_groups_active; then
+        echo "$name enabled; it starts after you restart the computer, which gives it the new groups"
+        return
+    fi
     systemctl --user restart "$name" || { echo "Something went wrong when starting $name"; exit 1; }
     echo "$name enabled and started"
 }

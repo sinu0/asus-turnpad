@@ -7,6 +7,7 @@
 # Layout (Filesystem Hierarchy Standard for software installed outside the
 # package manager):
 #   /opt/asus-turnpad                  program (root)
+#   /usr/local/bin/asus-turnpad        command for a terminal or a shortcut
 #   ~/.config/asus-turnpad             config.json, skins/, driver state (user)
 #   ~/.config/systemd/user             user services
 #   /etc/udev/rules.d, /etc/modules-load.d   device access, kernel modules
@@ -25,6 +26,7 @@ OVERLAY_SERVICE="$SLUG-overlay.service"
 SCREEN_SERVICE="$SLUG-screen.service"
 
 : "${INSTALL_DIR_PATH:=/opt/asus-turnpad}"
+: "${COMMAND_PATH:=/usr/local/bin/$SLUG}"
 : "${CONFIG_FILE_DIR_PATH:=${XDG_CONFIG_HOME:-$HOME/.config}/$SLUG}"
 : "${CONFIG_FILE_NAME:=dialpad_dev}"
 : "${CONFIG_FILE_PATH:=$CONFIG_FILE_DIR_PATH/$CONFIG_FILE_NAME}"

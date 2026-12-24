@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# Works from any directory: the files it needs lie next to it.
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" || exit 1
+
 source non_sudo_check.sh
 
 source install_common.sh "$@"
@@ -29,9 +32,7 @@ START_TIME=${EPOCHREALTIME::-7}
 
 migrate_legacy_logs
 
-source install_logs.sh
-
-echo
+sudo mkdir -p "$LOGS_DIR_PATH"
 
 # log output from every installing attempt aswell
 LOGS_INSTALL_LOG_FILE_NAME=install-"$(date +"%d-%m-%Y-%H-%M-%S")".log
@@ -45,6 +46,9 @@ set -o pipefail
     # Distribution packages only (install_packages.sh): no Python
     # environment, no pip, no compiler.
     detect_package_manager
+    # Package lists that are missing or old name packages apt cannot find; a
+    # broken third-party repository must not stop the installer.
+    [ "$PACKAGE_MANAGER" != "apt" ] || sudo apt-get update || true
 
     REQUIRED_PACKAGES=$(packages required)
     OPTIONAL_PACKAGES=$(packages optional)
@@ -115,13 +119,11 @@ set -o pipefail
 
     echo
 
-    if [ "$INSTALL_IN_CONTAINER" = "1" ]; then
-        echo "Container install: skipping the touchpad check"
-    else
+    # It asks whether the light came on, so somebody has to be there.
+    if [ "$INTERACTIVE" = "1" ] && [ "$INSTALL_IN_CONTAINER" != "1" ]; then
         source install_device_check.sh
+        echo
     fi
-
-    echo
 
     # do not install __pycache__
     if [[ -d layouts/__pycache__ ]]; then
@@ -139,7 +141,9 @@ set -o pipefail
     for module in *.py; do
         [[ $module == dialpad_ui.py ]] || sudo install -m 644 "$module" "$INSTALL_DIR_PATH"
     done
-    sudo chmod 755 "$INSTALL_DIR_PATH/dialpad.py"
+    sudo chmod 755 "$INSTALL_DIR_PATH/dialpad.py" "$INSTALL_DIR_PATH/turnpad_command.py"
+    sudo mkdir -p "$(dirname "$COMMAND_PATH")"
+    sudo ln -sfn "$INSTALL_DIR_PATH/turnpad_command.py" "$COMMAND_PATH"
     sudo install -m 644 laptop_touchpad_dialpad_layouts.csv "$INSTALL_DIR_PATH"
     # The installed commit, for problem reports; not the one of an earlier install.
     sudo rm -f "$INSTALL_DIR_PATH/VERSION"
@@ -259,14 +263,18 @@ set -o pipefail
     echo "Installation finished successfully"
     echo
     echo "Next steps:"
-    echo "  1. Log out and back in (new user groups and the GNOME extension load at login)."
-    echo "  2. Hold the illuminated corner icon of the touchpad to switch the DialPad on."
-    echo "  3. Open \"Turnpad\" from the applications menu to set up functions;"
-    echo "     on a laptop that is not listed, run Calibration -> Guided calibration."
+    if driver_groups_active; then
+        echo "  1. On GNOME, log out and back in: a new version of the extension loads at login."
+    else
+        echo "  1. Restart the computer: the driver gets its new groups only then."
+    fi
+    echo "  2. Open \"Turnpad\" from the applications menu: it looks at your hardware and suggests the mode."
+    echo "  3. On a laptop with a DialPad, hold the illuminated corner of the touchpad to switch it on;"
+    echo "     if the laptop is not listed, run Calibration -> Guided calibration."
 
     echo
 
-    if [ "$INTERACTIVE" = "1" ] && ask "Reboot now instead of logging out?" n; then
+    if [ "$INTERACTIVE" = "1" ] && ask "Reboot now?" n; then
         sudo /sbin/reboot
     fi
 

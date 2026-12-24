@@ -48,5 +48,5 @@ else
     start_unit "$OVERLAY_SERVICE"
     echo "It starts with every graphical login (graphical-session.target). On sway or Hyprland"
     echo "without a session manager, start it from the compositor's config instead:"
-    echo "  exec systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY && systemctl --user restart asus-turnpad asus-turnpad-overlay"
+    echo "  exec systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK && systemctl --user restart asus-turnpad asus-turnpad-overlay"
 fi

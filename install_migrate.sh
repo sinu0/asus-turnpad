@@ -7,18 +7,21 @@
 # old item still exists.
 #
 #   migrate_legacy_config   ~/.config/asus-dialpad -> ~/.config/asus-turnpad,
-#                           driver state from the old install directory
+#                           driver state of the original driver
 #   migrate_legacy_logs     /var/log/asus-dialpad-driver -> /var/log/asus-turnpad
 #   remove_legacy_venv      /opt/asus-turnpad/.env
 #   remove_legacy_install   services, extension, launcher, program, udev
 #                           rules and module lists under the old names; the
 #                           old Python environment and services that ran it;
-#                           the legacy window's service on Wayland
+#                           the legacy window's service on Wayland; the group
+#                           dialpad. Changed layouts are copied first.
 
 source install_paths.sh
 
 LEGACY_INSTALL_DIR_PATH="/usr/share/asus-dialpad-driver"
 LEGACY_CONFIG_DIR_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/asus-dialpad"
+# The original driver 2.7.0; before, its state lay in the program directory.
+UPSTREAM_CONFIG_DIR_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/asus-dialpad-driver"
 LEGACY_LOGS_DIR_PATH="/var/log/asus-dialpad-driver"
 LEGACY_APP_ID="io.github.asuslinuxdrivers.DialPadControl"
 LEGACY_GNOME_EXTENSION_UUID="dialpad@asus-linux-drivers"
@@ -31,10 +34,13 @@ migrate_legacy_config() {
         echo "Moved settings from $LEGACY_CONFIG_DIR_PATH to $CONFIG_FILE_DIR_PATH"
     fi
     mkdir -p "$CONFIG_FILE_DIR_PATH"
-    if [ -f "$LEGACY_INSTALL_DIR_PATH/$CONFIG_FILE_NAME" ] && [ ! -f "$CONFIG_FILE_PATH" ]; then
-        cp "$LEGACY_INSTALL_DIR_PATH/$CONFIG_FILE_NAME" "$CONFIG_FILE_PATH"
-        echo "Copied driver state to $CONFIG_FILE_PATH"
-    fi
+    local folder
+    for folder in "$UPSTREAM_CONFIG_DIR_PATH" "$LEGACY_INSTALL_DIR_PATH"; do
+        if [ -f "$folder/$CONFIG_FILE_NAME" ] && [ ! -f "$CONFIG_FILE_PATH" ]; then
+            cp "$folder/$CONFIG_FILE_NAME" "$CONFIG_FILE_PATH"
+            echo "Copied driver state from $folder to $CONFIG_FILE_PATH"
+        fi
+    done
 }
 
 migrate_legacy_logs() {
@@ -48,6 +54,22 @@ remove_legacy_venv() {
         sudo rm -rf "$LEGACY_VENV_PATH"
         echo "Removed the old Python environment $LEGACY_VENV_PATH"
     fi
+}
+
+# The original driver is customised by editing its layout files.
+keep_legacy_layouts() {
+    local old="$LEGACY_INSTALL_DIR_PATH/layouts" kept="$CONFIG_FILE_DIR_PATH/old-layouts"
+    [ -d "$old" ] || return 0
+    diff -rq -x __pycache__ layouts "$old" >/dev/null 2>&1 && return 0
+    mkdir -p "$kept" && cp -R "$old/." "$kept/" || return 1
+    echo "Copied the layouts of asus-dialpad-driver to $kept (Turnpad does not read them)"
+}
+
+# Earlier installers made the group dialpad for their log folder.
+remove_legacy_group() {
+    getent group dialpad >/dev/null || return 0
+    sudo chown -R --from=:dialpad :root "$LOGS_DIR_PATH" "$LEGACY_LOGS_DIR_PATH" 2>/dev/null
+    sudo groupdel dialpad && echo "Removed the group dialpad"
 }
 
 remove_legacy_install() {
@@ -88,10 +110,15 @@ remove_legacy_install() {
     rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/$LEGACY_APP_ID.svg"
 
     if [ -d "$LEGACY_INSTALL_DIR_PATH" ]; then
-        sudo rm -rf "$LEGACY_INSTALL_DIR_PATH"
-        echo "Removed $LEGACY_INSTALL_DIR_PATH"
+        if keep_legacy_layouts; then
+            sudo rm -rf "$LEGACY_INSTALL_DIR_PATH"
+            echo "Removed $LEGACY_INSTALL_DIR_PATH"
+        else
+            echo "WARNING: could not copy its layouts to $CONFIG_FILE_DIR_PATH/old-layouts, so $LEGACY_INSTALL_DIR_PATH stays"
+        fi
     fi
     remove_legacy_venv
+    remove_legacy_group
 
     local rules_dir
     for rules_dir in /usr/lib/udev/rules.d /etc/udev/rules.d; do

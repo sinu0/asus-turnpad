@@ -13,6 +13,19 @@ OVERLAY_SERVICE="asus-turnpad-overlay.service"
 SCREEN_SERVICE="asus-turnpad-screen.service"
 GNOME_EXTENSION_UUID="asus-turnpad@sinu0.github.io"
 
+case "${1:-}" in
+    "") ;;
+    -h|--help)
+        echo "Usage: asus-turnpad-setup"
+        echo "Sets Turnpad up for you: device groups, the driver's service and the on-screen dial. Safe to run again."
+        exit 0
+        ;;
+    *)
+        echo "Unknown option: $1 (asus-turnpad-setup takes none)" >&2
+        exit 2
+        ;;
+esac
+
 if [[ $(id -u) == 0 ]]; then
     echo "Run asus-turnpad-setup as your user, not as root (it asks for sudo when needed)."
     exit 1
@@ -25,6 +38,22 @@ if [[ -e "$HOME/.config/systemd/user/$SERVICE" || -d /opt/asus-turnpad ||
     echo "Turnpad installed with install.sh is still present."
     echo "Remove it first with 'bash uninstall.sh' in the repository (your settings stay), then run asus-turnpad-setup again."
     exit 1
+fi
+
+# The original driver, or this one from before its rename.
+OLD_SERVICE="asus_dialpad_driver@$USER.service"
+if systemctl --user is-enabled --quiet "$OLD_SERVICE" 2>/dev/null || systemctl --user is-active --quiet "$OLD_SERVICE" 2>/dev/null; then
+    echo "The older driver asus-dialpad-driver still runs; both would act on the same touchpad."
+    echo "Remove it with 'bash uninstall.sh' in its repository, or only switch it off:"
+    echo "  systemctl --user disable --now asus_dialpad_driver@$USER asus_dialpad_driver_ui@$USER"
+    echo "Then run asus-turnpad-setup again."
+    exit 1
+fi
+
+# Settings from before the rename (install.sh: install_migrate.sh).
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+if [[ -d "$CONFIG_HOME/asus-dialpad" && ! -e "$CONFIG_HOME/asus-turnpad" ]]; then
+    mv "$CONFIG_HOME/asus-dialpad" "$CONFIG_HOME/asus-turnpad" && echo "Moved settings from $CONFIG_HOME/asus-dialpad to $CONFIG_HOME/asus-turnpad"
 fi
 
 RELOGIN=0
@@ -41,7 +70,7 @@ fi
 SESSION_COMMAND=""
 if ! systemctl --user is-active --quiet graphical-session.target 2>/dev/null; then
     if (( WAYLAND )); then
-        SESSION_COMMAND="systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY && systemctl --user restart asus-turnpad asus-turnpad-overlay"
+        SESSION_COMMAND="systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK && systemctl --user restart asus-turnpad asus-turnpad-overlay"
     elif [[ "${XDG_SESSION_TYPE:-}" == x11 || -n "${DISPLAY:-}" ]]; then
         SESSION_COMMAND="systemctl --user set-environment XDG_SESSION_TYPE=x11 && systemctl --user import-environment DISPLAY XAUTHORITY && systemctl --user restart asus-turnpad"
     fi
@@ -50,15 +79,20 @@ fi
 # input: reading the touchpad and keyboard. i2c and uinput: devices the udev
 # rules also open through the session (uaccess); the groups cover the rest.
 MISSING=()
+RESTART=0
+# The user's service manager starts the driver and keeps the groups it began
+# with: up to a new login, with lingering up to a restart of the computer.
+JOINED=$(id -nG "$USER")
+ACTIVE=$(systemd-run --user --pipe --quiet id -nG 2>/dev/null) || ACTIVE=$(id -nG)
 for GROUP in input i2c uinput; do
-    if ! id -nG "$USER" | tr ' ' '\n' | grep -qx "$GROUP"; then
-        MISSING+=("$GROUP")
-    fi
+    [[ " $JOINED " == *" $GROUP "* ]] || MISSING+=("$GROUP")
+    [[ " $ACTIVE " == *" $GROUP "* ]] || RESTART=1
 done
 if (( ${#MISSING[@]} )); then
     echo "Adding $USER to the groups ${MISSING[*]} (sudo)..."
     sudo usermod -a -G "$(IFS=,; echo "${MISSING[*]}")" "$USER" || exit 1
-    RELOGIN=1
+    echo "With the group input every program you run can read all keyboards, also on Wayland. The driver needs it"
+    echo "for the touchpad, Ctrl/Shift/Alt and recording keys. To leave it: sudo gpasswd -d $USER input"
 fi
 
 if systemctl --user enable "$SERVICE"; then
@@ -66,7 +100,7 @@ if systemctl --user enable "$SERVICE"; then
 else
     echo "WARNING: could not enable $SERVICE"
 fi
-if (( ! RELOGIN )) && [[ -z "$SESSION_COMMAND" ]]; then
+if (( ! RESTART )) && [[ -z "$SESSION_COMMAND" ]]; then
     systemctl --user restart "$SERVICE" && echo "Driver started."
 fi
 
@@ -97,7 +131,7 @@ elif (( WAYLAND )); then
         echo "then run asus-turnpad-setup again. The driver works without it."
     elif systemctl --user enable "$OVERLAY_SERVICE"; then
         echo "On-screen dial enabled: it starts with the graphical session."
-        if (( ! RELOGIN )) && [[ -z "$SESSION_COMMAND" ]]; then
+        if [[ -z "$SESSION_COMMAND" ]]; then
             systemctl --user restart "$OVERLAY_SERVICE" && echo "On-screen dial started."
         fi
     else
@@ -121,15 +155,18 @@ if [[ -n "$SESSION_COMMAND" ]]; then
     echo "This session does not start graphical-session.target, so the services above do not start by themselves."
     echo "Let your compositor or window manager run this command at its start (sway, i3: exec <command>; Hyprland: exec-once = <command>):"
     echo "  $SESSION_COMMAND"
-    if (( ! RELOGIN )); then
+    if (( ! RESTART )); then
         bash -c "$SESSION_COMMAND" && echo "Started for now."
     fi
 fi
 
 echo
-if (( RELOGIN )); then
-    echo "Done. Log out and back in, then hold the illuminated corner of the touchpad to switch the DialPad on."
+if (( RESTART )); then
+    echo "Done. Restart the computer: the driver gets its new groups only then."
+elif (( RELOGIN )); then
+    echo "Done. Log out and back in to see the on-screen dial."
 else
-    echo "Done. Hold the illuminated corner of the touchpad to switch the DialPad on."
+    echo "Done."
 fi
-echo "Settings: open \"Turnpad\" from the applications menu."
+echo "Then open \"Turnpad\" from the applications menu: it looks at your hardware and suggests the mode."
+echo "On a laptop with a DialPad, hold the illuminated corner of the touchpad to switch it on."

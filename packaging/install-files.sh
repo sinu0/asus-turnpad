@@ -35,7 +35,9 @@ install -Dm644 -t "$APP" "${MODULES[@]}" laptop_touchpad_dialpad_layouts.csv
 for dir in config config_app desktop driver layouts overlay screen; do
     install -Dm644 -t "$APP/$dir" "$dir"/*.py
 done
-chmod 755 "$APP/config_app/main.py"
+chmod 755 "$APP/config_app/main.py" "$APP/turnpad_command.py"
+install -dm755 "$ROOT/usr/bin"
+ln -sr "$APP/turnpad_command.py" "$ROOT/usr/bin/$SLUG"
 # The Blender add-on (the settings app builds its zip from here).
 install -Dm644 -t "$APP/integrations/blender/turnpad" integrations/blender/turnpad/*.py integrations/blender/turnpad/*.toml
 install -Dm644 -t "$APP/config_app" config_app/icon.svg config_app/style.css

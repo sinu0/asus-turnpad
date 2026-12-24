@@ -9,14 +9,23 @@
 # no touchpad check, no kernel modules, services placed but not started.
 INSTALL_IN_CONTAINER=${INSTALL_IN_CONTAINER:-0}
 
-if [ -z "$INTERACTIVE" ]; then
-    INTERACTIVE=0
-    for ARG in "$@"; do
-        case "$ARG" in
-            -i|--interactive) INTERACTIVE=1 ;;
-        esac
-    done
-fi
+# The groups that open the driver's devices (install_user_groups.sh).
+DRIVER_GROUPS=(input i2c uinput)
+
+usage() {
+    echo "Usage: bash $(basename "$0") [--interactive]"
+    echo "  -i, --interactive   ask instead of taking the default answers"
+    echo "  -h, --help          show this and change nothing"
+}
+
+INTERACTIVE=${INTERACTIVE:-0}
+for ARG in "$@"; do
+    case "$ARG" in
+        -i|--interactive) INTERACTIVE=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "Unknown option: $ARG" >&2; usage >&2; exit 2 ;;
+    esac
+done
 
 # A session started from a text console (sway, startx) has the type "tty", a
 # shell over ssh often none; unattended installs then take the likely one.
@@ -63,6 +72,31 @@ installed_layout() {
 # started from a console do neither.
 session_has_target() {
     systemctl --user is-active --quiet graphical-session.target 2>/dev/null
+}
+
+# Whether the user's service manager, which starts the driver, has the
+# driver's groups. It keeps those it began with: up to a new login, with
+# lingering up to a restart of the computer.
+driver_groups_active() {
+    local active group
+    active=$(systemd-run --user --pipe --quiet id -nG 2>/dev/null) || active=$(id -nG)
+    for group in "${DRIVER_GROUPS[@]}"; do
+        [[ " $active " == *" $group "* ]] || return 1
+    done
+}
+
+# For uninstall.sh: other programs may use the groups, so leaving them is up
+# to the user.
+explain_remaining_groups() {
+    local joined group commands=()
+    joined=$(id -nG "$USER")
+    for group in "${DRIVER_GROUPS[@]}"; do
+        [[ " $joined " != *" $group "* ]] || commands+=("  sudo gpasswd -d $USER $group")
+    done
+    [ "${#commands[@]}" -gt 0 ] || return 0
+    echo "Your group memberships remain (with the group input every program you run can read all keyboards)."
+    echo "If nothing else needs them, leave the groups with:"
+    printf '%s\n' "${commands[@]}"
 }
 
 # session_environment <variable...>: Environment= lines for a user service.
