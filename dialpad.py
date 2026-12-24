@@ -99,7 +99,6 @@ def load_layout(model):
     for name in ("circle_diameter", "center_button_diameter", "circle_center_x", "circle_center_y",
                  "top_right_icon_width", "top_right_icon_height"):
         setattr(state, name, getattr(model_layout, name, 0))
-    state.app_shortcuts = state.legacy_app_shortcuts = getattr(model_layout, "app_shortcuts", {})
 
 
 def start_thread(target, name=None):

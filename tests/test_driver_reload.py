@@ -142,7 +142,7 @@ class ReloadTest(DriverTestCase):
         self.file = Path(directory.name) / "config.json"
         self.focused = []
         self.broken_settings = None
-        set_state(legacy_app_shortcuts={"none": {"center": []}}, window_binary="org.gnome.Nautilus.desktop")
+        set_state(window_binary="org.gnome.Nautilus.desktop")
         self.replace(config_sync, CONFIG_FILE=self.file, apply_gui_settings=self.apply_gui_settings)
         self.replace(updates, dial_is_idle=lambda: False)
         self.replace(publish, publish_driver_state=lambda: None)
@@ -214,11 +214,16 @@ class ReloadTest(DriverTestCase):
                          {"revision": revision, "error": "geometry out of range", "pending": False})
         self.assertEqual(self.focused, [])
 
-    def test_unusable_file_at_start_uses_the_layout(self):
+    def test_unusable_file_at_start_uses_the_default_functions(self):
         self.file.write_text("[]")
         self.assertFalse(config_sync.load_gui_shortcuts())
-        self.assertEqual(state.app_shortcuts, {"none": {"center": []}})
+        self.assertIn("Undo / Redo", state.app_shortcuts["none"])
         self.assertIn("no JSON object", state.config_status["error"])
+
+    def test_without_a_file_the_default_functions_run(self):
+        self.assertFalse(config_sync.load_gui_shortcuts())
+        self.assertEqual(state.app_shortcuts, shortcuts_from_config(_default_config()))
+        self.assertIsNone(state.gui_config)  # the geometry stays the layout's
 
 
 class FakeUinput:

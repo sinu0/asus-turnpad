@@ -1,11 +1,11 @@
-"""Applying configurations: config.json, the dialpad_dev file and the layout's own values."""
+"""Applying configurations: config.json, the dialpad_dev file and the default functions."""
 
 import hashlib
 import logging
 
 from config.identity import SLUG
 from config.legacy_adapter import shortcuts_from_config
-from config.schema import CONFIG_FILE, config_from_text
+from config.schema import CONFIG_FILE, _default_config, config_from_text
 from driver import config_file, dial, hardware, keymap, profile, virtual_device, worker
 from driver.state import state
 
@@ -15,13 +15,19 @@ log = logging.getLogger(SLUG)
 def read_gui_config():
     """(config, shortcuts, revision) from config.json; raises when it is unusable.
 
-    Without config.json config is None and the shortcuts are the layout's.
+    Without config.json config is None (geometry and timings are the layout's and
+    the dialpad_dev file's) and the shortcuts are the default functions.
     """
     if not CONFIG_FILE.exists():
-        return None, state.legacy_app_shortcuts, ""
+        return None, default_shortcuts(), ""
     data = CONFIG_FILE.read_bytes()
     config = config_from_text(data.decode("utf-8"))
     return config, shortcuts_from_config(config), hashlib.sha256(data).hexdigest()[:12]
+
+
+def default_shortcuts():
+    """The functions a new configuration starts with."""
+    return shortcuts_from_config(_default_config())
 
 
 def set_config_status(**values):
@@ -33,8 +39,8 @@ def load_gui_shortcuts():
     try:
         state.gui_config, state.app_shortcuts, revision = read_gui_config()
     except Exception as error:
-        log.error("Failed to load config.json, using the layout's shortcuts: %s", error)
-        state.app_shortcuts = state.legacy_app_shortcuts
+        log.error("Failed to load config.json, using the default functions: %s", error)
+        state.app_shortcuts = default_shortcuts()
         state.gui_config = None
         set_config_status(error=str(error))
         return False
@@ -64,7 +70,7 @@ def apply_gui_config(prepared):
         return False
 
     set_config_status(revision=revision, error="", pending=False)
-    log.info("Applied configuration %s", revision or "(layout shortcuts)")
+    log.info("Applied configuration %s", revision or "(default functions)")
     return True
 
 

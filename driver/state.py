@@ -97,10 +97,9 @@ class State:
         self.config = configparser.ConfigParser()
         self.config_lock = threading.Lock()
         self.config_watcher = None
-        # config.json (None without one) and the shortcuts made from it, else the layout's.
+        # config.json (None without one) and the shortcuts made from it, else from the default functions.
         self.gui_config = None
         self.app_shortcuts = {}
-        self.legacy_app_shortcuts = {}
         # The applied config.json (first characters of its SHA-256), why a newer one
         # was not applied, and whether one waits for the finger to lift (GetStatus).
         self.config_status = {"revision": "", "error": "", "pending": False}
