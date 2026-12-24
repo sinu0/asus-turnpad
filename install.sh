@@ -141,6 +141,13 @@ set -o pipefail
     done
     sudo chmod 755 "$INSTALL_DIR_PATH/dialpad.py"
     sudo install -m 644 laptop_touchpad_dialpad_layouts.csv "$INSTALL_DIR_PATH"
+    # The installed commit, for problem reports; not the one of an earlier install.
+    sudo rm -f "$INSTALL_DIR_PATH/VERSION"
+    SOURCE_VERSION=$(source_version)
+    if [ -n "$SOURCE_VERSION" ]; then
+        echo "$SOURCE_VERSION" | sudo tee "$INSTALL_DIR_PATH/VERSION" >/dev/null
+        sudo chmod 644 "$INSTALL_DIR_PATH/VERSION"
+    fi
     sudo install -t "$INSTALL_DIR_PATH/layouts" layouts/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/config" config/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/desktop" desktop/*.py

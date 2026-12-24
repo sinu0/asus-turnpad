@@ -57,9 +57,10 @@ UNITS="$HOME_DIR/.config/systemd/user"
 
 echo "== an install from before distribution packages"
 # Its Python environment and a service that ran it; install.sh removes both
-# (the legacy window's service is not placed again on GNOME).
+# (the legacy window's service is not placed again on GNOME), and its VERSION:
+# this copy has no .git that names a new one.
 mkdir -p "$APP/.env/bin" "$HOME_DIR/.config/systemd/user"
-touch "$APP/.env/bin/python3"
+touch "$APP/.env/bin/python3" "$APP/VERSION"
 printf '[Service]\nExecStart=%s/.env/bin/python3 %s/dialpad_ui.py\n' "$APP" "$APP" \
     > "$HOME_DIR/.config/systemd/user/asus-turnpad-ui.service"
 chown -R "$TESTER:" "$HOME_DIR/.config"
@@ -73,7 +74,7 @@ grep "Optional package" /tmp/install.log || true
 echo "== distribution packages only"
 COMPILERS_AFTER=$(for c in $COMPILERS; do command -v "$c" || true; done)
 test "$COMPILERS_BEFORE" = "$COMPILERS_AFTER" || { echo "install.sh installed a compiler: $COMPILERS_AFTER"; exit 1; }
-for path in "$APP/.env" "$HOME_DIR/.config/systemd/user/asus-turnpad-ui.service"; do
+for path in "$APP/.env" "$APP/VERSION" "$HOME_DIR/.config/systemd/user/asus-turnpad-ui.service"; do
     test ! -e "$path" || { echo "left from the old install: $path"; exit 1; }
 done
 ! grep -E "pip install|virtualenv" /tmp/install.log || { echo "install.sh ran pip"; exit 1; }
