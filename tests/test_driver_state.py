@@ -4,14 +4,17 @@ import dataclasses
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from libevdev import EV_ABS, EV_SYN, InputEvent  # noqa: E402
+
 from config.presets import brightness, mute, tracks, vertical_scroll, volume, zoom_wheel  # noqa: E402
 from config.schema import DialPadConfig, Profile, Segment  # noqa: E402
 from driver import (  # noqa: E402
-    actions, config_sync, dial, loops, profile, publish, remote, updates, window,
+    actions, config_sync, dial, hardware, loops, profile, publish, remote, updates, window,
 )
 from driver.state import state  # noqa: E402
 from tests.driver_case import DialCase, set_state  # noqa: E402
@@ -374,6 +377,84 @@ class OwnerTest(MenuCase):
         self.assertTrue(updates.driver_updates_pending())
         updates.process_pending_driver_updates()
         self.assertEqual(self.ran, ["dialpad_dev", "config.json"])
+
+
+class TouchTest(MenuCase):
+    """listen_touchpad_events() with a scripted finger on a DialPad: ring around
+    (500, 300), radius 200, centre button radius 50, icon in the top right corner."""
+
+    def setUp(self):
+        super().setUp()
+        self.clock, self.frames, self.toggled = 1000.0, [], []
+        set_state(
+            min_x=0, max_x=1000, min_y=0, max_y=600, circle_center_x=500, circle_center_y=300, circle_diameter=400,
+            center_button_diameter=100, top_right_icon_width=100, top_right_icon_height=100, angle_hysteresis=3,
+            center_hold_time=0.5, d_t=SimpleNamespace(events=lambda: iter(self.frames.pop(0))), fd_t="touchpad",
+        )
+        self.replace_everywhere(time=lambda: self.clock)
+        self.replace(loops, select=SimpleNamespace(select=self.select))
+        self.replace(hardware, set_touchpad_prop_send_events=lambda _value: None)
+        self.replace(dial, toggle_top_right_icon=self.toggled.append)
+        self.focus("org.kde.krita.desktop")
+
+    def select(self, files, _write, _error, _seconds):
+        self.clock += 0.1
+        state.stop_threads = len(self.frames) <= 1
+        return files, [], []
+
+    def touch(self, *points):
+        """One frame per point; None = the finger is up."""
+        finger = -1
+        for point in points:
+            events = []
+            if (point is None) != (finger == -1):
+                finger = -1 if point is None else 7
+                events.append(InputEvent(EV_ABS.ABS_MT_TRACKING_ID, finger))
+            if point:
+                events += [InputEvent(EV_ABS.ABS_MT_POSITION_X, point[0]), InputEvent(EV_ABS.ABS_MT_POSITION_Y, point[1])]
+            self.frames.append([*events, InputEvent(EV_SYN.SYN_REPORT, 0)])
+        state.stop_threads = False
+        loops.listen_touchpad_events()
+
+    def test_a_tap_on_a_sector_enters_its_function(self):
+        self.touch((600, 200), (605, 205), None)
+        self.assertEqual((state.title, state.center_activated), ("Zoom", True))
+        self.assertIn({"touching": True}, self.sent)
+        self.assertEqual(self.sent[-1], {"touching": False})
+
+    def test_the_centre_chooses_the_highlighted_function(self):
+        self.touch((600, 400), (500, 300), None)
+        self.assertEqual((state.title, state.center_activated), ("Volume", True))
+
+    def test_holding_the_centre_leaves_the_function(self):
+        shown = []
+        self.replace(updates, process_pending_driver_updates=lambda **_kwargs: shown.append(state.center_activated))
+        self.touch((600, 200), None, *[(500, 300)] * 9, None)
+        # The menu is back while the finger still rests on the centre, and lifting it chooses nothing.
+        self.assertEqual(shown, [False] * 2 + [True] * 7 + [False] * 5)
+
+    def test_the_corner_switches_the_dial_after_the_hold_time_only(self):
+        state.activation_time = 0.35
+        self.touch((950, 50), (951, 50), None)
+        self.assertEqual(self.toggled, [])
+        self.touch(*[(950, 50)] * 6, None)
+        self.assertEqual(self.toggled, [True])
+        # With the knob of a StudioBook the touchpad has neither corner nor ring.
+        state.physical_dial_path = "/dev/hidraw1"
+        self.sent.clear()
+        self.touch(*[(950, 50)] * 6, (600, 200), None)
+        self.assertEqual(self.toggled, [True])
+        self.assertNotIn({"touching": True}, self.sent)
+
+    def test_the_emulated_dial_can_do_without_the_corner(self):
+        set_state(emulation=True, activation_time=0.35)
+        self.touch(*[(950, 50)] * 6, None)
+        self.assertEqual(self.toggled, [True])
+        self.assertNotIn({"touching": True}, self.sent)  # a touch that starts there only switches
+        state.emulation_corner = False
+        self.touch(*[(950, 50)] * 6, None)
+        self.assertEqual(self.toggled, [True])
+        self.assertIn({"touching": True}, self.sent)
 
 
 class PhysicalDialTest(MenuCase):

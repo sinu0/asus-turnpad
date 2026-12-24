@@ -206,7 +206,7 @@ def open_touchpad_bus():
             log.debug("periphery.I2C failed to open %s: %s, trying raw open()", path, e)
             try:
                 # Fallback: try to open the device file directly
-                with open(path, "rb+", buffering=0) as f:
+                with open(path, "rb+", buffering=0):
                     pass
                 log.debug("Successfully opened I2C bus via raw open() at %s", path)
             except Exception as e2:

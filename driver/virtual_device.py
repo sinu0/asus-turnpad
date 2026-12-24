@@ -182,8 +182,8 @@ def resolve_evdev_key(key):
         if key.isdigit():
             return EV_KEY.codes[int(key)]
         return getattr(EV_KEY, key)
-    except (AttributeError, IndexError, KeyError, ValueError):
-        raise MacroExecutionError("Unknown evdev key: %s" % key)
+    except (AttributeError, IndexError, KeyError, ValueError) as error:
+        raise MacroExecutionError("Unknown evdev key: %s" % key) from error
 
 
 def set_keys_held(keys, pressed, device=None):

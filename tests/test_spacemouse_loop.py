@@ -564,7 +564,7 @@ class LoopTest(SpaceMouseTestCase):
         self.assertEqual(server.connections, 1)
 
     def test_waits_for_spacenavd_and_connects_when_it_starts(self):
-        server = self.default_start()
+        self.default_start()
         state.gui_config.spacemouse.socket = os.path.join(self.directory.name, "later.sock")
         self.load(state.gui_config)
         self.run_steps(*self.pump(3))
@@ -790,7 +790,7 @@ class ReviewFixesTest(SpaceMouseTestCase):
         self.assertFalse(self.source().connected)
 
     def test_an_os_error_while_searching_is_a_lost_source_not_a_dead_driver(self):
-        server = self.default_start()
+        self.default_start()
         calls = []
 
         class Boom(proto.SpacenavClient):
@@ -1073,7 +1073,7 @@ class HoldKeysLoopTest(SpaceMouseTestCase):
 
     def test_the_keys_are_known_to_the_virtual_keyboard(self):
         from config.schema import spacemouse_hold_keys
-        server = self.start({"3": SpaceMouseButton(press=SpaceMouseAction("key_hold", keys=["KEY_Z", "KEY_TAB"]))})
+        self.start({"3": SpaceMouseButton(press=SpaceMouseAction("key_hold", keys=["KEY_Z", "KEY_TAB"]))})
         self.assertEqual(spacemouse_hold_keys(state.gui_config), {"KEY_Z", "KEY_TAB"})
 
     def test_a_profile_none_beats_the_global_binding(self):

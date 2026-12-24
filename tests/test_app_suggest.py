@@ -45,8 +45,8 @@ class SuggesterTest(unittest.TestCase):
 
     def test_an_id_that_looks_like_an_option_is_never_offered(self):
         suggester = Suggester(self.path)
-        for window in ("--help.desktop", "-org.blender.Blender.desktop", " --x.desktop"):
-            self.assertIsNone(suggester.consider(window, False))
+        for app_id in ("--help.desktop", "-org.blender.Blender.desktop", " --x.desktop"):
+            self.assertIsNone(suggester.consider(app_id, False))
         self.assertFalse(suggester.offered("--help.desktop"))
 
     def test_nothing_for_applications_without_a_pack_or_with_a_profile(self):

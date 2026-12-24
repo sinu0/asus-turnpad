@@ -65,7 +65,7 @@ def connect_display():
                 xcffib.xkb.MINOR_VERSION
             ).reply()
 
-            xkb_conn_setup = state.xkb_conn.get_setup()
+            state.xkb_conn.get_setup()
             log.info("X11 detected and connected succesfully to the xcffib")
         except Exception as e:
             log.error(f"Failed to connect to X11 display: {e}")

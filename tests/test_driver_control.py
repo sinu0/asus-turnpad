@@ -298,7 +298,7 @@ class DriverStateTest(DriverCase):
         self.assertEqual(len(self.states), 1)
 
     def test_an_older_snapshot_is_never_emitted_after_a_newer_one(self):
-        computed, release, order = [], threading.Event(), []
+        computed, release = [], threading.Event()
         counter = iter(range(10))
 
         def slow_state():

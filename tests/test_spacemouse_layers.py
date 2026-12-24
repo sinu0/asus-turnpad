@@ -26,7 +26,7 @@ from spacemouse_dial import (  # noqa: E402
     ButtonMachine, LayerState, MotionSession, motion_neutral, motion_values,
 )
 from tests.driver_case import set_state  # noqa: E402
-from tests.test_spacemouse_loop import SpaceMouseTestCase, axis, button  # noqa: E402
+from tests.test_spacemouse_loop import SpaceMouseTestCase, button  # noqa: E402
 
 
 def macro(*keys):
@@ -634,7 +634,7 @@ class LayerLoopTest(SpaceMouseTestCase):
         )
 
     def test_control_can_latch_a_layer_and_press_a_button_in_it(self):
-        server = self.start(self.base_buttons("latch"), self.LAYERS)
+        self.start(self.base_buttons("latch"), self.LAYERS)
         self.run_steps(
             lambda: None,
             lambda: updates.apply_control(("button", 3)),
@@ -645,7 +645,7 @@ class LayerLoopTest(SpaceMouseTestCase):
         self.assertEqual(self.macros(), [["KEY_F6"]])
 
     def test_control_cannot_hold_a_layer(self):
-        server = self.start(self.base_buttons("hold"), self.LAYERS)
+        self.start(self.base_buttons("hold"), self.LAYERS)
         self.run_steps(
             lambda: None,
             lambda: updates.apply_control(("button", 3)),

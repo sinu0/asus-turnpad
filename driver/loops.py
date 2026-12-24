@@ -146,6 +146,31 @@ def listen_physical_dial_events():
             os.close(fd)
 
 
+def on_corner(x, y):
+    """Is this point on the corner icon that switches the dial?"""
+    # The emulated dial can do without the corner (a shortcut switches it);
+    # it then owns the whole touchpad while on.
+    return (
+        (state.emulation_corner or not state.emulation) and not state.physical_dial_path
+        and state.max_x - state.top_right_icon_width <= x <= state.max_x
+        # min_y: other makes' touchpads may not start at 0.
+        and state.min_y <= y <= state.min_y + state.top_right_icon_height
+    )
+
+
+def dial_claims(x, y):
+    """May a touch that starts here be the finger the dial follows?"""
+    if state.calibration is not None:
+        return True
+    if on_corner(x, y):
+        return True
+    if state.physical_dial_path:
+        return False
+    if state.emulation:
+        return bool(state.dialpad)
+    return bool(state.dialpad) and math.hypot(x - state.circle_center_x, y - state.circle_center_y) <= state.circle_diameter / 2
+
+
 def listen_touchpad_events():
     DEBOUNCE_MS = 30
     SETTLE_FRAMES = 3
@@ -208,35 +233,7 @@ def listen_touchpad_events():
                     rotation.hysteresis = state.angle_hysteresis
                     circle_radius = state.circle_diameter / 2
                     center_button_radius = state.center_button_diameter / 2
-                    top_right_icon_bounds = {
-                        "x_min": state.max_x - state.top_right_icon_width,
-                        "x_max": state.max_x,
-                        # min_y: other makes' touchpads may not start at 0.
-                        "y_min": state.min_y,
-                        "y_max": state.min_y + state.top_right_icon_height
-                    }
-
-                    # The emulated dial can do without the corner (a shortcut
-                    # switches it); it then owns the whole touchpad while on.
-                    corner_enabled = (state.emulation_corner or not state.emulation) and not state.physical_dial_path
-
-                    def on_corner(x, y):
-                        return corner_enabled and (
-                            top_right_icon_bounds["x_min"] <= x <= top_right_icon_bounds["x_max"] and
-                            top_right_icon_bounds["y_min"] <= y <= top_right_icon_bounds["y_max"])
-
                     # Frame completed — process gesture logic once per frame
-                    def dial_claims(x, y):
-                        if state.calibration is not None:
-                            return True
-                        if on_corner(x, y):
-                            return True
-                        if state.physical_dial_path:
-                            return False
-                        if state.emulation:
-                            return bool(state.dialpad)
-                        return bool(state.dialpad) and math.hypot(x - state.circle_center_x, y - state.circle_center_y) <= circle_radius
-
                     picked = select_dial_touch(slots, dial_touch_id, dial_claims)
                     if picked is not None and dial_touch_id is not None and picked[0] != dial_touch_id:
                         # The followed finger lifted while another one touched
