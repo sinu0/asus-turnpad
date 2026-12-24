@@ -77,7 +77,7 @@ def mouse_choices(mice, stored):
     ``mouse.device``; it selects the first mouse it is part of the name of, and
     one that matches none stays selectable as "<value> (not connected)".
     """
-    labels = ["Automatic (first mouse with this key and a wheel)"]
+    labels = ["Automatic"]
     values = [""]
     for mouse in mice:
         labels.append(mouse.label)

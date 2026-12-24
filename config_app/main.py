@@ -18,7 +18,7 @@ gi.require_version("GdkPixbuf", "2.0")
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from config.identity import APP_ID, APP_NAME, DBUS_INTERFACE, DBUS_NAME, DBUS_PATH, DRIVER_SERVICE
+from config.identity import APP_ID, APP_NAME
 from config.migrate import migrate_old_format
 from config.schema import (
     CONFIG_FILE,
@@ -34,6 +34,7 @@ from config_app import hardware as hw
 from config_app import screen_page as sp
 from config_app.app_menu import add_actions
 from config_app.commandline import parse as parse_command_line
+from config_app.driver_link import DriverLink
 from config_app.driver_watch import DriverWatch
 from config_app.function_dialogs import FunctionDialogs
 from config_app.how_to import show_how_to
@@ -49,16 +50,6 @@ from config_app.spacemouse_ui import SpaceMouseExtras
 from config_app.stored_config import StoredConfig
 from config_app.widgets import _load_proart_style
 from config_app.window import MainWindow
-from layout_detect import detect_layout
-
-# Without a DialPad touchpad the driver kept failing until now; a unit past its
-# start limit only starts again after reset-failed. A driver that dies at once
-# still counts as started, so it is looked at a moment later. One process for all,
-# so it also ends well when the window closes meanwhile.
-RESTART_SCRIPT = """
-systemctl --user reset-failed "$0"
-systemctl --user restart "$0" && sleep 2 && exec systemctl --user is-active --quiet "$0"
-"""
 
 # The PX13 touchpad range; replaced by the driver's report when available.
 DEFAULT_TOUCHPAD = (4010, 2443)
@@ -66,7 +57,7 @@ DEFAULT_TOUCHPAD = (4010, 2443)
 
 class Application(
     ActionsPage, FunctionDialogs, ProfilesPage, LookPage, BehaviourPage, CalibrationPage,
-    SpaceMousePage, SpaceMouseExtras, ScreenPage, DriverPage, Adw.Application,
+    SpaceMousePage, SpaceMouseExtras, ScreenPage, DriverPage, DriverLink, Adw.Application,
 ):
     # (name, title, icon, builder) of the pages in the sidebar's order.
     PAGES = (
@@ -277,31 +268,6 @@ class Application(
             self._add_profile_for_app_id(add_profile)
         return 0
 
-    def _detect_layout(self):
-        """Return the layout the installed driver runs with (geometry differs per model)."""
-        connection = self._get_session_bus()
-        if connection is not None:
-            try:
-                reply = connection.call_sync(
-                    DBUS_NAME, DBUS_PATH, DBUS_INTERFACE, "GetStatus", None,
-                    GLib.VariantType.new("(a{sv})"), Gio.DBusCallFlags.NONE, 1500, None,
-                )
-                layout = reply.unpack()[0].get("layout")
-                if layout:
-                    return str(layout)
-            except GLib.Error:
-                pass
-        # The service passes the layout as the first argument of dialpad.py.
-        for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
-            try:
-                args = cmdline.read_bytes().split(b"\0")
-            except OSError:
-                continue
-            for index, arg in enumerate(args[:-1]):
-                if arg.endswith(b"dialpad.py") and args[index + 1] not in (b"", b"auto"):
-                    return args[index + 1].decode(errors="ignore")
-        return detect_layout(PROJECT_ROOT / "layouts")
-
     def do_shutdown(self):
         self._stop_spacemouse_probe()
         if self._driver_watch is not None:
@@ -380,61 +346,6 @@ class Application(
         self._screen_sync.clear()
         return True
 
-    def _on_reload_reply(self, connection, result, *_user_data, success=None, unreachable=None):
-        """Tell why when the driver refused the saved file (it keeps its settings)."""
-        try:
-            (accepted,) = connection.call_finish(result).unpack()
-        except (GLib.Error, AttributeError):
-            # No driver on the bus: it reads the file when it starts.
-            if unreachable:
-                self._toast(unreachable)
-            return
-        if accepted:
-            if success:
-                self._toast(success)
-            self._refresh_diagnostics()
-            return
-
-        def refused(status_connection, status_result, *_args):
-            try:
-                status = status_connection.call_finish(status_result).unpack()[0]
-                error = str(self._unpack_dbus_value(status.get("config_error")) or "")
-            except (GLib.Error, AttributeError, IndexError):
-                error = ""
-            self._toast(f"The driver kept its previous settings: {error}" if error
-                        else "The driver kept its previous settings")
-            self._refresh_diagnostics()
-
-        self._call_driver("GetStatus", "(a{sv})", refused)
-
-    def _get_session_bus(self):
-        if self._session_bus is not None:
-            return self._session_bus
-        try:
-            self._session_bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        except GLib.Error:
-            return None
-        return self._session_bus
-
-    def _call_driver(self, method, reply="(b)", callback=None):
-        connection = self._get_session_bus()
-        if connection is None:
-            if callback is not None:
-                callback(None, None)
-            return
-        connection.call(
-            DBUS_NAME,
-            DBUS_PATH,
-            DBUS_INTERFACE,
-            method,
-            None,
-            GLib.VariantType.new(reply),
-            Gio.DBusCallFlags.NONE,
-            3000,
-            None,
-            callback,
-        )
-
     def _changed(self, rebuild=True):
         """Persist the configuration and refresh what depends on it."""
         if rebuild:
@@ -450,64 +361,6 @@ class Application(
             if section == "geometry" and self._calibration_preview is not None:
                 self._calibration_preview.queue_draw()
             self._schedule_save()
-
-    def _spawn(self, argv, failed, finished=None):
-        """Run a program without waiting; ``finished(ok)`` when it ends."""
-        try:
-            process = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDERR_SILENCE)
-        except GLib.Error:
-            self._toast(failed)
-            return
-
-        def done(process, result):
-            try:
-                ok = process.wait_check_finish(result)
-            except GLib.Error:
-                ok = False
-            if finished is not None:
-                finished(ok)
-
-        process.wait_check_async(None, done)
-
-    def _restart_driver_soon(self):
-        """Restart the driver for a setting it reads at start, once the changes stop."""
-        if self._restart_source:
-            GLib.source_remove(self._restart_source)
-
-        def restart():
-            self._restart_source = 0
-            self._restart_driver()
-            return GLib.SOURCE_REMOVE
-
-        self._restart_source = GLib.timeout_add(900, restart)
-
-    def _restart_driver(self):
-        self._restart_due = not self._store_config()
-        if self._restart_due:
-            return
-        failed = f"{DRIVER_SERVICE} did not start: the diagnostic report on the Driver page says more"
-
-        def finished(ok):
-            self._toast("Driver restarted" if ok else failed)
-            self._refresh_diagnostics()
-
-        self._spawn(["sh", "-c", RESTART_SCRIPT, DRIVER_SERVICE], failed, finished)
-
-    def _reload_driver(self):
-        if not self._store_config():
-            return
-
-        def done(connection, result):
-            self._on_reload_reply(
-                connection, result,
-                success="The driver takes the configuration", unreachable="Driver is not reachable over D-Bus",
-            )
-
-        self._call_driver("ReloadConfig", callback=done)
-
-    @staticmethod
-    def _unpack_dbus_value(value):
-        return value.unpack() if isinstance(value, GLib.Variant) else value
 
     # --- profile helpers ----------------------------------------------------
 
@@ -629,10 +482,10 @@ class Application(
             self._toast(f"The settings file could not be read any more; it is kept as {backup.name}")
             return False
         if changed is not None and self._change_question is None:
-            self._ask_about_change(changed)
+            self._ask_about_change()
         return changed is not None
 
-    def _ask_about_change(self, changed):
+    def _ask_about_change(self):
         dialog = Adw.AlertDialog(
             heading="Another program changed the settings",
             body=f"{CONFIG_FILE}\n\nThe file was changed while this window had changes of its own. "
@@ -646,19 +499,25 @@ class Application(
 
         def respond(_dialog, response):
             self._change_question = None
-            if response == "later":
+            if response == "window":
+                self._stored.remember()
+                self._save_config()
+            if response != "file":
+                return
+            try:
+                # Not what was read before the question: the file may have changed again.
+                config = load_config()
+            except (OSError, ValueError) as error:
+                self._toast(f"The settings file cannot be read: {error}")
                 return
             self._stored.remember()
-            if response == "window":
-                self._save_config()
-                return
             # Editors that are open hold the settings given up.
             while (editor := self._window.get_visible_dialog()) is not None:
                 editor.force_close()
             self._unsaved = self._restart_due = False
             self._calibration_backup = None
             self._screen_sync.clear()
-            self._use_config(changed)
+            self._use_config(config)
 
         dialog.connect("response", respond)
         dialog.present(self._window)
