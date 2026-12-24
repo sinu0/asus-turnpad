@@ -84,38 +84,106 @@ HIDDEN_VALUES = tuple((re.compile(pattern), shown) for pattern, shown in (
     # systemd names programs that outlive the driver.
     (r"\b(process \d+) \(.*\)", r"\1 (<hidden>)"),
 ))
-LEVELS = {"2": "CRITICAL", "3": "ERROR", "4": "WARNING"}
+PROBLEMS = {"2": "CRITICAL", "3": "ERROR", "4": "WARNING"}
+# The driver's lines on stderr (logging.basicConfig in dialpad.py); without
+# python-systemd they are its only log.
+STDERR_LINE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} (DEBUG|INFO|WARNING|ERROR|CRITICAL)(?: |$)")
+# Other stderr text is shown only where Python or GLib speaks about the driver:
+# programs the dial runs write to the same stderr.
+OWN_OUTPUT = re.compile(
+    r"""Traceback \(most|Exception (?:in thread|ignored)|Fatal Python error|\S*python[\d.]*: |  File "|"""
+    r"""\(\S+:\d+\): \S+-(?:WARNING|CRITICAL|ERROR)"""
+)
+
+
+def _starts_own_output(line):
+    return OWN_OUTPUT.match(line) and not line.startswith(" ")
+
+
+def _pieces(lines):
+    """``lines`` cut where a traceback or the like begins, as stderr is read too."""
+    pieces = []
+    for line in lines:
+        if not pieces or _starts_own_output(line):
+            pieces.append([])
+        pieces[-1].append(line)
+    return pieces
+
+
+def _text_lines(message):
+    return [line.rstrip() for line in message.splitlines() if line.strip()]
+
+
+def _messages(entries):
+    """(entry, level, lines) of every message. The journal has one entry per
+    line of stderr, so lines without a level are put behind the one they
+    continue; what the driver also sent to the journal itself is taken once."""
+    logged = {
+        (entry.get("_PID"), tuple(piece))
+        for entry in entries if "LOGGER" in entry for piece in _pieces(_text_lines(entry["MESSAGE"]))
+    }
+    messages, current = [], {}
+    for entry in entries:
+        lines, pid = _text_lines(entry["MESSAGE"]), entry.get("_PID")
+        if "LOGGER" in entry or entry.get("SYSLOG_IDENTIFIER") == "systemd":
+            messages.append((entry, PROBLEMS.get(str(entry.get("PRIORITY")), "INFO"), lines))
+            continue
+        for line in lines:
+            level = STDERR_LINE.match(line)
+            if level or pid not in current or _starts_own_output(line):
+                current[pid] = []
+                messages.append((entry, level.group(1) if level else "STDERR", current[pid]))
+            current[pid].append(line[level.end():] if level else line)
+    for entry, level, lines in messages:
+        if "LOGGER" not in entry:
+            pid = entry.get("_PID")
+            copied = next((count for count in range(len(lines), 0, -1) if (pid, tuple(lines[:count])) in logged), 0)
+            if copied:
+                level, lines = "STDERR", lines[copied:]
+        if lines:
+            yield entry, level, lines
+
+
+def _shown(entry, level, message):
+    if entry.get("SYSLOG_IDENTIFIER") == "systemd":
+        return True
+    if level == "STDERR":
+        return OWN_OUTPUT.match(message)
+    if level in PROBLEMS.values():
+        # Not the driver's copy of /proc/bus/input/devices: it has serial
+        # numbers, and the report has its own list.
+        return message and not re.match(r"[A-Z]: \w+=", message)
+    return message.startswith(SAFE_INFO)
 
 
 def log_lines(journal):
     """The end of the driver's log from ``journalctl -o json`` output."""
-    lines, left_out = [], 0
-    for entry in journal.splitlines():
+    entries = []
+    for line in journal.splitlines():
         try:
-            entry = json.loads(entry)
+            entry = json.loads(line)
         except ValueError:
             continue
         message = entry.get("MESSAGE")
         if isinstance(message, list):  # journalctl's form of text with control characters
             message = bytes(message).decode("utf-8", "replace")
-        if not isinstance(message, str):
+        if isinstance(message, str):
+            entries.append({**entry, "MESSAGE": message})
+    shown_lines, left_out = [], 0
+    for entry, level, lines in _messages(entries):
+        # INFO messages have one line; what follows on stderr may be another program's.
+        message = "\n".join(lines[:1] if level == "INFO" else lines)
+        if not _shown(entry, level, message):
+            left_out += 1
             continue
-        level = LEVELS.get(str(entry.get("PRIORITY")), "INFO")
-        if entry.get("SYSLOG_IDENTIFIER") != "systemd":
-            # Output of other programs, uses of the dial, and the driver's copy
-            # of /proc/bus/input/devices (serial numbers; the report has its own list).
-            if ("LOGGER" not in entry or re.match(r"[A-Z]: \w+=|\s*$", message)
-                    or level == "INFO" and not message.startswith(SAFE_INFO)):
-                left_out += 1
-                continue
         for pattern, shown in HIDDEN_VALUES:
             message = pattern.sub(shown, message)
         when = datetime.fromtimestamp(int(entry.get("__REALTIME_TIMESTAMP") or 0) / 1e6).strftime("%m-%d %H:%M:%S")
-        lines += f"{when} {level} {message.rstrip()}".splitlines()
-    lines = lines[-LOG_LINES:] or [UNKNOWN]
+        shown_lines += f"{when} {level} {message}".splitlines()
+    shown_lines = shown_lines[-LOG_LINES:] or [UNKNOWN]
     if left_out:
-        lines.append(f"({left_out} lines about applications, functions, keys and devices left out)")
-    return lines
+        shown_lines.append(f"({left_out} messages about applications, functions, keys, devices and other programs left out)")
+    return shown_lines
 
 
 # --- Anonymising ------------------------------------------------------------------------
@@ -193,12 +261,15 @@ def library_version(library, prefix):
 
 
 def program_version(run, root=PROJECT_ROOT):
+    noted = hw._read(root / "VERSION")  # written by install.sh
+    if noted:
+        return noted.splitlines()[0]
     if (root / ".git").exists():
         return run("git", "-C", str(root), "describe", "--tags", "--always", "--dirty") or UNKNOWN
     if str(root) == PACKAGE_DIR:
         packages = (run(*command, SLUG) for command in (("pacman", "-Q"), ("dpkg-query", "-W"), ("rpm", "-q")))
         return " ".join(next(filter(None, packages), UNKNOWN).split())
-    try:  # install.sh notes no version; the day helps to find the commit
+    try:  # installed without git or by an older install.sh: the day helps to find the commit
         return f"{UNKNOWN}, installed {datetime.fromtimestamp((root / 'dialpad.py').stat().st_mtime):%Y-%m-%d}"
     except OSError:
         return UNKNOWN
@@ -331,7 +402,7 @@ def build_report(
         ("hidraw", lambda: hidraw_lines(hidraw)),
         ("Log", lambda: log_lines(run(
             "journalctl", "--user", "--unit", DRIVER_SERVICE, "--lines=2000", "--output=json", "--no-pager",
-            "--output-fields=MESSAGE,PRIORITY,LOGGER,SYSLOG_IDENTIFIER",
+            "--output-fields=MESSAGE,PRIORITY,LOGGER,SYSLOG_IDENTIFIER,_PID",
         ))),
     )
     text = "Turnpad diagnostic report\n"

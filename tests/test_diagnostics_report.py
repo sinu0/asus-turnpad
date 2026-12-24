@@ -50,8 +50,26 @@ WORDS = {"jkowal": "<user>", "Kowalska": "<name>", "px13-lap": "<host>", "asus":
 
 
 def entry(message, priority=6, **fields):
-    return json.dumps({"MESSAGE": message, "PRIORITY": str(priority), "LOGGER": "asus-turnpad",
-                       "__REALTIME_TIMESTAMP": "1766500000000000", **fields})
+    fields = {"MESSAGE": message, "PRIORITY": str(priority), "LOGGER": "asus-turnpad", "_PID": "7",
+              "__REALTIME_TIMESTAMP": "1766500000000000", **fields}
+    return json.dumps({key: value for key, value in fields.items() if value is not None})
+
+
+def stderr(text, pid="7"):
+    """What the service writes to stderr: one entry per line, all priority 6."""
+    return [entry(line, LOGGER=None, _PID=pid, SYSLOG_IDENTIFIER="python3") for line in text.splitlines() if line]
+
+
+def log(*entries):
+    """log_lines() without the times."""
+    return [line[15:] if line[:1].isdigit() else line for line in report.log_lines("\n".join(entries))]
+
+
+STAMP = "2026-12-24 00:26:31,643"
+CRASH = """Traceback (most recent call last):
+  File "/usr/share/asus-turnpad/dialpad.py", line 9, in <module>
+    import libevdev
+ModuleNotFoundError: No module named 'libevdev'"""
 
 
 JOURNAL = "\n".join((
@@ -150,6 +168,63 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(len(lines), report.LOG_LINES)
         self.assertTrue(lines[-1].endswith("INFO Listening to 99"))
 
+    def test_a_crash_before_logging_is_shown(self):
+        # Also when it follows a line that is left out.
+        used = f"{STAMP} INFO Selected DialPad function SecretFunction; hold the center"
+        self.assertEqual(log(*stderr(CRASH)), ["STDERR " + CRASH.splitlines()[0], *CRASH.splitlines()[1:]])
+        lines = log(*stderr(f"{used}\nException in thread dialpad-actions (run):\n{CRASH}"))
+        self.assertEqual(lines[0], "STDERR Exception in thread dialpad-actions (run):")
+        self.assertIn("ModuleNotFoundError: No module named 'libevdev'", lines)
+        self.assertNotIn("Secret", "\n".join(lines))
+
+    def test_stderr_of_a_driver_without_python_systemd(self):
+        lines = log(*stderr("\n".join((
+            f"{STAMP} INFO Listening to touchpad events...",
+            "secret output of a program",
+            f"{STAMP} INFO Selected DialPad function SecretFunction; hold the center",
+            f"{STAMP} INFO SecretApp: secret.command failed: first line",
+            "secret second line",
+            f"{STAMP} ERROR Could not start secret-app: [Errno 2]",
+            f"{STAMP} ERROR Control command 'function=SecretFunction' failed",
+            "Traceback (most recent call last):", '  File "/x.py", line 5, in run', "KeyError: 'SecretFunction'",
+            f"{STAMP} ERROR U: Uniq=SECRET12345",
+            f"{STAMP} ERROR ",
+            "(dialpad.py:77): GLib-GIO-CRITICAL **: 00:26:31.700: g_dbus: assertion failed",
+        ))), *stderr("sh: line 1: secret-script: command not found", pid="8"))
+        self.assertEqual(lines, [
+            "INFO Listening to touchpad events...", "ERROR Could not start <hidden>", "ERROR Control command <hidden> failed",
+            "STDERR Traceback (most recent call last):", '  File "/x.py", line 5, in run', "KeyError: <hidden>",
+            "STDERR (dialpad.py:77): GLib-GIO-CRITICAL **: 00:26:31.700: g_dbus: assertion failed",
+            "(5 messages about applications, functions, keys, devices and other programs left out)",
+        ])
+
+    def test_lines_in_the_journal_and_on_stderr_are_shown_once(self):
+        failed = f"Failed to publish the driver state\n{CRASH}"
+        lines = log(
+            *stderr(f"{STAMP} INFO Listening to touchpad events..."), entry("Listening to touchpad events..."),
+            entry(failed, 3), *stderr(f"{STAMP} ERROR {failed}"),
+            # Only on stderr: a logger without the journal handler, and an uncaught error right behind a copy.
+            *stderr(f"{STAMP} ERROR GetStatus provider failed\n{CRASH.replace('9', '10')}"),
+            # Another run of the driver, without python-systemd.
+            *stderr(f"{STAMP} INFO Listening to touchpad events...", pid="9"),
+        )
+        crash = CRASH.splitlines()
+        self.assertEqual(lines, [
+            "INFO Listening to touchpad events...", "ERROR Failed to publish the driver state", *crash,
+            "ERROR GetStatus provider failed", "STDERR " + crash[0], crash[1].replace("9", "10"), *crash[2:],
+            "INFO Listening to touchpad events...",
+        ])
+
+    def test_version_noted_by_the_installer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "dialpad.py").touch()
+            self.assertRegex(report.program_version(run, root), r"^unknown, installed \d{4}-\d\d-\d\d$")
+            (root / "VERSION").write_text("\n")
+            self.assertIn("installed", report.program_version(run, root))
+            (root / "VERSION").write_text("v1.0-3-gabc1234\n")
+            self.assertEqual(report.program_version(run, root), "v1.0-3-gabc1234")
+
     def test_modes_of_a_driver_that_does_not_run(self):
         config = _default_config()
         config.mouse.enabled = config.spacemouse.enabled = True
@@ -193,7 +268,7 @@ class TwinsTest(unittest.TestCase):
         messages = report.SAFE_INFO + (
             "Could not start %s", "%s exited with status %s", "Control command %r failed",
             "App link: %s sent a line", "App link: %s sent an unusable catalog", "App link: %s does not read",
-            "submenu=%r function=%r title=%r",
+            "submenu=%r function=%r title=%r", "format='%(asctime)s %(levelname)s %(message)s'",
         )
         for message in messages:
             with self.subTest(message=message):
