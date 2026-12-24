@@ -36,7 +36,7 @@ class CalibrationPage:
         self._calibration_cancel = Gtk.Button(label="Cancel")
         self._calibration_cancel.set_valign(Gtk.Align.CENTER)
         self._calibration_cancel.set_visible(False)
-        self._calibration_cancel.connect("clicked", lambda _button: self._call_driver("CancelCalibration"))
+        self._calibration_cancel.connect("clicked", lambda _button: self._cancel_calibration())
         self._calibration_revert = Gtk.Button(label="Revert")
         self._calibration_revert.set_valign(Gtk.Align.CENTER)
         self._calibration_revert.set_visible(False)
@@ -50,6 +50,9 @@ class CalibrationPage:
                        self._calibration_revert, self._calibration_keep):
             self._calibration_row.add_suffix(button)
         guided.add(self._calibration_row)
+        if self._calibration_backup is not None:
+            # Built again (an import) while a measurement waits for an answer.
+            self._show_calibration_review()
         content.append(guided)
 
         connection = self._get_session_bus()
@@ -160,6 +163,13 @@ class CalibrationPage:
         self._calibration_points = []
         self._call_driver("StartCalibration", callback=started)
 
+    def _cancel_calibration(self):
+        # The page does not wait for the driver, which may have ended meanwhile.
+        self._call_driver("CancelCalibration")
+        self._show_calibration_buttons("start")
+        self._calibration_row.set_title("Calibration cancelled")
+        self._calibration_row.set_subtitle("Press Start to try again")
+
     def _on_calibration_progress(self, _connection, _sender, _path, _interface, _signal, parameters):
         try:
             state = json.loads(parameters.unpack()[0])
@@ -204,10 +214,15 @@ class CalibrationPage:
         for attribute in ("circle_diameter", "center_button_diameter", "center_x", "center_y"):
             setattr(geometry, attribute, int(result[attribute]))
         self._restore_geometry(geometry, layout or self.config.device_name)
+        self._show_calibration_review()
+
+    def _show_calibration_review(self):
+        """Ask whether to keep the measured geometry."""
+        geometry = self.config.geometry
         self._show_calibration_buttons("review")
         self._calibration_row.set_title(
-            f"Measured: ring {result['circle_diameter']}, centre {result['center_button_diameter']} "
-            f"at {result['center_x']} × {result['center_y']}"
+            f"Measured: ring {geometry.circle_diameter}, centre {geometry.center_button_diameter} "
+            f"at {geometry.center_x} × {geometry.center_y}"
         )
         self._calibration_row.set_subtitle(
             "Already in use — try the dial with a finger, then keep it or go back to the previous geometry (dashed)"
