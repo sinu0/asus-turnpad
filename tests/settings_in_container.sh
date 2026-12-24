@@ -2,7 +2,8 @@
 
 # Runs the settings app on the oldest GTK and Libadwaita it supports:
 # tests/test_settings_layout.py (every page and the main dialogs at monitor
-# sizes from 1080p to 4K, in a headless mutter) in a clean container.
+# sizes from 1080p to 4K, in a headless mutter) and tests/test_settings_shell.py
+# (using them) in a clean container.
 # Ubuntu 24.04 has GTK 4.14 and Libadwaita 1.5, Debian 13 has 4.18 and 1.7:
 #
 #   podman run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/tests/settings_in_container.sh /src
@@ -36,7 +37,7 @@ EOF
 command -v mutter dbus-run-session >/dev/null || { echo "mutter or dbus-run-session missing"; exit 1; }
 
 echo "== settings app at every page and dialog"
-# The test skips itself without mutter; here that would be a failure.
-python3 -m unittest -v tests.test_settings_layout 2>&1 | tee /tmp/settings-test.log
-grep -q "skipped" /tmp/settings-test.log && { echo "the test was skipped"; exit 1; }
+# The tests skip themselves without mutter; here that would be a failure.
+python3 -m unittest -v tests.test_settings_layout tests.test_settings_shell 2>&1 | tee /tmp/settings-test.log
+grep -q "skipped" /tmp/settings-test.log && { echo "a test was skipped"; exit 1; }
 echo "== settings test passed"

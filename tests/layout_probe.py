@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import screenshot_settings as demo  # noqa: E402
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
+from config.presets import APP_PACKS, profile_for_pack  # noqa: E402
 from config.profile_share import profile_json  # noqa: E402
 from config.schema import MacroStep, Profile, Segment, SpaceMouseAction, SpaceMouseButton, StepType  # noqa: E402
 from config_app import blender_addon, diagnostics_report, hardware  # noqa: E402
@@ -37,6 +38,7 @@ from spacemouse_devices import SPACEPILOT_PRO, PresentScreen  # noqa: E402
 
 # Window sizes in logical pixels: monitors minus the GNOME top bar.
 SIZES = {
+    "half of the PX13 at 200 %": (720, 868),
     "1080p at 150 %": (1280, 688),
     "PX13 at 200 %": (1440, 868),
     "1080p": (1920, 1048),
@@ -75,6 +77,8 @@ def overflowing(window):
         ok, bounds = widget.compute_bounds(window)
         if ok:
             left, right = bounds.get_x(), bounds.get_x() + bounds.get_width()
+            if right <= 0:
+                return  # a closed sidebar waits beside the window (Libadwaita 1.5)
             if left < -1 or right > width + 1:
                 found.append(f"{describe(widget)} spans {left:.0f}–{right:.0f} of {width}")
                 return
@@ -85,6 +89,15 @@ def overflowing(window):
 
     walk(window)
     return found
+
+
+def check(app, result, where):
+    """Report what reaches past the edge once the window has settled; a busy
+    machine may need the time twice."""
+    yield
+    if overflowing(app._window):
+        yield
+    result.extend(f"{where}: {fault}" for fault in overflowing(app._window))
 
 
 def dialogs(app, profile):
@@ -405,8 +418,20 @@ def setup_assistant_dialogs(app):
     assistant.picker.capture()
     yield "key capture"
     demo.close_dialogs(app)
+    assistant._show_how_to()
+    yield "setup assistant: how to use the dial"
     demo.close_dialogs(app)
     demo.close_dialogs(app)
+    for action in ("how-to", "about"):
+        app.activate_action(action, None)
+        yield f"menu: {action}"
+        demo.close_dialogs(app)
+    app._offer_profiles([profile_for_pack(pack, True) for pack in APP_PACKS])
+    yield "import of many profiles"
+    demo.close_dialogs(app)
+    app._driver_watch.banner.set_revealed(True)
+    yield "banner: the driver is not running"
+    app._driver_watch.banner.set_revealed(False)
     config.setup_done, config.mouse.enabled, config.emulation.enabled, config.spacemouse.enabled = saved
     # Closing the assistant by hand must not have changed the modes.
     app._rebuild_page("diagnostics")
@@ -532,37 +557,32 @@ def steps(app, result, size_names):
         for page in PAGES:
             app._view_stack.set_visible_child_name(page)
             unfold(window)
-            yield
-            result.extend(f"{size_name}, {page} page: {fault}" for fault in overflowing(window))
+            yield from check(app, result, f"{size_name}, {page} page")
         # The Screen page again for a profile with its own pages, start page and colour.
         app._view_stack.set_visible_child_name("screen")
         app._screen_scope = profile
         profile.screen = {"pages": ["dial", "keys", "clock"], "start_page": "dial", "accent": "#33aa66"}
         app._refresh_screen_page()
         unfold(window)
-        yield
-        result.extend(f"{size_name}, screen page of a profile: {fault}" for fault in overflowing(window))
+        yield from check(app, result, f"{size_name}, screen page of a profile")
         app._screen_scope = None
         profile.screen = {}
         app._refresh_screen_page()
         # A finished guided calibration waiting for Keep or Revert.
         app._view_stack.set_visible_child_name("calibration")
         app._apply_calibration(CALIBRATION_RESULT, "proartp16")
-        yield
-        result.extend(f"{size_name}, calibration review: {fault}" for fault in overflowing(window))
+        yield from check(app, result, f"{size_name}, calibration review")
         app._finish_calibration_review(keep=False, quiet=True)
         app._view_stack.set_visible_child_name("actions")
         for dialog_name in dialogs(app, profile):
             unfold(window)
-            yield
+            yield from check(app, result, f"{size_name}, {dialog_name}")
             if os.environ.get("TURNPAD_PROBE_TRACE"):
                 print(f"{size_name}: {dialog_name}: {window.get_visible_dialog() is not None}", file=sys.stderr)
-            result.extend(f"{size_name}, {dialog_name}: {fault}" for fault in overflowing(window))
         for dialog_name in setup_assistant_dialogs(app):
-            yield
+            yield from check(app, result, f"{size_name}, {dialog_name}")
             if os.environ.get("TURNPAD_PROBE_TRACE"):
                 print(f"{size_name}: {dialog_name}: {window.get_visible_dialog() is not None}", file=sys.stderr)
-            result.extend(f"{size_name}, {dialog_name}: {fault}" for fault in overflowing(window))
     app.quit()
 
 
