@@ -34,11 +34,11 @@ class SettingsLayoutTest(unittest.TestCase):
             runs = []
             for number, size in enumerate(probe_sizes()):
                 output = Path(directory) / f"{number}.json"
-                process = headless.start("layout_probe.py", output, size, directory=directory, name=f"layout-{number}")
+                process = headless.start("layout_probe.py", output, size)
                 runs.append((size, output, process))
             faults = []
             for size, output, process in runs:
-                _stdout, errors = process.communicate(timeout=120)
+                _status, errors = process.finish(timeout=120)
                 if not output.exists():
                     self.fail(f"{size}: the probe did not finish\n{errors[-2000:]}")
                 faults += json.loads(output.read_text())

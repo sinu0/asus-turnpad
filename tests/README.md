@@ -11,7 +11,7 @@
 
 ## The settings app in a headless mutter
 
-`headless.py` starts a probe in a headless mutter with a D-Bus session of its own; no window appears.
+`headless.py` starts a probe in a headless mutter with a D-Bus session and a runtime folder of its own (`tools/private_session.py`, also used by `update_previews.py`); no window appears. Do not start windows with a bare `dbus-run-session`: when a run is cut short, the services D-Bus started stay behind, and in the desktop's runtime folder they replace its document portal. `test_private_session.py` checks that nothing is left.
 
 - `layout_probe.py` (by `test_settings_layout.py`): visits every page and dialog at the window sizes of monitors from 1080p to 4K and half of the PX13's screen, and fails on widgets past the edge, a window that cannot shrink, or GTK warnings. Add new pages to `PAGES` and new dialogs to `dialogs()`. It also opens the setup assistant and the key capture and checks *Show all pages* (`visibility_faults()`). `TURNPAD_PROBE_TRACE=1` prints which dialogs it opened.
 - `settings_actions_probe.py` (by `test_settings_actions.py`): uses the editors like a user. Names of single checks can be given as arguments.

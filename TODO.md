@@ -244,3 +244,5 @@ Left open by the third review:
 - [ ] Ask about an outside change of `config.json` also while the window closes
 - [ ] Decide: dial on again after unlocking, a typed value command without Enter, Basic as the default pack, access without the group `input`
 - [ ] Decide on a COPR and an apt repository, and on attested releases
+- [x] End every process of a headless test or picture run, also when it is cut short, and keep it out of the desktop's runtime folder
+- [ ] Decide whether the darktable pack gets sliders (exposure, tone, colour), which need shortcuts added to darktable

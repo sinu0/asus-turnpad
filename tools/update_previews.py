@@ -37,6 +37,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import private_session
 from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,16 +55,6 @@ VIRTUAL_MONITOR = "2560x1600"
 TIMEOUT = 180
 
 
-def headless(command: list[str]) -> list[str]:
-    """Run command in a headless mutter of its own, when mutter is there."""
-    mutter, dbus = shutil.which("mutter"), shutil.which("dbus-run-session")
-    if not (mutter and dbus):
-        return command
-    return [dbus, "--", mutter, "--headless", "--wayland", "--no-x11",
-            "--virtual-monitor", VIRTUAL_MONITOR,
-            "--wayland-display", f"turnpad-previews-{os.getpid()}", "--", *command]
-
-
 def render(output: Path, visible: bool = False) -> None:
     subprocess.run(["gjs", "-m", str(ROOT / "tools" / "render_overlay_preview.js"), str(output)],
                    check=True, stdout=subprocess.DEVNULL, timeout=TIMEOUT)
@@ -71,14 +62,15 @@ def render(output: Path, visible: bool = False) -> None:
     subprocess.run([sys.executable, str(ROOT / "tools" / "render_screen_preview.py"), str(output)],
                    check=True, stdout=subprocess.DEVNULL, timeout=TIMEOUT)
     screenshots = [sys.executable, str(ROOT / "tools" / "screenshot_settings.py"), str(output)]
-    # The private D-Bus session has no accessibility bus. GSettings defaults
-    # instead of the desktop's settings, so every machine renders the same.
-    environment = {**os.environ, "GTK_A11Y": "none", "NO_AT_BRIDGE": "1", "GSETTINGS_BACKEND": "memory"}
-    run = subprocess.run(screenshots if visible else headless(screenshots), env=None if visible else environment,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=TIMEOUT)
-    if run.returncode:
+    if visible or not private_session.AVAILABLE:
+        run = subprocess.run(screenshots, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=TIMEOUT,
+                             env=None if visible else {**os.environ, **private_session.SETTINGS})
+        status, errors = run.returncode, run.stderr
+    else:
+        status, errors = private_session.PrivateSession(screenshots, VIRTUAL_MONITOR).finish(TIMEOUT)
+    if status:
         # mutter is chatty; the end holds the traceback.
-        sys.exit(f"screenshot_settings.py failed:\n{run.stderr[-4000:]}")
+        sys.exit(f"screenshot_settings.py failed:\n{errors[-4000:]}")
 
 
 def changed_pixels(old: Path, new: Path) -> int | None:

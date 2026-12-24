@@ -17,8 +17,8 @@ class SettingsActionsTest(unittest.TestCase):
     def test_editing(self):
         with tempfile.TemporaryDirectory(prefix="turnpad-actions-") as directory:
             output = Path(directory) / "result.json"
-            process = headless.start("settings_actions_probe.py", output, directory=directory, name="actions")
-            _stdout, errors = process.communicate(timeout=120)
+            process = headless.start("settings_actions_probe.py", output)
+            _status, errors = process.finish(timeout=120)
             if not output.exists():
                 self.fail(f"the probe did not finish (a crash?)\n{errors[-2000:]}")
             faults = json.loads(output.read_text())

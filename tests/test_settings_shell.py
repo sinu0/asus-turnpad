@@ -20,8 +20,8 @@ class SettingsShellTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="turnpad-shell-") as home:
             output = Path(home) / "result.json"
             with mock.patch.dict(os.environ, HOME=home):
-                process = headless.start("shell_probe.py", output, directory=home, name="shell")
-            _stdout, errors = process.communicate(timeout=120)
+                process = headless.start("shell_probe.py", output)
+            _status, errors = process.finish(timeout=120)
             self.assertTrue(output.exists(), f"the probe did not finish\n{errors[-3000:]}")
             faults = json.loads(output.read_text()) + headless.complaints(errors)
         self.assertEqual(faults, [], "\n".join(faults))
