@@ -108,6 +108,15 @@ Product:
 - [ ] Translate the settings app (gettext; about 610 texts to wrap, then packaging)
 - [ ] Decide whether the settings app follows the light style (it is always dark)
 
+Left for later:
+
+- [ ] Try the split driver by hand: centre hold, Ctrl variants, calibration, sleep and wake, X11, StudioBook knob, SpaceMouse
+- [ ] Read the settings again only when `dialpad_dev` changes, not for every file in the config directory (`config_dir_event()`)
+- [ ] Lock `config.json` while the settings app or the screen service reads, changes and writes it
+- [ ] Keep the app link quiet when no file descriptor is free (`app_link._accept()`)
+- [ ] Follow keymap changes after the start on X11 (`listening_touchpad_events_started` is never set)
+- [ ] List the layouts next to `dialpad.py`, not in the working directory, when the layout is unknown
+
 ## Blender add-on
 
 - [x] Find the auto-masking pie under its Blender 5.3 name (`VIEW3D_MT_mesh_paint_automasking_pie`)
