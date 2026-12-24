@@ -261,6 +261,18 @@ class AdapterTest(unittest.TestCase):
             Profile(name="Default", segments=[volume()]), profile]))["none"]
         self.assertNotIn(CONTEXTS_KEY, default)
 
+    def test_a_menu_of_its_own_is_a_menu_under_a_profile_with_one_function(self):
+        def context(*segments):
+            profile = Profile(name="B", app_id="b.desktop", segments=[volume(), zoom_wheel()], mode="single",
+                              single_function=volume().title,
+                              contexts=[ProfileContext("Own", title="x", segments=list(segments))])
+            return self.shortcuts(profile)["b.desktop"][CONTEXTS_KEY][0]["shortcuts"]
+
+        self.assertEqual(self.titles(context(zoom_wheel(), tracks())), [zoom_wheel().title, tracks().title])
+        self.assertEqual(context(zoom_wheel(), tracks())[META_KEY]["mode"], "multi")
+        # One function stays bound to the dial, as in the profile.
+        self.assertEqual(context(zoom_wheel())[META_KEY]["single"]["title"], zoom_wheel().title)
+
     def test_a_context_menu_without_functions_keeps_the_profiles(self):
         profile = Profile(name="B", app_id="b.desktop", segments=[volume()],
                           contexts=[ProfileContext("Empty", title="x", segments=[])])
