@@ -102,6 +102,16 @@ def demo_hardware():
     hardware.save_app_settings = lambda settings, path=None: True
 
 
+def replace_in_app(**names):
+    """Replace names in every module of the settings app that imported them."""
+    modules = [module for name, module in sys.modules.items() if name.startswith("config_app.")]
+    for name, value in names.items():
+        users = [module for module in modules if hasattr(module, name)]
+        assert users, f"no module of the settings app uses {name}"
+        for module in users:
+            setattr(module, name, value)
+
+
 class ScreenshotApp(app_main.Application):
     def _save_config(self):
         self._save_source = 0
@@ -293,9 +303,7 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     demo = demo_config()
     # Never touch the user's configuration or skins.
-    app_main.CONFIG_FILE = Path(__file__)
-    app_main.load_config = lambda: demo
-    app_main.load_skins = builtin_skins
+    replace_in_app(CONFIG_FILE=Path(__file__), load_config=lambda: demo, load_skins=builtin_skins)
     demo_hardware()
     Adw.init()
     app = ScreenshotApp()
