@@ -24,7 +24,7 @@ sudo groupadd --system "input"
 sudo groupadd --system "i2c"
 sudo groupadd --system "uinput"
 
-sudo usermod -a -G "i2c,input,uinput" $USER
+sudo usermod -a -G "i2c,input,uinput" "$USER"
 
 if [[ $? != 0 ]]; then
     echo "Something went wrong when adding the groups to current user"
@@ -41,7 +41,8 @@ if grep -q "^input:" /etc/group; then
     
     # is current user already a member of group `input`?
     if ! echo "$current_members" | grep -qw "$USER"; then
-        sudo sed -i "s/^input:\([^:]*:[^:]*:[^:]*\)/input:\1,$USER/" /etc/group
+        # the comma only after an existing member
+        sudo sed -i "s/^input:[^:]*:[^:]*:.*/&,$USER/; s/^\(input:[^:]*:[^:]*:\),/\1/" /etc/group
     fi
 else
     # if group `input` does not exist in `/etc/group`` at all
@@ -80,38 +81,17 @@ rule_write_failed() {
     exit 1
 }
 
-# autodetects KERNEL and SUBSYSTEM values for /dev/uinput
-read UINPUT_KERNEL UINPUT_SUBSYSTEM < <(
-    udevadm info --attribute-walk --name=/dev/uinput \
-    | awk -F '==' '
-        /KERNEL==/ && !k { gsub(/"/,"",$2); k=$2 }
-        /SUBSYSTEM==/ && !s { gsub(/"/,"",$2); s=$2 }
-        k && s { print k, s; exit }
-    '
-)
-
-# autodetects SUBSYSTEM for /dev/i2c-0
-I2C_SUBSYSTEM=$(
-    udevadm info --attribute-walk --name=/dev/i2c-0 \
-    | awk -F '==' '
-        /SUBSYSTEM==/ { gsub(/"/,"",$2); print $2; exit }
-    '
-)
-
-echo "Udevadm detected values:"
-echo "  uinput: KERNEL=$UINPUT_KERNEL  SUBSYSTEM=$UINPUT_SUBSYSTEM"
-echo "  i2c:    SUBSYSTEM=$I2C_SUBSYSTEM"
-
-# create uinput udev rule
-echo 'SUBSYSTEM=="'"$UINPUT_SUBSYSTEM"'", KERNEL=="'"$UINPUT_KERNEL"'", OPTIONS+="static_node=uinput", GROUP="uinput", MODE="0660"' \
+# create uinput udev rule (this one and the i2c rules below are the same in
+# packaging/70-asus-turnpad.rules; the device nodes may not exist yet)
+echo 'SUBSYSTEM=="misc", KERNEL=="uinput", OPTIONS+="static_node=uinput", TAG+="uaccess", GROUP="uinput", MODE="0660"' \
   | sudo tee "$UDEV_RULE_UINPUT" >/dev/null || rule_write_failed "uinput udev rule"
 
 # create i2c udev rules: the logged-in user gets the bus controllers touchpads
 # sit on (Synopsys DesignWare on Intel and AMD), not the SMBus or the graphics
 # card's buses; the group i2c gets every bus, as with the i2c-tools packages
 printf '%s\n' \
-    'ACTION!="remove", KERNEL=="i2c-[0-9]*", SUBSYSTEM=="'"$I2C_SUBSYSTEM"'", GROUP="i2c", MODE="0660"' \
-    'ACTION!="remove", KERNEL=="i2c-[0-9]*", SUBSYSTEM=="'"$I2C_SUBSYSTEM"'", DRIVERS=="i2c_designware|i2c-designware-pci", TAG+="uaccess"' \
+    'ACTION!="remove", KERNEL=="i2c-[0-9]*", SUBSYSTEM=="i2c-dev", GROUP="i2c", MODE="0660"' \
+    'ACTION!="remove", KERNEL=="i2c-[0-9]*", SUBSYSTEM=="i2c-dev", DRIVERS=="i2c_designware|i2c-designware-pci", TAG+="uaccess"' \
   | sudo tee "$UDEV_RULE_I2C" >/dev/null || rule_write_failed "i2c udev rule"
 
 # load uinput and i2c-dev at boot

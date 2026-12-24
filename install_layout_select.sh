@@ -15,22 +15,17 @@ if [ -z "$LAYOUT_NAME" ]; then
     echo "Select layout:"
     echo
     PS3="Please enter your choice "
-    OPTIONS=($(ls layouts) "Quit")
+    OPTIONS=(layouts/*.py)
+    OPTIONS=("${OPTIONS[@]#layouts/}" "Quit")
     select SELECTED_OPT in "${OPTIONS[@]}"; do
         if [ "$SELECTED_OPT" = "Quit" ]; then
             exit 0
         fi
 
-        for OPTION in $(ls layouts); do
-            if [ "$OPTION" = "$SELECTED_OPT" ]; then
-                LAYOUT_NAME=${SELECTED_OPT::-3}
-                break
-            fi
-        done
-
-        if [ -z "$LAYOUT_NAME" ]; then
+        if [ -z "$SELECTED_OPT" ]; then
             echo "invalid option $REPLY"
         else
+            LAYOUT_NAME=${SELECTED_OPT%.py}
             break
         fi
     done

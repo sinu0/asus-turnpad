@@ -7,23 +7,29 @@
 #   podman run --rm -v "$PWD:/src:ro" fedora:latest bash /src/packaging/rpm/test-package.sh /src
 #
 # The package is built from the commit checked out in the clone (HEAD), not
-# from uncommitted changes.
+# from uncommitted changes. A second argument names a finished .rpm to test
+# instead (.github/workflows/release.yml).
 
 set -euo pipefail
 
-SRC=$(realpath "${1:?usage: test-package.sh <clone of asus-turnpad>}")
+SRC=$(realpath "${1:?usage: test-package.sh <clone of asus-turnpad> [<.rpm>]}")
+PACKAGE=${2:+$(realpath "$2")}
 APP=/usr/share/asus-turnpad
 UUID=asus-turnpad@sinu0.github.io
 TESTER=tester
 
 echo "== prepare $(. /etc/os-release && echo "$PRETTY_NAME")"
-dnf -y install git rpm-build python3-devel systemd-rpm-macros desktop-file-utils sudo > /tmp/prepare.log 2>&1 || { tail -40 /tmp/prepare.log; exit 1; }
-git config --global --add safe.directory '*'
+TOOLS=(sudo diffutils findutils)
+[[ -n $PACKAGE ]] || TOOLS+=(git rpm-build python3-devel systemd-rpm-macros desktop-file-utils)
+dnf -y install "${TOOLS[@]}" > /tmp/prepare.log 2>&1 || { tail -40 /tmp/prepare.log; exit 1; }
 
-echo "== build"
-OUT=$(mktemp -d)
-bash "$SRC/packaging/rpm/build.sh" -o "$OUT" > /tmp/build.log 2>&1 || { tail -40 /tmp/build.log; echo "build failed"; exit 1; }
-PACKAGE=$(ls "$OUT"/asus-turnpad-*.noarch.rpm)
+if [[ -z $PACKAGE ]]; then
+    echo "== build"
+    git config --global --add safe.directory '*'
+    OUT=$(mktemp -d)
+    bash "$SRC/packaging/rpm/build.sh" -o "$OUT" > /tmp/build.log 2>&1 || { tail -40 /tmp/build.log; echo "build failed"; exit 1; }
+    PACKAGE=$(ls "$OUT"/asus-turnpad-*.noarch.rpm)
+fi
 rpm -qip "$PACKAGE" | grep -E '^(Name|Version|Release)'
 rpm -qp --requires "$PACKAGE" | grep -v '^rpmlib(' | tr '\n' ' '; echo
 
@@ -78,7 +84,7 @@ echo "$TESTER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/"$TESTER"
 # Run from a terminal of a GNOME session (gnome-extensions is not installed here).
 sudo -u "$TESTER" -H env XDG_CURRENT_DESKTOP=GNOME asus-turnpad-setup
 for group in input i2c uinput; do
-    id -nG "$TESTER" | tr ' ' '\n' | grep -qx "$group" || { echo "$TESTER not in $group"; exit 1; }
+    id -nG "$TESTER" | tr ' ' '\n' | grep -x "$group" >/dev/null || { echo "$TESTER not in $group"; exit 1; }
 done
 # From a sway session: the layer-shell dial needs gtk4-layer-shell (a weak dependency, left out above).
 sudo -u "$TESTER" -H env XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland asus-turnpad-setup > /tmp/setup-sway.log 2>&1

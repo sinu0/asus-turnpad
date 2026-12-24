@@ -1,0 +1,133 @@
+name: Release
+
+# A pushed tag v0.r<number of commits> builds the .deb and the .rpm, tests
+# those very files and publishes them with SHA256SUMS as a GitHub release.
+# Started by hand it publishes nothing; the files are the artifact "release".
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # The oldest supported release, so nothing newer slips in.
+          - kind: deb
+            image: ubuntu:24.04
+            tools: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates build-essential debhelper dh-python
+          - kind: rpm
+            image: fedora:latest
+            tools: dnf -y -q install git rpm-build python3-devel systemd-rpm-macros desktop-file-utils
+    name: build the .${{ matrix.kind }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install the build tools
+        run: ${{ matrix.tools }}
+
+      # The version counts the commits, so all of them are needed.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - run: git config --global --add safe.directory '*'
+
+      - name: The tag names the version of the packages
+        if: github.ref_type == 'tag'
+        run: |
+          version="v0.r$(git rev-list --count HEAD)"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+              echo "::error::this commit is $version, not $GITHUB_REF_NAME"
+              exit 1
+          fi
+
+      - name: Build
+        run: bash packaging/${{ matrix.kind }}/build.sh -o dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.kind }}
+          path: dist/
+          if-no-files-found: error
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: deb, image: "ubuntu:latest"}
+          - {kind: deb, image: "ubuntu:24.04"}
+          - {kind: deb, image: "debian:trixie"}
+          - {kind: rpm, image: "fedora:latest"}
+    name: test the .${{ matrix.kind }} on ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.kind }}
+          path: dist
+
+      - name: Install, check and remove the package
+        run: bash packaging/${{ matrix.kind }}/test-package.sh "$GITHUB_WORKSPACE" dist/*.${{ matrix.kind }}
+
+  collect:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Checksums, and the notes from the top section of CHANGELOG.md
+        run: |
+          (cd release && sha256sum -- *.deb *.rpm > SHA256SUMS)
+          awk '/^## / { if (seen++) exit; next } seen' CHANGELOG.md > release/NOTES.md
+          grep -q . release/NOTES.md
+          cat release/SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: collect
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/*.deb release/*.rpm release/SHA256SUMS \
+            --verify-tag --title "Turnpad ${GITHUB_REF_NAME#v}" --notes-file release/NOTES.md

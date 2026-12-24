@@ -6,7 +6,7 @@ source install_paths.sh
 
 sudo groupadd "dialpad"
 
-sudo usermod -a -G "dialpad" $USER
+sudo usermod -a -G "dialpad" "$USER"
 
 if [[ $? != 0 ]]; then
     echo "Something went wrong when adding the group dialpad to current user"

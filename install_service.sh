@@ -22,13 +22,14 @@ fi
 install_unit() {
     local template=$1
     local name=$2
-    local display_variables="DISPLAY WAYLAND_DISPLAY"
-    [ "$XDG_SESSION_TYPE" == "x11" ] && display_variables="DISPLAY XAUTHORITY"
+    local display_variables=(DISPLAY WAYLAND_DISPLAY)
+    [ "$XDG_SESSION_TYPE" == "x11" ] && display_variables=(DISPLAY XAUTHORITY)
     # default.target covers sessions without graphical-session.target.
     local wanted_by="default.target graphical-session.target"
     session_has_target && wanted_by="graphical-session.target"
+    # shellcheck disable=SC2016 # envsubst takes the names, not the values
     PYTHON=$PYTHON INSTALL_DIR_PATH=$INSTALL_DIR_PATH LAYOUT_NAME=$LAYOUT_NAME CONFIG_FILE_DIR_PATH="$CONFIG_FILE_DIR_PATH/" \
-    SESSION_ENV_LINES=$(session_environment $display_variables XDG_SESSION_TYPE) LOG_ENV_LINE=$LOG_ENV_LINE WANTED_BY=$wanted_by \
+    SESSION_ENV_LINES=$(session_environment "${display_variables[@]}" XDG_SESSION_TYPE) LOG_ENV_LINE=$LOG_ENV_LINE WANTED_BY=$wanted_by \
         envsubst '$PYTHON $INSTALL_DIR_PATH $LAYOUT_NAME $CONFIG_FILE_DIR_PATH $SESSION_ENV_LINES $LOG_ENV_LINE $WANTED_BY' \
         < "$template" > "$SERVICE_INSTALL_DIR_PATH/$name"
 }

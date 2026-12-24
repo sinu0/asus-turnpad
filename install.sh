@@ -63,6 +63,7 @@ set -o pipefail
 
     PACKAGES_FAILED=0
     MISSING_PACKAGES=""
+    # shellcheck disable=SC2086 # lists of package names
     if [ -z "$PACKAGE_MANAGER" ]; then
         echo "WARNING: Not detected package manager. Driver may not work properly because required packages have not been installed. Please create an issue (https://github.com/sinu0/asus-turnpad/issues)."
     elif [ "$PACKAGE_MANAGER" == "rpm-ostree" ]; then

@@ -37,7 +37,7 @@ if command -v /usr/sbin/i2cdetect >/dev/null 2>&1 && command -v /usr/sbin/i2ctra
     for INDEX in $INTERFACES; do
         echo -n "Testing interface $INDEX: "
 
-        NUMBER=$(echo -n $INDEX | cut -d'-' -f2)
+        NUMBER=$(echo -n "$INDEX" | cut -d'-' -f2)
 
         second_try_addr=
 

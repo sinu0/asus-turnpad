@@ -37,10 +37,10 @@ else
     else
         systemctl --user daemon-reload || { echo "Something went wrong when reloading the systemd user manager"; exit 1; }
         # The udev rule starts the service when the device is plugged in; start it
-        # now for a device that is already there.
+        # now for a device that is already there (restart: an update replaces a running one).
         for device in /sys/bus/usb/devices/*; do
             if [ "$(cat "$device/idVendor" 2>/dev/null)" == "046d" ] && [ "$(cat "$device/idProduct" 2>/dev/null)" == "c629" ]; then
-                systemctl --user start "$SCREEN_SERVICE" && echo "$SCREEN_SERVICE started"
+                systemctl --user restart "$SCREEN_SERVICE" && echo "$SCREEN_SERVICE started"
                 break
             fi
         done

@@ -28,6 +28,11 @@ while (( $# )); do
     esac
 done
 
+if [[ $(git -C "$SRC" rev-parse --is-shallow-repository) == true ]]; then
+    echo "This clone is shallow: the version counts all commits and would be too low. Run: git fetch --unshallow" >&2
+    exit 1
+fi
+
 for tool in dpkg-buildpackage dh dh_python3 git; do
     command -v "$tool" >/dev/null || { echo "$tool is missing: sudo apt install build-essential debhelper dh-python git"; exit 1; }
 done
@@ -43,7 +48,7 @@ trap 'rm -rf "$BUILD"' EXIT
 TREE="$BUILD/asus-turnpad-$VERSION"
 mkdir -p "$TREE"
 git -C "$SRC" archive "$REV" | tar -x -C "$TREE"
-cp -r "$TREE/packaging/deb/debian" "$TREE/debian"
+cp -R "$TREE/packaging/deb/debian" "$TREE/debian"
 cat > "$TREE/debian/changelog" <<EOF
 asus-turnpad ($VERSION) unstable; urgency=medium
 
