@@ -22,6 +22,7 @@ from config.schema import (
 from config_app import diagnostics_report
 from config_app import hardware as hw
 from config_app import screen_page as sp
+from config_app import spacemouse as sm
 from config_app.device_dialogs import MousePicker, SetupAssistant
 from config_app.widgets import _icon_button, _spin_row, _switch_row
 
@@ -479,10 +480,8 @@ class DriverPage:
             device = status.get("spacemouse_device")
             if status.get("spacemouse"):
                 extra = f"SpaceMouse mode · {device}" if device else "SpaceMouse mode"
-            elif status.get("emulation") and not status.get("mouse"):
-                extra = "SpaceMouse mode (ignored next to Touchpad mode)"
-            elif status.get("touchpad") and not status.get("mouse"):
-                extra = "SpaceMouse mode (not connected, or ignored next to a touchpad)"
+            elif sm.ignored_beside_touchpad(status):
+                extra = "SpaceMouse mode (ignored: the touchpad is the dial)"
             else:
                 extra = "SpaceMouse mode (not connected)"
             alone = not status.get("mouse") and not status.get("emulation") and (

@@ -338,6 +338,15 @@ class DriverFollowing(unittest.TestCase):
         self.assertEqual(self.service.resolved.layer, "")
         self.assertIsNone(self.toast())
 
+    def test_no_feedback_for_buttons_the_driver_ignores(self):
+        self.service.ui.settings.press_feedback = True
+        self.feed(spacemouse=False)
+        self.service._button_pressed(12, self.service._now())
+        self.assertIsNone(self.toast())
+        self.feed(spacemouse=True)
+        self.service._button_pressed(12, self.service._now())
+        self.assertIsNotNone(self.toast())
+
 
 if __name__ == "__main__":
     unittest.main()

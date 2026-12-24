@@ -192,6 +192,12 @@ class MapTests(unittest.TestCase):
 
 @unittest.skipIf(gi is None, "needs PyGObject")
 class SocketTests(unittest.TestCase):
+    def test_a_touchpad_that_is_the_dial_leaves_the_mode_off(self):
+        self.assertTrue(sm.ignored_beside_touchpad({"touchpad": "ASCF1A00:00", "mouse": False}))
+        self.assertTrue(sm.ignored_beside_touchpad({"emulation": True, "touchpad": ""}))
+        self.assertFalse(sm.ignored_beside_touchpad({"touchpad": "", "mouse": True}))
+        self.assertFalse(sm.ignored_beside_touchpad({}))
+
     def test_socket_exists(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "spnav.sock")

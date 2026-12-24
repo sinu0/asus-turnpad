@@ -365,6 +365,12 @@ def function_titles(profiles):
     return seen
 
 
+def ignored_beside_touchpad(status):
+    """Whether the driver leaves SpaceMouse mode off because a touchpad is its
+    dial (``status``: GetStatus)."""
+    return bool(status.get("emulation") or status.get("touchpad")) and not status.get("mouse")
+
+
 def socket_exists(configured=""):
     """Whether a spacenavd socket is there (the daemon is running)."""
     try:
