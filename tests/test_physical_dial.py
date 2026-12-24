@@ -126,7 +126,7 @@ class ListenerTest(unittest.TestCase):
             "os": SimpleNamespace(open=open_node, read=read, close=closed.append, O_RDONLY=0, O_NONBLOCK=0),
             "select": SimpleNamespace(select=select), "time": lambda: clock[0],
             "log": SimpleNamespace(info=lambda *_args: None, error=note),
-            "stop_threads": False, "center_hold_time": 0.5,
+            "stop_threads": False, "center_hold_time": 0.5, "INPUT_POLL_SECONDS": 0.05,
             "action_queue": SimpleNamespace(empty=room), "enqueue_action": lambda job: job(),
             "driver_updates_pending": pending,
             "process_pending_driver_updates": lambda: done.append("updates"),

@@ -621,7 +621,7 @@ class MouseLoopTest(unittest.TestCase):
             "turn_selected_function": self.turn_selected_function,
             "mouse_lock": threading.Lock(),
             "mouse_device": self.mouse, "mouse_file": FakeFile(), "mouse_grabbed": False,
-            "MOUSE_RETRY_SECONDS": 2, "MOUSE_POLL_SECONDS": 0.05,
+            "MOUSE_RETRY_SECONDS": 2, "INPUT_POLL_SECONDS": 0.05,
             "stop_threads": False, "last_event_time": 0,
             "dialpad": False, "title": None, "center_activated": False, "treshold": None,
             "multi_app_mode": True, "submenu": None, "center_hold_time": 0.5,

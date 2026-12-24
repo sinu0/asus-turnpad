@@ -143,8 +143,11 @@ dbus_service = None
 driver_state_lock = threading.RLock()
 # Orders the snapshots publish_driver_state() hands to the D-Bus service; nothing else is taken under it.
 driver_state_publish_lock = threading.Lock()
+# The focused application; "" when nothing names one.
 pending_active_application = None
 pending_config_reload = False
+# A file in the config dir changed (the config watcher's thread noticed).
+pending_file_reload = False
 # Configuration read and checked by ReloadConfig, applied by the touch loop
 # between gestures: (config, shortcuts, revision) from read_gui_config().
 pending_gui_config = None
@@ -255,8 +258,13 @@ def on_dbus_reload_config():
 def driver_updates_pending():
     """Whether process_pending_driver_updates() has something to do."""
     with driver_state_lock:
-        return bool(gesture_running or pending_active_application or pending_config_reload
-                    or pending_controls or pending_context_refresh)
+        return bool(gesture_running or pending_active_application is not None or pending_config_reload
+                    or pending_file_reload or pending_controls or pending_context_refresh or dial_is_idle())
+
+def dial_is_idle():
+    """The dial is on and nobody used it for the configured time (0 = never off by itself)."""
+    return bool(dialpad and disable_due_inactivity_time and last_event_time
+                and time() > last_event_time + disable_due_inactivity_time)
 
 def process_pending_driver_updates(gesture_idle=True):
     """Apply what the D-Bus thread requested.
@@ -267,7 +275,7 @@ def process_pending_driver_updates(gesture_idle=True):
     """
     global pending_active_application, pending_config_reload, pending_calibration, pending_gui_config
     global pending_window_title, pending_window_title_set, pushed_window_title, pending_context_refresh
-    global gesture_running
+    global pending_file_reload, gesture_running
 
     gesture_running = not gesture_idle
     with driver_state_lock:
@@ -276,6 +284,7 @@ def process_pending_driver_updates(gesture_idle=True):
         if gesture_idle:
             active_application = pending_active_application
             reload_config = pending_config_reload
+            reload_file = pending_file_reload
             prepared = pending_gui_config
             controls = list(pending_controls)
             title_pushed = pending_window_title_set
@@ -283,6 +292,7 @@ def process_pending_driver_updates(gesture_idle=True):
             refresh_context = pending_context_refresh
             pending_active_application = None
             pending_config_reload = False
+            pending_file_reload = False
             pending_gui_config = None
             pending_window_title = None
             pending_window_title_set = False
@@ -291,6 +301,7 @@ def process_pending_driver_updates(gesture_idle=True):
         else:
             active_application = None
             reload_config = False
+            reload_file = False
             controls = []
             title_pushed = False
             new_window_title = None
@@ -304,18 +315,26 @@ def process_pending_driver_updates(gesture_idle=True):
     elif calibration_request == "cancel":
         stop_calibration(cancelled=True)
 
-    if reload_config and prepared is not None:
-        if apply_gui_config(prepared) and active_application is None:
-            active_application = window_binary
+    if reload_file:
+        try:
+            load_all_config_values()
+            # Settings from the GUI configuration take precedence.
+            apply_gui_settings()
+        except Exception:
+            log.exception("Config directory change handler failed")
 
-    if refresh_context and active_application is None:
+    if reload_config and prepared is not None:
+        if apply_gui_config(prepared):
+            active_application = active_application or window_binary
+
+    if refresh_context:
         # The linked application's mode changed: the profile's contexts are looked at again.
-        active_application = window_binary
+        active_application = active_application or window_binary
 
     if active_application is not None:
         # After a reload, colours, hints and titles may have changed even
         # when the application did not.
-        window_was_changed(active_application, force=reload_config)
+        window_was_changed(active_application or None, force=reload_config)
 
     # After the application: a command meets the profile it was sent for.
     for command in controls:
@@ -323,6 +342,12 @@ def process_pending_driver_updates(gesture_idle=True):
             apply_control(command)
         except Exception:
             log.exception("Control command %r failed", command)
+
+    # Here and not on a thread of its own: the loop that sees the touches knows the
+    # last one, and no gesture runs beside the switching.
+    if gesture_idle and dial_is_idle():
+        deactivate_dialpad()
+        log.info("DialPad deactivated")
 
     publish_driver_state()
 
@@ -1239,6 +1264,7 @@ if touchpad_free:
     min_x = max_x = min_y = max_y = 0
 else:
     fd_t = open('/dev/input/event' + str(touchpad), 'rb')
+    os.set_blocking(fd_t.fileno(), False)
     d_t = Device(fd_t)
 
     # Get touchpad dimensions
@@ -2182,22 +2208,6 @@ def is_pressed_touchpad_top_right_icon():
             return True
 
     return False
-
-def check_dialpad_automatical_disable_or_idle_due_inactivity():
-    global disable_due_inactivity_time, last_event_time, dialpad, stop_threads
-
-    while not stop_threads:
-
-        if\
-            disable_due_inactivity_time and\
-            dialpad and\
-            last_event_time != 0 and\
-            time() > disable_due_inactivity_time + last_event_time:
-
-            deactivate_dialpad()
-            log.info("DialPad deactivated")
-
-        sleep(1)
 
 def qdbusSet(cmd):
     global qdbus_failure_count, qdbus_max_failure_count
@@ -3242,7 +3252,7 @@ def listen_physical_dial_events():
                     if path:
                         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
                         log.info("Listening to the ASUS Dial at %s", path)
-                readable, _, _ = select.select([fd] if fd is not None else [], [], [], 0.05)
+                readable, _, _ = select.select([fd] if fd is not None else [], [], [], INPUT_POLL_SECONDS)
                 if readable:
                     data = os.read(fd, 64)
                     last_problem = None
@@ -3286,6 +3296,10 @@ def listen_physical_dial_events():
         if fd is not None:
             os.close(fd)
 
+# The input loops wake this often without an event: for updates from D-Bus and the
+# other threads, and for the hold of the mouse's middle button.
+INPUT_POLL_SECONDS = 0.05
+
 def listen_touchpad_events():
     global slices_minimum_count, activation_time, last_event_time, dialpad, active_modifiers, coactivator_keys, title, center_activated, treshold, multi_app_mode_titles, app_specific_shortcuts, window_binary, gesture_running
 
@@ -3328,9 +3342,19 @@ def listen_touchpad_events():
     settle_counter = 0
     prev_finger_down = False
     rotation = RotationTracker(angle_hysteresis, DEBOUNCE_MS)
+    resynchronised = False
 
     while not stop_threads:
         try:
+            # What others ask for (D-Bus, saved settings, the inactivity time) does not
+            # wait for the next touch. After lost events libevdev may hold some itself,
+            # which select() cannot know.
+            if not resynchronised and not select.select([fd_t], [], [], INPUT_POLL_SECONDS)[0]:
+                if not physical_dial_path and driver_updates_pending():
+                    process_pending_driver_updates(gesture_idle=not prev_finger_down)
+                continue
+            resynchronised = False
+
             for event in d_t.events():
 
                 last_event_time = time()
@@ -3601,9 +3625,6 @@ def listen_touchpad_events():
                     if event.value == 1:
                         key_press_times[event.code] = time()
 
-            # The event generator only ends when the device goes away.
-            break
-
         except device.EventsDroppedException:
             # The kernel buffer overflowed; resynchronise this device and keep
             # the gesture state instead of restarting the listener.
@@ -3617,16 +3638,15 @@ def listen_touchpad_events():
                     current_slot = update_touch_slots(slots, current_slot, sync_event)
             settle_counter = 0
             rotation.reset()
+            resynchronised = True
         except Exception:
+            # The touchpad is gone, for example.
             log.exception("Error in listen_touchpad_events")
             break
 
 # Mouse dial: the mouse is looked for every MOUSE_RETRY_SECONDS (a wireless
-# receiver may not be plugged in yet, or goes away), the loop wakes every
-# MOUSE_POLL_SECONDS for the hold of the middle button and for a dial switched
-# over D-Bus.
+# receiver may not be plugged in yet, or goes away).
 MOUSE_RETRY_SECONDS = 2
-MOUSE_POLL_SECONDS = 0.05
 mouse_device = None
 mouse_file = None
 mouse_grabbed = False
@@ -4588,7 +4608,7 @@ def listen_input_sources():
     thread like the touch loop: one select over the devices that are there.
     Each source finds its device again when it is unplugged or spacenavd
     restarts."""
-    global last_event_time, title, center_activated, treshold
+    global title, center_activated, treshold
 
     title = None
     center_activated = False
@@ -4617,10 +4637,10 @@ def listen_input_sources():
 
             handles = [source.handle for source in sources if source.connected]
             if handles:
-                readable, _, _ = select.select(handles, [], [], MOUSE_POLL_SECONDS)
+                readable, _, _ = select.select(handles, [], [], INPUT_POLL_SECONDS)
             else:
                 # Updates from D-Bus (focus, configuration, Toggle) still apply.
-                sleep(MOUSE_POLL_SECONDS)
+                sleep(INPUT_POLL_SECONDS)
                 readable = []
 
             now = time()
@@ -4682,11 +4702,13 @@ def config_dir_event(name):
 
 def check_config_values_changes():
     # The watcher calls this 0.1 s after the first accepted event, because the
-    # file might be read so fast that changes will not be there yet.
+    # file might be read so fast that changes will not be there yet. The input
+    # loop loads them: they switch the dial and replace what a gesture works with.
+    global pending_file_reload
+
     log.info("check_config_values_changes: detected external change of config file -> loading changes")
-    load_all_config_values()
-    # Settings from the GUI configuration take precedence.
-    apply_gui_settings()
+    with driver_state_lock:
+        pending_file_reload = True
 
 
 def gsettingsGet(path, name):
@@ -5084,18 +5106,14 @@ def window_was_changed(window_binary_local, force=False):
 
 
 def apply_polled_window(window_binary_local):
-    """The poll's answer (check_window thread). During a gesture it waits like the
+    """The poll's answer (check_window thread). It waits for the input loop like the
     pushes from D-Bus, so lifting the finger acts on the application it began in."""
     global pending_active_application
 
-    # These loops look for updates every 50 ms; the touch loop only when the
-    # touchpad is touched, so an idle one gets the change from here.
-    loop_applies = gesture_running or mouse_mode or spacemouse_mode or physical_dial_path
-    if window_binary_local and loop_applies:
-        with driver_state_lock:
-            pending_active_application = window_binary_local
-    elif not gesture_running:
-        window_was_changed(window_binary_local)
+    with driver_state_lock:
+        # An answer without an application must not replace a change that waits.
+        if window_binary_local or pending_active_application is None:
+            pending_active_application = window_binary_local or ""
 
 def check_window():
     global window_title, focus_known
@@ -5710,11 +5728,6 @@ try:
     except Exception:
         log.exception("Cannot watch the config dir %s; changes apply after a restart", config_file_dir)
         config_watcher = None
-
-    t = threading.Thread(target=check_dialpad_automatical_disable_or_idle_due_inactivity)
-    t.daemon = True
-    threads.append(t)
-    t.start()
 
     if keyboard:
         t = threading.Thread(target=listen_keyboard_events)

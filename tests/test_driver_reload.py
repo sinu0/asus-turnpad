@@ -180,6 +180,8 @@ class ReloadTest(unittest.TestCase):
                 "driver_state_lock": threading.RLock(),
                 "pending_active_application": None,
                 "pending_config_reload": False,
+                "pending_file_reload": False,
+                "dial_is_idle": lambda: False,
                 "pending_gui_config": None,
                 "pending_window_title": None,
                 "pending_window_title_set": False,
@@ -412,6 +414,59 @@ class KeyboardListenerTest(unittest.TestCase):
         self.assertEqual(syncs, [False])
         self.assertEqual(held, [{shift}])
         self.assertEqual(active, set())
+
+
+class TouchLoopTest(unittest.TestCase):
+    """listen_touchpad_events() with nobody touching: updates still apply."""
+
+    def test_updates_do_not_wait_for_a_touch(self):
+        calls = []
+
+        class Dropped(Exception):
+            pass
+
+        def batches():
+            yield Dropped()
+            yield None
+            yield OSError(19, "No such device")
+
+        class Touchpad:
+            batch = batches()
+
+            def has(self, _code):
+                return True
+
+            def events(self):
+                calls.append("events")
+                problem = next(self.batch)
+                if problem:
+                    raise problem
+                return iter(())
+
+            def sync(self):
+                calls.append("sync")
+                return iter(())
+
+        waits = [[], ["touchpad"], ["touchpad"]]
+
+        def wait(files, _write, _error, _seconds):
+            calls.append("select")
+            return waits.pop(0), [], []
+
+        driver = driver_functions({"listen_touchpad_events"}, {
+            "d_t": Touchpad(), "fd_t": "touchpad", "EV_KEY": SimpleNamespace(BTN_TOUCH=1), "stop_threads": False,
+            "RotationTracker": lambda *_args: SimpleNamespace(reset=lambda: None), "angle_hysteresis": 3,
+            "select": SimpleNamespace(select=wait), "INPUT_POLL_SECONDS": 0.05, "physical_dial_path": None,
+            "device": SimpleNamespace(EventsDroppedException=Dropped), "driver_updates_pending": lambda: True,
+            "process_pending_driver_updates": lambda gesture_idle: calls.append(("updates", gesture_idle)),
+        })
+        driver["listen_touchpad_events"]()
+        self.assertEqual(calls, [
+            "select", ("updates", True),
+            # After lost events libevdev may hold some select() does not know of.
+            "select", "events", "sync", "events",
+            "select", "events",  # the touchpad is gone: the loop ends
+        ])
 
 
 class ValueCommandTest(unittest.TestCase):

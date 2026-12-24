@@ -96,6 +96,8 @@ STATE_FUNCTIONS = {
     "profile_exists_for_window",
     "overlay_enabled",
     "driver_updates_pending",
+    "dial_is_idle",
+    "check_config_values_changes",
     "apply_polled_window",
     "check_window",
     "on_window_activated",
@@ -169,6 +171,10 @@ def load_driver_state(shortcuts):
         "run_menu_action": lambda *_args: None,
         "get_current_value": lambda _entry: None,
         "stop_threads": False,
+        "time": time.time,
+        "last_event_time": 0,
+        "disable_due_inactivity_time": 0,
+        "pending_file_reload": False,
         "log": type("Log", (), {"info": staticmethod(lambda *a, **k: None),
                                 "exception": staticmethod(lambda *a, **k: None),
                                 "debug": staticmethod(lambda *a, **k: None)})(),
@@ -411,12 +417,15 @@ class FocusedWindowTest(unittest.TestCase):
             publish_driver_state=lambda: None,
         )
 
-    def poll(self, *answers):
-        """check_window() for these (binary, title) answers."""
+    def poll(self, *answers, loop=True):
+        """check_window() for these (binary, title) answers; the input loop looks for
+        updates after each one, unless it is another thread's turn (``loop``)."""
         answers = list(answers)
 
         def sleep(_seconds):
             self.driver["stop_threads"] = not answers
+            if loop and self.driver["driver_updates_pending"]():
+                self.driver["process_pending_driver_updates"](gesture_idle=not self.driver["gesture_running"])
 
         self.driver.update(stop_threads=False, sleep=sleep, get_active_window_title=lambda: answers.pop(0))
         self.driver["check_window"]()
@@ -452,12 +461,18 @@ class FocusedWindowTest(unittest.TestCase):
 
     def test_the_loops_that_wake_by_themselves_apply_it(self):
         self.driver["physical_dial_path"] = "/dev/hidraw1"
-        self.poll((self.KRITA, ""))
+        self.poll((self.KRITA, ""), loop=False)
         self.assertIsNone(self.driver["app_name"])
         self.assertTrue(self.driver["driver_updates_pending"]())
         self.driver["process_pending_driver_updates"]()
         self.assertEqual(self.driver["app_name"], "org.kde.krita.desktop")
         self.assertFalse(self.driver["driver_updates_pending"]())
+
+    def test_an_answer_without_an_application_replaces_no_change_that_waits(self):
+        self.driver["on_dbus_active_application"](self.KRITA)
+        self.poll((None, None), loop=False)
+        self.driver["process_pending_driver_updates"]()
+        self.assertEqual(self.driver["app_name"], "org.kde.krita.desktop")
 
     def test_at_spi_only_counts_where_nothing_else_answers(self):
         self.poll((None, None))
@@ -482,6 +497,58 @@ class FocusedWindowTest(unittest.TestCase):
                 self.driver[push[0]](*push[1:])
                 self.activate("Krita")
                 self.assertEqual(self.driver["pending_active_application"], "org.gnome.nautilus.desktop")
+
+
+class OwnerTest(unittest.TestCase):
+    """What switches or replaces the dial's state from outside runs on the input loop."""
+
+    setUp_state = DriverStateTest.setUp
+
+    def setUp(self):
+        self.setUp_state()
+        self.ran = []
+        self.clock = 1000.0
+        self.driver.update(
+            driver_state_lock=threading.RLock(), config_status={"pending": False},
+            pending_active_application=None, pending_config_reload=False, pending_gui_config=None,
+            pending_calibration=None, pending_controls=[], pending_window_title=None,
+            pending_window_title_set=False, pending_context_refresh=False,
+            publish_driver_state=lambda: None, time=lambda: self.clock, last_event_time=900.0,
+            disable_due_inactivity_time=60, deactivate_dialpad=self.deactivate,
+            load_all_config_values=lambda: self.ran.append("dialpad_dev"),
+            apply_gui_settings=lambda: self.ran.append("config.json"),
+        )
+
+    def deactivate(self):
+        self.ran.append("off")
+        self.driver["dialpad"] = False
+
+    def test_an_unused_dial_goes_off_without_a_touch(self):
+        self.driver["last_event_time"] = 950.0
+        self.assertFalse(self.driver["driver_updates_pending"]())
+        self.clock = 1011.0
+        self.assertTrue(self.driver["driver_updates_pending"]())
+        self.driver["process_pending_driver_updates"]()
+        self.assertEqual(self.ran, ["off"])
+        self.assertFalse(self.driver["driver_updates_pending"]())
+
+    def test_neither_a_gesture_nor_a_touch_just_now_loses_the_dial(self):
+        self.driver["process_pending_driver_updates"](gesture_idle=False)
+        self.driver["gesture_running"] = False
+        self.driver["last_event_time"] = self.clock  # the touch that starts with this frame
+        self.driver["process_pending_driver_updates"]()
+        self.driver.update(last_event_time=900.0, disable_due_inactivity_time=0)  # never by itself
+        self.driver["process_pending_driver_updates"]()
+        self.assertEqual(self.ran, [])
+
+    def test_a_changed_file_is_loaded_between_gestures(self):
+        self.driver["disable_due_inactivity_time"] = 0
+        self.driver["check_config_values_changes"]()  # the watcher's thread
+        self.driver["process_pending_driver_updates"](gesture_idle=False)
+        self.assertEqual(self.ran, [])
+        self.assertTrue(self.driver["driver_updates_pending"]())
+        self.driver["process_pending_driver_updates"]()
+        self.assertEqual(self.ran, ["dialpad_dev", "config.json"])
 
 
 class PhysicalDialTest(unittest.TestCase):

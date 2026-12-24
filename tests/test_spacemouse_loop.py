@@ -114,7 +114,7 @@ def load_driver(shortcuts, gui_config, restore_file):
         scroll_acceleration_multiplier=scroll_acceleration_multiplier, SCROLL_TRIGGER_DEGREES=15,
         default_treshold=90, socket_send_progress_above_treshold=120, SUBMENU_STEP_DEGREES=30,
         angle_hysteresis=3, center_hold_time=0.5, last_event_time=0, treshold=None,
-        MOUSE_RETRY_SECONDS=2, MOUSE_POLL_SECONDS=0.05,
+        MOUSE_RETRY_SECONDS=2, INPUT_POLL_SECONDS=0.05,
         mouse_device=None, mouse_file=None, mouse_grabbed=False, mouse_lock=threading.Lock(),
         mouse_mode=False, spacemouse_mode=True, input_sources=[],
         open_mouse=lambda _code: False,
