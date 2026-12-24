@@ -21,6 +21,7 @@ import re
 
 from config.dial_spec import SPEC
 from config.labels import icon_for_title
+from config.skins import js_number
 
 # What dial.js and extension.js read from the same dial_spec.json; see there
 # for what each value means.
@@ -72,26 +73,6 @@ POINTER_GAP_MAX = _LOOK["POINTER_GAP_MAX"]
 def js_round(value: float) -> int:
     """Math.round(): halves go up, also below zero."""
     return math.floor(value + 0.5)
-
-
-def js_number(value) -> float:
-    """Number(value): NaN for anything that is not a number; None stands
-    for JSON null, which is 0."""
-    if value is None:
-        return 0.0
-    if isinstance(value, bool):
-        return float(value)
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return 0.0
-        try:
-            return float(text)
-        except ValueError:
-            return math.nan
-    return math.nan
 
 
 def _is_number(value) -> bool:

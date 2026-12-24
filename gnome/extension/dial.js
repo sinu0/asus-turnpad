@@ -298,7 +298,7 @@ export function resolveSkin(skins, id) {
     let current = skins?.[id] ?? skins?.[DEFAULT_SKIN];
     while (current && typeof current === 'object' && !chain.includes(current) && chain.length < 8) {
         chain.unshift(current);
-        current = skins?.[current.base];
+        current = typeof current.base === 'string' ? skins?.[current.base] : null;
     }
     let { menu, shape, tile, tileSize } = FALLBACK_SKIN;
     let background = null;

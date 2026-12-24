@@ -1,19 +1,24 @@
 import json
+import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
 
-from config.schema import OverlayConfig, _decoder
-from config.skins import (
+from config.schema import OverlayConfig, _decoder  # noqa: E402
+from config.skins import (  # noqa: E402
     BUILTIN_SKINS_FILE,
     DIR_KEY,
     FALLBACK_SKIN,
     OUTLINE_BOX,
+    OUTLINE_POINTS_MAX,
     OUTLINE_RADIUS_MIN,
     PALETTE_KEYS,
     TILE_SIZE_MAX,
+    builtin_skins,
     color_to_hex,
     load_skins,
     mirror_index,
@@ -26,6 +31,9 @@ from config.skins import (
     without_private_keys,
 )
 
+from dial_cases import normal, run_gjs  # noqa: E402
+
+DIAL_JS = ROOT / "gnome" / "extension" / "dial.js"
 EXAMPLES = ROOT / "examples" / "skins"
 
 
@@ -87,6 +95,98 @@ class ShapeTest(unittest.TestCase):
 
     def test_loader_notes_are_not_saved(self):
         self.assertEqual(without_private_keys({"name": "x", DIR_KEY: "/a"}), {"name": "x"})
+
+
+RESOLVE_SCRIPT = """
+import GLib from 'gi://GLib';
+import { resolveSkin } from '%s';
+const { skins, ids } = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(ARGV[0])[1]));
+print(JSON.stringify(ids.map(id => resolveSkin(skins, id))));
+"""
+
+
+def palette_skin(**colours):
+    return {"base": "glass", "palette": colours}
+
+
+def outline_skin(points, **extra):
+    return {"base": "glass", "shape": "custom", "outline": {"points": points, **extra}}
+
+
+def picture_skin(image, **extra):
+    return {"base": "glass", "background": {"image": image, **extra}}
+
+
+# Skins people and assistants could write, right and wrong, by what is odd.
+ODD_SKINS = {
+    "empty": {},
+    "own look, no base": {"menu": "segments", "palette": {"text": "#112233"}},
+    "unknown base": {"base": "nowhere", "tile": "hexagon"},
+    "base is itself": {"base": "base is itself", "menu": "spiral", "palette": {"text": "pink"}},
+    "base goes round": {"base": "comes back", "tile": "square"},
+    "comes back": {"base": "base goes round", "shape": "octagon"},
+    "base is a list": {"base": ["frost"], "tile": "diamond"},
+    "base is a number": {"base": 5},
+    "5": {"menu": "segments"},
+    **{f"chain {n}": {"base": f"chain {n + 1}", "tileSize": 0.8 + n / 100, "palette": {"rim": [n / 10, 0, 0]}}
+       for n in range(10)},
+    "text for a palette": {"base": "frost", "palette": "blue"},
+    "null palette": {"base": "frost", "palette": None},
+    "unknown colour key": palette_skin(glow="#ffffff"),
+    "hex colours": palette_skin(text="#11223380", rim="ABCDEF", icon=" #102030 ", muted="#12345", track="#1234567"),
+    "other colour types": palette_skin(text=None, rim=True, icon=112233, muted={}, track="", bubble=[]),
+    "channel lists": palette_skin(text=[1, 0, 0], rim=[2, -1, 0.5, 0.5], icon=["0.25", 0, 1, "0.5"], muted=[1, 0],
+                                  track=[0.1, 0.2, 0.3, 0.4, 0.5]),
+    "broken channels": palette_skin(text=["x", 0, 0], rim=[None, 0, 1], icon=[1, 1, 1, None], muted=[1, 1, 1, "half"],
+                                    track=[1, 1, 1, 1, "extra"], bubble=[True, False, ""], segment=[[1], [2, 3], 0]),
+    "shadow over 1": palette_skin(shadow=7),
+    "shadow below 0": palette_skin(shadow=-1),
+    "shadow as text": palette_skin(shadow="0.2"),
+    "shadow word": palette_skin(shadow="lots"),
+    "shadow null": palette_skin(shadow=None),
+    "shadow empty": palette_skin(shadow=""),
+    "shadow endless": palette_skin(shadow=float("inf")),
+    "wrong names": {"base": "classic", "menu": "Segments", "shape": 3, "tile": ["square"]},
+    **{f"tile size {size}": {"base": "glass", "tileSize": size} for size in (0, 0.9, 9, "1", None, True, float("inf"))},
+    "outline": outline_skin([1, 0.7, 1, 0.7, 1]),
+    "sharp outline": outline_skin([1, 1.41] * 4, smooth=False),
+    "smooth is 0": outline_skin([1, 1, 1], smooth=0),
+    "outline past the limits": outline_skin([9, 0.1, -3, 9, 9, 9, 9]),
+    "outline as text": outline_skin(["1", " 0.8 ", "0.9"]),
+    "outline with null": outline_skin([None, 1, 1]),
+    "outline with a word": outline_skin([1, 1, "one"]),
+    "endless outline": outline_skin([1, 1, float("inf")]),
+    "two points": outline_skin([1, 1]),
+    "most points": outline_skin([0.9] * OUTLINE_POINTS_MAX),
+    "too many points": outline_skin([0.9] * (OUTLINE_POINTS_MAX + 1)),
+    "outline is a list": {"base": "glass", "shape": "custom", "outline": [1, 1, 1]},
+    "broken outline over a good one": {**outline_skin("round"), "base": "outline"},
+    "outline of the base": {"base": "outline", "shape": "circle"},
+    "picture": picture_skin("photo-1.PNG", opacity=0.4),
+    "picture without opacity": picture_skin("photo.png"),
+    **{f"picture opacity {opacity}": picture_skin("photo.png", opacity=opacity)
+       for opacity in (3, -1, None, "0.5", "", "half", True, float("-inf"))},
+    **{f"picture name {name!r}": picture_skin(name)
+       for name in ("../up.png", "/etc/a.png", "a.jpg", "a b.png", ".png", "a.png\n", "zdjęcie.png", None, 5, "")},
+    "picture is a name": {"base": "glass", "background": "photo.png"},
+    "picture kept": {"base": "picture"},
+    "picture removed": {"base": "picture", "background": None},
+    "broken picture over a good one": {**picture_skin("a.jpg"), "base": "picture"},
+}
+
+
+@unittest.skipUnless(shutil.which("gjs"), "gjs is not installed")
+class ResolveTwinsTest(unittest.TestCase):
+    """resolveSkin() in dial.js and resolve_skin() make the same of a skin."""
+
+    def test_every_skin_resolves_alike(self):
+        skins = {**load_skins(EXAMPLES), **{skin_id: {**skin, DIR_KEY: "/skins"} for skin_id, skin in ODD_SKINS.items()}}
+        skins["picture without a directory"] = picture_skin("photo.png")
+        ids = [*skins, "missing"]
+        script = RESOLVE_SCRIPT % DIAL_JS.as_uri()
+        for skin_id, expected in zip(ids, run_gjs(script, {"skins": skins, "ids": ids})):
+            with self.subTest(skin=skin_id):
+                self.assertEqual(normal(resolve_skin(skins, skin_id)), normal(expected))
 
 
 class ResolveSkinTest(unittest.TestCase):
