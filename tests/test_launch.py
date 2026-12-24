@@ -23,6 +23,14 @@ class LaunchTest(unittest.TestCase):
         self.assertIsNone(launch.run_shell("sleep 5", wait=0.2))
         self.assertLess(time.monotonic() - started, 2)
 
+    def test_a_failure_nobody_waited_for_is_logged(self):
+        with self.assertLogs(launch.log, "ERROR") as logged:
+            self.assertIsNone(launch.run_shell("exit 3", wait=0))
+            deadline = time.monotonic() + 5
+            while not logged.output and time.monotonic() < deadline:
+                time.sleep(0.01)
+        self.assertIn("exited with status 3", logged.output[0])
+
     def test_missing_program(self):
         self.assertEqual(launch.run(["/nonexistent/turnpad-test"]), 127)
 

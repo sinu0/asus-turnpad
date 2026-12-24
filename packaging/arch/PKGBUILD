@@ -28,6 +28,7 @@ optdepends=(
     'gtk4-layer-shell: on-screen dial on KDE Plasma 6, Hyprland, sway, niri, COSMIC'
     'python-pywayland: keyboard layout straight from the Wayland compositor'
     'python-systemd: logs in the journal'
+    'brightnessctl: shows the brightness in per cent on the dial'
     'python-pyusb: screen of a 3Dconnexion SpacePilot Pro'
     'python-xlib: X11 sessions'
     'python-xcffib: X11 sessions'

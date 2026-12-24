@@ -354,7 +354,8 @@ class DialPadDBusService:
                 state["titles"] = self._as_text_list(data["titles"])
             if "icons" in data:
                 state["icons"] = self._as_text_list(data["icons"])
-            if "value" in data:
+            # A centre message's value says whether the button is down (below).
+            if "value" in data and data.get("input") != "center":
                 state["value"] = self._as_int32(data["value"])
             if "value_angle_start" in data:
                 state["value_angle_start"] = self._as_float(data["value_angle_start"])

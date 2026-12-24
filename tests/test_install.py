@@ -469,6 +469,13 @@ class DistributionPackagesTest(unittest.TestCase):
                 with self.subTest(manager=manager, group=group):
                     self.assertIn((manager, group), groups)
 
+    def test_the_program_behind_the_brightness_value_is_recommended(self):
+        groups = package_groups()
+        for manager in ("apt", "dnf", "pacman", "zypper"):
+            self.assertIn("brightnessctl", groups[(manager, "optional")])
+        for recipe in ("arch/PKGBUILD", "deb/debian/control", "rpm/asus-turnpad.spec"):
+            self.assertIn("brightnessctl", (ROOT / "packaging" / recipe).read_text())
+
     def test_every_imported_library_has_a_package(self):
         local = {path.stem for path in ROOT.glob("*.py")} | {"config", "config_app", "desktop", "driver", "overlay", "layouts", "screen"}
         imported = {}

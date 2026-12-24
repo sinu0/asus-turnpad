@@ -4,6 +4,7 @@ A dial action may start anything from a quick command (playerctl next) to
 a program with a window (a calculator). run() waits up to WAIT_SECONDS, so
 quick commands keep their order inside a macro, and then lets a program
 that is still running carry on without blocking the next dial action.
+With wait 0 nothing waits for it.
 
 With systemd, the command gets its own scope (systemd-run --user --scope):
 a program started from the dial is not part of the driver's service and
@@ -47,11 +48,15 @@ def run(argv: list[str], wait: float = WAIT_SECONDS) -> int | None:
         status = process.wait(timeout=wait)
     except subprocess.TimeoutExpired:
         # Still running, e.g. a program window: reap it whenever it ends.
-        threading.Thread(target=process.wait, name=f"{SLUG}-launched", daemon=True).start()
+        threading.Thread(target=lambda: report(argv, process.wait()), name=f"{SLUG}-launched", daemon=True).start()
         return None
+    report(argv, status)
+    return status
+
+
+def report(argv: list[str], status: int) -> None:
     if status != 0:
         log.error("%s exited with status %s", " ".join(argv), status)
-    return status
 
 
 def run_shell(script: str, wait: float = WAIT_SECONDS) -> int | None:

@@ -27,6 +27,7 @@ Recommends:
  python3-systemd,
  python3-periphery,
  gir1.2-rsvg-2.0,
+ brightnessctl,
  gnome-shell,
  gir1.2-gtk4layershell-1.0,
  libgtk4-layer-shell0,

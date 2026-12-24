@@ -35,7 +35,8 @@ def get_current_value(shortcut_entry):
                     raise
             if process.returncode:
                 raise subprocess.CalledProcessError(process.returncode, value)
-            return output.decode().strip()
+            # A pipeline succeeds without the program that knows the value: no output, no value.
+            return output.decode().strip() or None
         except Exception as e:
             log.debug(f"Failed to get value for shortcut: {e}")
             return None
@@ -47,10 +48,15 @@ def get_current_value_unit(shortcut_entry):
     return value
 
 
+def function_is_shown(function_title):
+    """Is it still the selected one? The dial may have moved on while its command ran."""
+    return state.title == function_title and bool(state.center_activated or not state.multi_app_mode)
+
+
 def send_function_value(shortcuts, function_title):
     """Query a function's current value off the touch thread and show it."""
     value = get_current_value(shortcuts)
-    if publish.overlay_enabled() and value is not None:
+    if publish.overlay_enabled() and value is not None and function_is_shown(function_title):
         publish.send_to_socket({
             "value": value,
             "unit": get_current_value_unit(shortcuts),
@@ -58,9 +64,9 @@ def send_function_value(shortcuts, function_title):
         })
 
 
-def execute_command(command):
+def execute_command(command, wait=launch.WAIT_SECONDS):
     # A program started this way keeps running without blocking the dial.
-    launch.run_shell(command)
+    launch.run_shell(command, wait)
 
 
 def run_app_command(command, fallback_keys=None):
@@ -86,7 +92,10 @@ def run_app_command(command, fallback_keys=None):
     return False
 
 
-def execute_config_macro(steps, scroll_multiplier=1):
+def execute_config_macro(steps, scroll_multiplier=1, last_wait=launch.WAIT_SECONDS):
+    """Run a macro; ``last_wait``: how long to wait for a program its last step starts."""
+    wait = launch.WAIT_SECONDS
+
     def send_keys(keys):
         resolved_keys = [virtual_device.resolve_evdev_key(key) for key in keys]
         virtual_device.send_key_event(resolved_keys[0] if len(resolved_keys) == 1 else resolved_keys)
@@ -124,27 +133,31 @@ def execute_config_macro(steps, scroll_multiplier=1):
 
     def run_program(program, args):
         # Returns once the program ended or after a short wait (launch.py).
-        launch.run([program, *args])
+        launch.run([program, *args], wait)
 
     try:
-        MacroExecutor(
+        executor = MacroExecutor(
             send_keys=send_keys,
             scroll=scroll,
             media=media,
             brightness=brightness,
             volume=volume,
             run_program=run_program,
-            run_shell=execute_command,
+            run_shell=lambda script: execute_command(script, wait),
             sleep=sleep,
             run_app=run_app_command,
-        ).execute(steps)
+        )
+        executor.execute(steps[:-1])
+        wait = last_wait
+        executor.execute(steps[-1:])
     except MacroExecutionError as error:
         log.error("Configuration macro failed: %s", error)
     except Exception:
         log.exception("Configuration macro execution failed")
 
 
-def emulate_shortcuts(app_shortcuts, touch_input, event_code, active_modifiers, duration_held=0, scroll_multiplier=1):
+def emulate_shortcuts(app_shortcuts, touch_input, event_code, active_modifiers, duration_held=0, scroll_multiplier=1,
+                      last_wait=launch.WAIT_SECONDS):
 
     matched_shortcuts = app_shortcuts.get(touch_input, [])
     if not isinstance(matched_shortcuts, list):
@@ -164,7 +177,7 @@ def emulate_shortcuts(app_shortcuts, touch_input, event_code, active_modifiers, 
                 (touch_input == "center"):
 
                 if "macro" in shortcut:
-                    execute_config_macro(shortcut["macro"], scroll_multiplier)
+                    execute_config_macro(shortcut["macro"], scroll_multiplier, last_wait)
                     if any(
                         getattr(step, "type", None) is StepType.SCROLL
                         for step in shortcut["macro"]
@@ -177,7 +190,7 @@ def emulate_shortcuts(app_shortcuts, touch_input, event_code, active_modifiers, 
                 if key_code:
                     virtual_device.send_key_event(key_code, key_value)
                 if command:
-                    execute_command(command)
+                    execute_command(command, last_wait)
 
                 log.info(f"Executed shortcut: {key_code} with value {key_value} with modifier {modifier} (Held for {duration_held:.2f}s)")
                 return shortcut # Stop after first valid shortcut
@@ -188,6 +201,9 @@ def emulate_shortcuts(app_shortcuts, touch_input, event_code, active_modifiers, 
 
 
 def run_rotation_action(shortcuts, direction, modifiers, scroll_multiplier, function_title, show_value, value_source=None):
+    if not state.dialpad:
+        # It was switched off while this step waited behind a slow command.
+        return
     shortcut = emulate_shortcuts(
         shortcuts,
         direction,
@@ -206,12 +222,9 @@ def run_rotation_action(shortcuts, direction, modifiers, scroll_multiplier, func
     if unit is None:
         unit = get_current_value_unit(value_source)
 
-    publish.send_to_socket({
-        "input": direction,
-        "value": value,
-        "unit": unit,
-        "title": shortcut.get("title", function_title) if isinstance(shortcut, dict) else function_title,
-    })
+    if function_is_shown(function_title):
+        shown = {} if value is None else {"value": value, "unit": unit}
+        publish.send_to_socket({"input": direction, "title": shortcut.get("title", function_title), **shown})
 
 
 def queue_rotation_action(shortcuts, direction, scroll_multiplier, function_title, show_value, value_source):
@@ -243,7 +256,10 @@ def run_center_action(shortcuts, modifiers, duration_held, function_title):
 
 
 def run_menu_action(selected_shortcuts, modifiers, selected_title):
-    if emulate_shortcuts(selected_shortcuts, "center", 0, modifiers):
+    """A launcher: nothing follows it that needs the program to have ended, so the
+    next action does not wait for its window. Turning steps do wait: a command that
+    reads, changes and writes a value must not run twice at once."""
+    if emulate_shortcuts(selected_shortcuts, "center", 0, modifiers, last_wait=0):
         log.info("Executed DialPad menu action %s", selected_title)
 
 

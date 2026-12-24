@@ -35,6 +35,8 @@ Requires:       i2c-tools
 Requires:       systemd
 Recommends:     python3-pywayland
 Recommends:     python3-systemd
+# The value of the functions Brightness and Keyboard light.
+Recommends:     brightnessctl
 Recommends:     gnome-shell
 # The on-screen dial on Wayland desktops other than GNOME.
 Recommends:     gtk4-layer-shell
