@@ -218,9 +218,9 @@ class LabelTests(unittest.TestCase):
         self.assertFalse(sp.set_label(self.config, None, 12, " A "))
 
     def test_automatic_text_is_the_description(self):
-        self.assertEqual(sp.auto_text(self.config, None, 12), "Function: #1")
+        self.assertEqual(sp.auto_text(self.config, None, 12), "Function 1")
         sp.set_label(self.config, None, 12, "Orbit")
-        self.assertEqual(sp.auto_text(self.config, None, 12), "Function: #1")  # not the label
+        self.assertEqual(sp.auto_text(self.config, None, 12), "Function 1")  # not the label
         self.assertEqual(sm.describe_button(sm.binding(self.config, None, 12)[0]), "Orbit")
 
 

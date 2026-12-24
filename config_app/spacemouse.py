@@ -241,7 +241,7 @@ def describe_action(action, titles=None):
     if action.type == "function":
         if action.function:
             return f"Function: {action.function}"
-        return f"Function: #{action.slot + 1}" if action.slot is not None else "Function: not set"
+        return f"Function {action.slot + 1}" if action.slot is not None else "Function: not set"
     if action.type == "select":
         return "Select"
     if action.type == "back":
