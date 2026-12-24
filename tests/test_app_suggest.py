@@ -280,8 +280,12 @@ class DriverSuggestionTest(DriverCase):
             def notify(self, *args, **kwargs):
                 raise OSError("no service")
 
+        taken_back = []
         self.driver["notifications"] = type("N", (), {"ActionNotifier": Broken})
-        self.driver["send_profile_offer"](app_suggest.Suggestion("FreeCAD", "x.desktop", "x"))
+        self.driver["suggester"] = type("S", (), {"unsent": staticmethod(taken_back.append)})
+        suggestion = app_suggest.Suggestion("FreeCAD", "x.desktop", "x")
+        self.driver["send_profile_offer"](suggestion)
+        self.assertEqual(taken_back, [suggestion])
 
 
 if __name__ == "__main__":

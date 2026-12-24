@@ -671,6 +671,7 @@ def send_profile_offer(suggestion):
         )
     except Exception as error:
         log.info("No notification for the profile offer (%s)", error)
+        suggester.unsent(suggestion)
 
 def open_add_profile(suggestion):
     """The settings app, asked to add the profile (it starts the pack flow)."""
