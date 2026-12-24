@@ -13,6 +13,7 @@
 - The driver switches the touchpad on and the light off also when the keyboard layout listener ends it, a value command that hangs no longer blocks the dial, and a crash at start leaves its error in the journal
 - Settings can no longer be damaged when the settings app and the SpacePilot Pro's screen save at the same moment; a failed save is reported and tried again
 - Settings app: names with & or < no longer leave a row empty, and pressing Ctrl alone no longer ends recording a shortcut
+- Settings app: it opens and says why when the first start cannot save, a change made just before closing the window restarts the driver, calibration steps are no longer handled twice after importing settings, and bad command line arguments exit with 2
 - The dial follows the desktop's light/dark style even when the desktop portal starts late, and outside GNOME it sizes its label (pill) exactly like the GNOME dial; a skin with a wrong `base` no longer stops it
 - The screen of the SpacePilot Pro is no longer closed while its keys are being read
 - `install.sh`: valid udev rules on computers without I2C bus 0 or a loaded uinput module, uinput open to the logged-in user as with the packages, no question about libinput in an unattended install, and gtk4-layer-shell for Ubuntu 24.04 from Launchpad when the Ubuntu archive has dropped it

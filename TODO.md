@@ -104,7 +104,7 @@ One source for both dials:
 Product:
 
 - [ ] Build and publish releases from a tag in CI
-- [ ] Copy a diagnostic report from the Driver page
+- [x] Copy a diagnostic report from the Driver page
 - [ ] Translate the settings app (gettext; about 610 texts to wrap, then packaging)
 - [ ] Decide whether the settings app follows the light style (it is always dark)
 
