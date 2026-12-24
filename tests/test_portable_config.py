@@ -254,6 +254,12 @@ class ShortcutsByCharacterTest(unittest.TestCase):
         del data["shortcuts_by_character"]
         self.assertFalse(config_from_text(json.dumps(data)).shortcuts_by_character)
 
+    def test_the_profiles_of_an_older_export_keep_theirs(self):
+        document = settings_document(DialPadConfig(profiles=[Profile(name="Old")]))
+        del document["shortcuts_by_character"]
+        merged = merge_portable(_default_config(), settings_from_text(json.dumps(document)))
+        self.assertFalse(merged.shortcuts_by_character)
+
     def test_it_travels_with_the_profiles(self):
         merged = merge_portable(DialPadConfig(), portable_config(_default_config()))
         self.assertTrue(merged.shortcuts_by_character)

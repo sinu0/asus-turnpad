@@ -5,6 +5,7 @@ import logging
 
 from config.identity import SLUG
 from config.legacy_adapter import shortcuts_from_config
+from config.migrate import layout_geometry
 from config.schema import CONFIG_FILE, _default_config, config_from_text
 from driver import config_file, dial, hardware, keymap, profile, virtual_device, worker
 from driver.state import state
@@ -92,9 +93,11 @@ def apply_gui_settings():
     if state.emulation:
         # The emulated dial follows the touchpad, not a calibrated geometry.
         hardware.apply_emulated_geometry()
-    # A configuration created for another laptop model (for example an
-    # imported file) must not move the dial away from this touchpad's ring.
-    elif state.gui_config.device_name and state.model and state.gui_config.device_name != state.model:
+    # The file values of another layout must not move the dial away from this
+    # touchpad's ring. A measured ring stays, also when a newer laptop table
+    # names another layout for this laptop.
+    elif (state.gui_config.device_name and state.model and state.gui_config.device_name != state.model
+          and geometry == layout_geometry(state.gui_config.device_name)):
         log.warning(
             "config.json geometry is for layout %s, the driver runs %s; using the layout geometry",
             state.gui_config.device_name, state.model,
