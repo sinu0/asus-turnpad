@@ -141,6 +141,7 @@ elif (( WAYLAND )); then
     fi
 else
     echo "Not a Wayland session: the driver works, the on-screen dial needs GNOME Shell 45 or newer or a Wayland desktop with layer-shell (KDE Plasma 6, Hyprland, sway, niri, COSMIC)."
+    echo "The window for X11 sessions comes only with install.sh and needs PySide6 (Ubuntu 24.04 does not have it)."
 fi
 
 # The screen of a SpacePilot Pro (USB 046d:c629): the udev rule starts its unit

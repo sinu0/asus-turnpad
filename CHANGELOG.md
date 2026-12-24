@@ -2,28 +2,54 @@
 
 ## Fork, next release
 
-### Feature
+To update, install the new version the same way as before. Then install the Blender add-on again (SpaceMouse page › Blender) to get version 1.0.1, and add the profiles for FreeCAD, Shotcut, Audacity and LibreOffice again to get their corrected keys.
 
-- *Copy diagnostic report* on the Driver page collects versions, devices, modes and the driver's log for a GitHub issue, without names, addresses or applications; the same from a terminal when the settings app does not start (`python3 config_app/diagnostics_report.py` in the program directory)
-- Ctrl, Shift and Alt are followed on every keyboard, also USB and Bluetooth ones and ones plugged in later
-- Saved settings, D-Bus commands and changes of the application apply at once instead of with the next touch
+### New
 
-### Fixed
-
-- Profiles keep switching after a failed or hanging window lookup (sway, Hyprland, niri, KDE, GNOME); on KDE Plasma the script that reports the focused application is tried again when KWin is busy at login
-- The driver switches the touchpad on and the light off also when the display goes away, a value command that hangs no longer blocks the dial, the inactivity time no longer switches the dial off under a finger, and a crash at start leaves its error in the journal
-- Settings can no longer be damaged when the settings app and the SpacePilot Pro's screen save at the same moment; a failed save is reported and tried again
-- Settings app: names with & or < no longer leave a row empty, and pressing Ctrl alone no longer ends recording a shortcut
-- Settings app: it opens and says why when the first start cannot save, a change made just before closing the window restarts the driver, calibration steps are no longer handled twice after importing settings, and bad command line arguments exit with 2
-- The dial follows the desktop's light/dark style even when the desktop portal starts late, and outside GNOME it sizes its label (pill) exactly like the GNOME dial; a skin with a wrong `base` no longer stops it
-- The screen of the SpacePilot Pro is no longer closed while its keys are being read
-- `install.sh`: valid udev rules on computers without I2C bus 0 or a loaded uinput module, uinput open to the logged-in user as with the packages, no question about libinput in an unattended install, and gtk4-layer-shell for Ubuntu 24.04 from Launchpad when the Ubuntu archive has dropped it
-- The .rpm requires librsvg2; updates restart the on-screen dial and the SpacePilot Pro's screen too
-- A ready profile is offered again in the next session when the notification could not be shown
+- New users start with Volume, Brightness, Scroll, Zoom, Undo / Redo and Media instead of old example shortcuts
+- Shortcuts press the key that types their character, so Ctrl+Z is Undo on German and French keyboards too, and they follow the keyboard layout you switch to on GNOME, Plasma and X11 (on for new configurations; a switch on the Behaviour page)
+- Slide the finger out of the ring before lifting to leave the menu without choosing
+- The dial goes off while the screen is locked or another user's session is in front
+- The pointer stays still on the dial on sway and Hyprland too
+- The command `asus-turnpad`: `toggle` switches the dial, `status` shows what the driver is doing
+- Settings app: a banner says when the driver is not running and starts it; the Driver page shows whether the on-screen dial runs; the setup ends with how to use the dial; a menu with Help and About; the window fits half a screen
+- Settings app: removing a function, action or context can be undone; skins can be chosen with the keyboard, and the skin editor asks before it drops changes; *Use as default* chooses among several default profiles
+- Names in Chinese, Japanese, Hebrew, Thai, Hindi and Arabic and emoji show on the dial and on the SpacePilot Pro's screen; small texts are larger and follow the desktop's text size (up to 125 %)
+- Mouse-only mode works with a toggle key from the keyboard part of a gaming mouse, and with a mouse without a spare button when a keyboard shortcut switches the dial
+- Zenbook Pro 14 (UX6404) gets its own layout, more laptops are recognised, and a ring you calibrated stays as it is
+- *Copy diagnostic report* on the Driver page collects versions, devices, modes and the driver's log for a GitHub issue, without names, addresses or applications
 
 ### Changed
 
-- `dialpad.py` and the settings app are split into modules (`driver/`, `config_app/page_*.py`); both dials read their sizes, limits and icon rules from one file (`gnome/extension/dial_spec.json`)
+- Importing profiles always asks: it names what it replaces, lists every command and can be undone; *Import settings* names every profile it removes
+- Profiles on sway, niri, Hyprland and X11 follow the app id or window class, so Chrome, LibreOffice and Meld get theirs; a word in a window title no longer switches to another application's profile
+- Saved settings, D-Bus commands and changes of the application apply at once instead of with the next touch
+- Ctrl, Shift and Alt are followed on every keyboard, also ones plugged in later
+- The ready Scroll function scrolls down when the dial turns clockwise; functions you already have keep their direction
+- Workspaces and Overview use Plasma's shortcuts when added on KDE Plasma
+- Dial actions find programs in /usr/local/bin, ~/.local/bin and the Snap and Flatpak folders
+- The shortcut field records only after a click, Space or Enter, so Tab and Esc work in the dialog
+- Blender add-on 1.0.1: every command is one undo step and acts on the view under the pointer; with two Blenders open, App commands press their shortcut instead of changing the wrong file
+- The .deb and .rpm restart the running driver, dial and screen on an update (.rpm: from the second update on) and stop them on removal; on KDE they no longer bring GNOME Shell and gdm
+- `install.sh` copies the layouts of asus-dialpad-driver to `~/.config/asus-turnpad/old-layouts` and takes over the settings of its version 2.7.0; `asus-turnpad-setup` stops while the original driver is still on
+- The installers say what the group `input` allows and how to leave it, start the driver only when it has its groups, work from any directory and stop on unknown options
+
+### Fixed
+
+- Settings app: Scroll, Volume and Brightness actions can be saved again, and choosing a dark or light skin or a SpaceMouse layer no longer crashes it
+- A value command is stored only when you confirm it, so a half-typed command never runs
+- The touchpad gets back the setting you had (off, or off with a mouse), also after a crash or a power cut
+- Settings are no longer damaged or lost when two programs save at once, when another program changes them while the window is open, or when an older version saves; a linked `config.json` stays a link. One that links to a read-only file cannot be saved; the app says so
+- The dial shows no value instead of "0%" without `brightnessctl`, and a value that arrives late or while you touch the centre no longer changes what it shows
+- A slow command, a hanging program or a lost display no longer blocks the dial, and the clock set back no longer stops it
+- Profiles keep switching after a failed or hanging window lookup
+- FreeCAD, Shotcut and Audacity: Redo works on Linux; LibreOffice: tapping Zoom no longer changes the paragraph style
+- SpaceMouse: a spacenavd that hangs, starts again or was left muted no longer stops the dial or other 3D programs; a device plugged in later shows its name and keys
+- SpacePilot Pro screen: the service tries again while the device is plugged in but cannot be opened
+- The value is readable on the light skin, PNG icons show outside GNOME, more than 12 functions no longer overlap, and "no animations" is respected
+- X11 window: it lights up the right sector, listens again after a driver restart, and one that hangs no longer stops the dial
+- `install.sh` installs the window for X11 on Arch again, writes valid udev rules on every computer and gets gtk4-layer-shell for Ubuntu 24.04 again
+- The driver needs much less processor time while idle
 
 ## Fork, first release (24.12.2026)
 
@@ -44,13 +70,13 @@
 - Settings app for any computer: a first-run setup assistant detects the DialPad, touchpads, mice with a wheel, a SpaceMouse (spacenavd, USB) and its screen and suggests the modes (also from Driver › Set up devices again); the Mouse-only rows are a mouse picker and a "Press the key…" capture that reads the mouse's own events (side buttons, G-keys), the typed key name stays as the advanced entry; Calibration and SpaceMouse pages show only when the hardware can use them (Driver › Show all pages); *Export all settings* / *Import settings* move profiles, looks, gesture feel and SpaceMouse buttons between computers and keep each computer's own touchpad, devices and modes; a hint appears when a mouse key and a SpaceMouse both open the dial
 - JSON configuration with per-application profiles, single-function and radial-menu modes, per-profile sensitivity, scroll speed and remembered last function
 - GTK4/libadwaita settings application with function library, pre-programmed application packs, colours, ordering, import/export
-- GNOME Shell overlay extension (45–51) with colours, value gauge, rotation hints and finger pointer; session D-Bus interface `io.github.asuslinuxdrivers.DialPad`
+- GNOME Shell overlay extension (45–51) with colours, value gauge, rotation hints and finger pointer; session D-Bus interface `io.github.sinu0.AsusTurnpad.Driver`
 - Tap the centre for the function's own action, hold it to return to the menu
 - Horizontal scrolling and scrolling with held modifiers (Ctrl + wheel zoom)
 - Guided calibration that fits the ring and centre button from finger traces
-- Skins for the on-screen dial (Dark glass, Midnight, Frost, ProArt bronze, Classic segments) and a skin editor with live preview, JSON import/export and an AI prompt; own skins live in `~/.config/asus-dialpad/skins/`
+- Skins for the on-screen dial (Dark glass, Midnight, Frost, ProArt bronze, Classic segments) and a skin editor with live preview, JSON import/export and an AI prompt; own skins live in `~/.config/asus-turnpad/skins/`
 
-- Services run with `NoNewPrivileges=yes`, so nothing started from the dial can gain root (sudo, pkexec), and importing profiles lists their shell commands and asks first
+- Services run with `NoNewPrivileges=yes`, so sudo and pkexec fail in commands started from the dial, and importing profiles lists their shell commands and asks first
 - Launcher functions in the library (Calculator, Terminal, Files, Screenshot, Lock screen, My script): chosen in the radial menu, they run at once
 - Skins choose the dial's shape (circle, square, octagon, knurled or wavy edge, or an outline drawn in the editor by dragging points on a polar grid), the shape and size of the function tiles and a background picture; the skin editor got clear entry points and an opacity slider per colour
 - Brightness of the DialPad light: follows the keyboard backlight (its brightness key dims or switches off the DialPad light too) or a fixed level 0–8, where 0 keeps the light off

@@ -245,7 +245,7 @@ class InstallHelpersTest(unittest.TestCase):
         # swaymsg finds sway through SWAYSOCK.
         command = (r"systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY%s"
                    r" && systemctl --user restart asus-turnpad asus-turnpad-overlay")
-        for path, variables in (("INSTALL.md", "( SWAYSOCK)?"), ("install_layer_shell_overlay.sh", " SWAYSOCK"),
+        for path, variables in (("INSTALL.md", " SWAYSOCK"), ("install_layer_shell_overlay.sh", " SWAYSOCK"),
                                 ("packaging/asus-turnpad-setup", " SWAYSOCK")):
             with self.subTest(path=path):
                 self.assertRegex((ROOT / path).read_text(), command % variables)

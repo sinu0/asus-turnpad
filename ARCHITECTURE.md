@@ -1,6 +1,6 @@
 # Architecture
 
-Turnpad is a set of separately running parts that talk over the session D-Bus and share one JSON file. Only the outer layer depends on the desktop.
+Turnpad is a set of separately running parts that talk over the session D-Bus and share one JSON file. Only the outer layer depends on the desktop. How each part works inside is in the README next to its code; [AGENTS.md](AGENTS.md#where-to-read-on) lists them.
 
 ```
  touchpad (evdev) ──────┐
@@ -29,22 +29,26 @@ Turnpad is a set of separately running parts that talk over the session D-Bus an
 | D-Bus service | No (session bus) | `dialpad_dbus.py` |
 | Settings app | No (GTK4 runs everywhere) | `config_app/` |
 | What hardware the settings app sees and offers (setup assistant, pages that fit, key capture, mice list) | No (reads `/proc` and sysfs) | `config_app/hardware.py` (pure, unit tested), `config_app/key_capture.py`, `config_app/device_dialogs.py` |
+| Editors of functions, actions and SpaceMouse keys | No | `config_app/editor_dialog.py` (base), `function_editor.py`, `function_library.py`, `step_dialog.py`, `shortcut_editor.py`, `spacemouse_button_dialog.py` |
 | Contexts, macro recorder, `--add-profile` | No | `config_app/contexts.py` + `context_dialogs.py`, `recorder.py` + `recorder_dialog.py`, `commandline.py` |
 | Focused application | **Yes**, one backend each; KDE Plasma pushes it from a KWin script | `desktop/active_window.py`, `desktop/kwin_script.py` |
+| Holding the pointer still while the finger is on the dial | **Yes** (GNOME's settings, KWin over D-Bus, `swaymsg`, `hyprctl`; not possible on niri and COSMIC) | `desktop/touchpad_events.py`, `driver/pointer_hold.py` |
+| The keyboard layout in use | **Yes** (GNOME's input sources, KWin; elsewhere the first layout) | `desktop/keyboard_layout.py` |
+| Whether the session is locked | No (logind) | `desktop/login_session.py` |
 | Light/dark preference | No (XDG portal, gsettings fallback) | `desktop/color_scheme.py` |
 | On-screen dial | **Yes**, one frontend each | `gnome/extension/`, `overlay/layer_shell.py`, `dialpad_ui.py` |
 | What the dial shows, where and when | No (pure Python twins of the JavaScript) | `overlay/look.py`, `overlay/visibility.py` |
-| Dial painting | No (Cairo) | `gnome/extension/dial.js`, `overlay/painter.py` |
+| Dial painting | No (Cairo, Pango) | `gnome/extension/dial.js`, `overlay/painter.py`, `overlay/text.py`, `overlay/pictures.py` |
 | Installing the frontend | **Yes**, one case each | `install_overlay.sh` |
 | SpaceMouse screen (SpacePilot Pro) | No (own process, USB) | `screen/` (`service.py`; pages in `pages.py` painted with Cairo, behaviour in `ui.py`, USB in `device.py`) |
 
 ## SpaceMouse and the application link
 
-SpaceMouse mode reads the device through `spacenavd`: `spacenav_client.py` speaks its socket protocol (raw axes and buttons, which arrive before the daemon's dead zones and button map; a few requests change the cap's sensitivity for muting, per-application motion and hidden buttons). Whatever it changes is written to `~/.config/asus-turnpad/spacenav-restore.json` first and given back on exit and at the next start, so a crash leaves nothing behind. `spacemouse_dial.py` has no hardware imports: `ButtonMachine` turns raw button events into press and hold actions, `LayerState` keeps the active button layer, `SpaceCap` turns raw axes into a tilt angle, a twist and a push. `SpaceMouseSource` in `dialpad.py` runs them in the same input loop as the mouse (`listen_input_sources()`) and calls the state functions the touch loop uses, so a menu, a list or a function behaves the same with any input.
+SpaceMouse mode reads the device through `spacenavd`: `spacenav_client.py` speaks its socket protocol (raw axes and buttons, which arrive before the daemon's dead zones and button map; a few requests change the cap's sensitivity for muting, per-application motion and hidden buttons). Whatever it changes is written to `~/.config/asus-turnpad/spacenav-restore.json` first and given back on exit and at the next start, unless spacenavd was started again since (the file keeps its process number), so a crash leaves nothing behind. `spacemouse_dial.py` has no hardware imports: `ButtonMachine` turns raw button events into press and hold actions, `LayerState` keeps the active button layer, `SpaceCap` turns raw axes into a tilt angle, a twist and a push. `SpaceMouseSource` in `driver/spacemouse.py` runs them in the same input loop as the mouse (`listen_input_sources()`) and calls the state functions the touch loop uses, so a menu, a list or a function behaves the same with any input.
 
 The application link (`app_link.py`, a thread of the driver) is a Unix socket in the runtime directory that add-ons connect to (today the Blender add-on). Add-ons send their command catalog and mode; the driver sends only `run` for an id from that catalog and never executes anything it receives. `GetAppCommands` and `DriverState` give the settings app and the screen the catalog and the mode; profile contexts (`select_profile_context()`) switch menus and buttons by window title or mode. `app_suggest.py` offers a ready profile for an application without one, as a notification from `desktop/notifications.py` whose button starts the settings app with `--add-profile`.
 
-Programs that only follow or steer the driver (the screen service, a script) use the D-Bus signal `DriverState` and the `Control` method; the contract is in `AGENTS.md`.
+Programs that only follow or steer the driver (the screen service, a script) use the D-Bus signal `DriverState` and the `Control` method; the contract is in [driver/README.md](driver/README.md#d-bus-contract).
 
 ## Names and identifiers
 
@@ -52,9 +56,9 @@ Programs that only follow or steer the driver (the screen service, a script) use
 
 ## Adding a desktop environment
 
-Turnpad supports GNOME (Shell extension) and the Wayland compositors with layer-shell: KDE Plasma 6, Hyprland, sway, niri and COSMIC (`overlay/layer_shell.py`; sway is tested in CI, KWin by hand (it needs a GPU render node), the others are not). A new desktop starts with a [desktop support request](https://github.com/sinu0/asus-turnpad/issues/new?template=desktop-support.yml), ideally from someone who can test on it.
+Turnpad supports GNOME (Shell extension) and the Wayland compositors with layer-shell: KDE Plasma 6, Hyprland, sway, niri and COSMIC (`overlay/layer_shell.py`; sway and COSMIC are tested in CI, KWin by hand (it needs a GPU render node), the others are not). A new desktop starts with a [desktop support request](https://github.com/sinu0/asus-turnpad/issues/new?template=desktop-support.yml), ideally from someone who can test on it.
 
-Three integration points, all optional. The driver already works everywhere evdev and uinput do.
+Three integration points, all optional. A fourth is small: `switches_for()` in `desktop/touchpad_events.py` chooses how the desktop switches a touchpad off. The driver already works everywhere evdev and uinput do.
 
 ### 1. Focused application
 
@@ -65,16 +69,16 @@ Add a function to `desktop/active_window.py`:
 @backend("example", ("wayland",))
 def example(context: Context) -> WindowInfo:
     window = json.loads(_output(["example-ctl", "focused-window", "--json"]))
-    return binary_from_pid(window["pid"]), window["title"]
+    return WindowInfo(window["app_id"], binary_from_pid(window["pid"]), window["title"])
 ```
 
-It returns `(binary path, title)` or raises. Backends are tried in registration order; a failed one rests 2 s, then longer, up to 30 s, and `_output()` waits at most 2 s. A frontend that knows the focused app itself can push it instead, like the GNOME extension: call `SetActiveApplication(desktop_id)` on the D-Bus service. KDE Plasma 6 has no call that names the active window, so `desktop/kwin_script.py` writes a small KWin script to `$XDG_RUNTIME_DIR/asus-turnpad/kwin-active-window.js`, loads it through `org.kde.KWin /Scripting` (`unloadScript`, `loadScript`, `start`) when the driver's D-Bus service is up, and unloads it on exit (also when loading `start` fails or the driver stops meanwhile). It is for Plasma on Wayland with an `XDG_RUNTIME_DIR` only: on KDE X11 the `x11` polling backend answers (binary path), and a second source with desktop ids would fight it. The script calls `SetActiveApplication(window.desktopFileName || window.resourceClass)` on every activation and once at load.
+It returns a `WindowInfo` (app id or window class, program path, title; `None` = not known) or raises. The id selects the profile, the path only where the id selects none, the title only a profile's contexts. Backends are tried in registration order; a failed one rests 2 s, then longer, up to 30 s, and `_output()` waits at most 2 s. A frontend that knows the focused app itself can push it instead, like the GNOME extension: call `SetActiveWindow(desktop_id, title)` on the D-Bus service. Once an application was pushed, polled answers no longer change it until the driver restarts. KDE Plasma 6 has no call that names the active window, so `desktop/kwin_script.py` writes a small KWin script to `$XDG_RUNTIME_DIR/asus-turnpad/kwin-active-window.js`, loads it through `org.kde.KWin /Scripting` (`unloadScript`, `loadScript`, `start`) when the driver's D-Bus service is up, and unloads it on exit (also when loading `start` fails or the driver stops meanwhile). It is for Plasma on Wayland with an `XDG_RUNTIME_DIR` only: on KDE X11 the `x11` polling backend answers, and a second source would fight it. The script calls `SetActiveWindow(window.desktopFileName || window.resourceClass, window.caption)` on every activation, when the active window's title changes and once at load.
 
 ### 2. On-screen dial
 
 A frontend is a transparent, click-through window or layer above all others that does three things:
 
-1. Subscribes to `OverlayState` and `OverlayDetails` (programs that follow the driver rather than draw its dial, like the SpaceMouse screen, also use `DriverState`, `GetDriverState()` and `Control()`) on `io.github.sinu0.AsusTurnpad.Driver`. Call `GetOverlayDetails()` once at start. The signal contract is in `AGENTS.md`.
+1. Subscribes to `OverlayState` and `OverlayDetails` (programs that follow the driver rather than draw its dial, like the SpaceMouse screen, also use `DriverState`, `GetDriverState()` and `Control()`) on `io.github.sinu0.AsusTurnpad.Driver`. Call `GetOverlayDetails()` once at start. The signal contract is in [driver/README.md](driver/README.md#d-bus-contract).
 2. Reads the `overlay` section of `~/.config/asus-turnpad/config.json` (scale, position, hide delay, hints, pointer, accent, skin, skin_light, follow_system_style) and reloads it when the file changes. Position `pointer` needs the pointer's position when the dial appears; `overlayPlacement()` / `overlay.look.overlay_placement()` take it and fall back to `lower` without it.
 3. Paints with `overlay.painter.paint_dial()` (Python and Cairo; icons through `overlay.gtk_icons.draw_icon` in GTK) or with `gnome/extension/dial.js` (GJS). Skins then work without extra code.
 
@@ -94,10 +98,11 @@ It reproduces the extension piece by piece, so both desktops show the same dial:
 | appearance, `OverlayState` and `OverlayDetails` handling in `extension.js` | `overlay/look.py` (`load_appearance()`, `apply_overlay_state()`, `merge_details()`) |
 | `_updateVisibility()`, `_show()`, `_hide()`, fade timers in `extension.js` | `overlay/visibility.py` |
 | `paintBackground()`, `paintContent()`, `paintPointer()` and the icon actors | `paint_background()`, `paint_content()`, `paint_pointer()` in `overlay/painter.py` |
+| `drawText()` | `draw()` in `overlay/text.py` |
 | `paintSubmenu()` and the list's icon actors; the list actor, a child of the dial (`_updateSubmenu()`, `_closeSubmenu()`) | `paint_live_submenu()` in `overlay/painter.py`; `GroupList` in `overlay/frontend.py`: a third layer surface on the dial's output whose opacity is the dial's times its own, so it shows, fades and hides with the dial, sliding out from it like the actor |
 | `layers.js` | `DialLayers` in `overlay/frontend.py`: each layer keeps its picture as a Cairo image until its key changes |
 
-`tests/test_overlay_look.py` runs the `dial.js` functions in gjs and compares them with `look.py`; `tests/test_live_painter.py` compares the painting with `dial.js` pixel by pixel. `tests/layer_shell_in_container.sh` runs the frontend on headless sway in a container with a fake driver on a private bus and compares screenshots with `dial.js` (also at output scale 2; a group's list beside the dial too), clicks and types through the dial and checks hiding (the list with the dial), the pill and the fade. `kwin` instead of `sway` runs it on headless KWin (`kwin_wayland --virtual`; screenshots through `org.kde.KWin.ScreenShot2`, clicks and keys through fake input, `tests/kwin_fake_input.py`); KWin 6.8 needs a DRM render node even headless, so it runs by hand with `podman run --device /dev/dri/renderD128`, not in CI.
+`tests/test_overlay_look.py` runs the `dial.js` functions in gjs and compares them with `look.py`; `tests/test_live_painter.py` compares the painting with `dial.js` pixel by pixel. `tests/layer_shell_in_container.sh` runs the frontend on headless sway in a container with a fake driver on a private bus and compares screenshots with `dial.js` (also at output scale 2; a group's list beside the dial too), clicks and types through the dial and checks hiding (the list with the dial), the pill and the fade. `cosmic` instead of `sway` runs it on cosmic-comp (in CI too), `kwin` on headless KWin (`kwin_wayland --virtual`; screenshots through `org.kde.KWin.ScreenShot2`, clicks and keys through fake input, `tests/kwin_fake_input.py`); KWin 6.8 needs a DRM render node even headless, so it runs by hand with `podman run --device /dev/dri/renderD128`, not in CI.
 
 ### 3. Installer
 
@@ -141,4 +146,4 @@ The layer-shell frontend has the same three layers (`DialLayers` in `overlay/fro
 
 ## SpaceMouse screen
 
-`screen/service.py` is a separate user service (`asus-turnpad-screen.service`, started by udev when a SpacePilot Pro is plugged in) that draws Turnpad on the device's 320×240 colour screen. It reads the driver like the layer-shell dial does (`OverlayState`, `OverlayDetails`, `DriverState`; `Control` carries what the screen's OK, Up and Down keys do), watches `config.json`, listens to spacenavd as one more client (raw buttons and axes; it changes nothing there) and writes frames through pyusb (`screen/device.py`, interface 0 only). Painting (`pages.py`) and behaviour (`ui.py`, `content.py`) are pure, so the settings app renders the same pages with `screen.preview.render()`. It works without the driver (configuration only). Exit status 3 means nothing to do (switched off, no pyusb, no screen); the unit is not restarted then.
+`screen/service.py` is a separate user service (`asus-turnpad-screen.service`, started by udev when a SpacePilot Pro is plugged in) that draws Turnpad on the device's 320×240 colour screen. It reads the driver like the layer-shell dial does (`OverlayState`, `OverlayDetails`, `DriverState`; `Control` carries what the screen's OK, Up and Down keys do), watches `config.json`, listens to spacenavd as one more client (raw buttons and axes; it changes nothing there) and writes frames through pyusb (`screen/device.py`, interface 0 only). Painting (`pages.py`) and behaviour (`ui.py`, `content.py`) are pure, so the settings app renders the same pages with `screen.preview.render()`. It works without the driver (configuration only). Exit status 3 means nothing to do (switched off, no pyusb, no screen); the unit is not restarted then. Exit status 1 means the screen is plugged in but could not be opened; the unit is started again.

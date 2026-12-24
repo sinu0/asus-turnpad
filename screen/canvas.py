@@ -13,7 +13,7 @@ import cairo
 WIDTH, HEIGHT = 320, 240
 
 # One bulk write per frame: this header, then the pixels. Verified on the
-# device (see AGENTS.md "SpacePilot Pro screen"); the filler counts up.
+# device (a SpacePilot Pro); the filler counts up.
 HEADER = bytes([0x10, 0x0F, 0x00, 0x58, 0x02, 0x00, 0x00, 0x00,
                 0x00, 0x00, 0x00, 0x3F, 0x01, 0xEF, 0x00]) + bytes((0x0F + i) & 0xFF for i in range(512 - 15))
 FRAME_SIZE = len(HEADER) + WIDTH * HEIGHT * 2

@@ -138,7 +138,6 @@ def load_all_config_values():
         config_file.read_config_file()
 
         state.disable_due_inactivity_time = float(config_file.config_get(config_file.CONFIG_DISABLE_DUE_INACTIVITY_TIME, config_file.CONFIG_DISABLE_DUE_INACTIVITY_TIME_DEFAULT))
-        config_file.config_get(config_file.CONFIG_TOUCHPAD_DISABLES_DIALPAD, config_file.CONFIG_TOUCHPAD_DISABLES_DIALPAD_DEFAULT)
         state.activation_time = float(config_file.config_get(config_file.CONFIG_ACTIVATION_TIME, config_file.CONFIG_ACTIVATION_TIME_DEFAULT))
         enabled = config_file.config_get(config_file.CONFIG_ENABLED, config_file.CONFIG_ENABLED_DEFAULT)
         state.slices_minimum_count = int(config_file.config_get(config_file.CONFIG_SLICES_MINIMUM_COUNT, config_file.CONFIG_SLICES_MINIMUM_COUNT_DEFAULT))

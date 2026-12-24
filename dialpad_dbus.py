@@ -35,7 +35,7 @@ _INT64_MAX = 2**63 - 1
 _NAME_FLAG_DO_NOT_QUEUE = 4
 _NAME_REPLY_PRIMARY_OWNER = 1
 
-# The wire contract (see the D-Bus table in AGENTS.md). Argument names and
+# The wire contract (see the D-Bus table in driver/README.md). Argument names and
 # unnamed out arguments match what the dbus-python version exported.
 INTERFACE_XML = f"""<node>
   <interface name="{INTERFACE_NAME}">
