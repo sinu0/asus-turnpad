@@ -71,17 +71,28 @@ def _actions(config, profile):
         yield from _owner_actions(owner)
 
 
+def layers_below(config, profile):
+    """The layers a scope's own are laid over, in the driver's order: nothing for all
+    applications, theirs for a profile, and the profile's too for its context."""
+    if profile is None:
+        return []
+    parent = getattr(profile, "parent", None)
+    return [config.spacemouse.layers] + ([parent.spacemouse_layers] if parent is not None else [])
+
+
 def layer_names(config, profile):
-    """The layers shown for a scope: the global ones, then the profile's own."""
-    names = list(config.spacemouse.layers)
-    if profile is not None:
-        names += [name for name in profile.spacemouse_layers if name not in names]
-    return names
+    """The layers shown for a scope: the inherited ones, then its own."""
+    return list(dict.fromkeys(name for layers in (*layers_below(config, profile), scope_layers(config, profile)) for name in layers))
 
 
 def is_inherited_layer(config, profile, name):
-    """A layer a profile gets from all applications and has no map of its own for."""
-    return profile is not None and name in config.spacemouse.layers and name not in profile.spacemouse_layers
+    """Whether the layer comes from below the scope, with or without a map of its own there."""
+    return any(name in layers for layers in layers_below(config, profile))
+
+
+def inherited_text(profile):
+    """Where a scope gets what it does not set itself."""
+    return "from All applications" if getattr(profile, "parent", None) is None else "inherited"
 
 
 def action_layer_names(config, profile):
@@ -121,10 +132,10 @@ def add_layer(config, profile, name):
 
 def rename_layer(config, profile, old, new):
     """Rename a layer of the scope and every Switch layer action that names it.
-    Returns the new name; ValueError says why not (a layer of All applications
-    is renamed there, also when a profile has a map of its own for it)."""
-    if old not in scope_layers(config, profile) or (profile is not None and old in config.spacemouse.layers):
-        raise ValueError("This layer belongs to All applications; rename it there")
+    Returns the new name; ValueError says why not (an inherited layer is renamed
+    where it comes from, also when the scope has a map of its own for it)."""
+    if old not in scope_layers(config, profile) or is_inherited_layer(config, profile, old):
+        raise ValueError("This layer is inherited; rename it where it comes from")
     clean, error = check_layer_name(config, profile, new, ignore=old)
     if error:
         raise ValueError(error)
@@ -198,17 +209,15 @@ def rename_function(profile, old, segment):
 def current_binding(config, profile, layer, index):
     """(button, source) in force for ``index`` in the scope with ``layer`` selected
     (None = the base map). Source: "profile" / "global" for the base map,
-    "layer" (the scope's own layer map), "global-layer" (the one of all
-    applications under a profile), "base" (a layer button that does not
+    "layer" (the scope's own layer map), "inherited-layer" (one below it, see
+    layers_below()), "base" (a layer button that does not
     bind: the base binding stays), or None (nothing is bound)."""
     button, source = sm.binding(config, profile, index)
     if layer is None:
         return button, source
     source = "base" if button is not None and (button.press is not None or button.hold is not None) else None
     key = str(index)
-    chain = []
-    if profile is not None:
-        chain.append(("global-layer", config.spacemouse.layers.get(layer, {})))
+    chain = [("inherited-layer", layers.get(layer, {})) for layers in layers_below(config, profile)]
     chain.append(("layer", scope_layers(config, profile).get(layer, {})))
     for name, layer_map in chain:
         entry = layer_map.get(key)
@@ -276,8 +285,8 @@ def row_info(config, profile, layer, key_row, titles=None):
             text, plain = prefix + text, prefix + plain
         parts.append(text)
         details.append(plain if plain != text else text)
-        if source in ("global", "global-layer", "base") and (profile is not None or layer is not None):
-            inherited.add("from All applications" if source in ("global", "global-layer") else "from base")
+        if source in ("global", "inherited-layer", "base") and (profile is not None or layer is not None):
+            inherited.add("from base" if source == "base" else inherited_text(profile))
         has_actions = button is not None and (button.press is not None or button.hold is not None)
         if has_actions and source is not None and (own == "global" or source == own):
             dim = False
@@ -304,7 +313,7 @@ def all_maps(config):
 
 AXIS_NAMES = ("X", "Y", "Z", "RX", "RY", "RZ")
 AXIS_HELP = (
-    "Slide left / right", "Push / pull", "Lift / press down",
+    "Slide left / right", "Lift / press down", "Slide forward / back",
     "Tilt forward / back", "Twist", "Tilt left / right",
 )
 

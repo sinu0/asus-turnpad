@@ -40,6 +40,8 @@ class KeyboardLayoutTest(unittest.TestCase):
                          {"model": "pc105", "layout": "pl,us", "variant": ",dvorak", "options": "grp:alt_shift_toggle"})
         self.assertIsNone(keyboard_layout.from_localectl("System Locale: LANG=C.UTF-8\n    VC Keymap: (unset)\n"))
         self.assertIsNone(keyboard_layout.from_localectl(None))
+        for nothing in ("(unset)", "n/a"):
+            self.assertIsNone(keyboard_layout.from_localectl(f"    X11 Layout: {nothing}\n"))
 
     def test_environment(self):
         self.assertEqual(keyboard_layout.from_environment({"XKB_DEFAULT_LAYOUT": "fr", "XKB_DEFAULT_VARIANT": "bepo"}),

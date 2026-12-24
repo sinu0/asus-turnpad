@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import re
 
-from config.labels import parse_keys
+from config.labels import EVDEV_CODE_NAMES, parse_keys
 from config.schema import SPACEMOUSE_LAYER_MODES, SPACEMOUSE_LAYERS_MAX, SPACEMOUSE_MOTION_ACTIONS
 from config.schema import APP_COMMAND_MAX, CONTEXT_MODE_MAX, CONTEXT_NAME_MAX, CONTEXTS_MAX, context_title_error
 from config.schema import MACRO_FIELDS, MODIFIER_KEYS, SCREEN_PAGES, SCROLL_AXES, SPACEMOUSE_ACTION_TYPES, MacroStep, Profile, Segment, StepType, _decoder, _encoder, _text
@@ -49,8 +49,27 @@ class ProfileTextError(ValueError):
     """Pasted text that is not a usable profile; the message says why."""
 
 
+def _with_key_names(value):
+    """Plain JSON data in which old key codes ("29") are names: in a shared profile
+    a number is the key with that digit."""
+    if isinstance(value, list):
+        return [_with_key_names(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        name: [EVDEV_CODE_NAMES.get(int(key), key) if isinstance(key, str) and key.isdecimal() else key for key in item]
+        if name in ("keys", "modifiers") and isinstance(item, list) else _with_key_names(item)
+        for name, item in value.items()
+    }
+
+
+def profile_data(profile: Profile) -> dict:
+    """The profile as other computers and assistants read it."""
+    return _with_key_names(_encoder(profile))
+
+
 def profile_json(profile: Profile) -> str:
-    return json.dumps(_encoder(profile), indent=2)
+    return json.dumps(profile_data(profile), indent=2)
 
 
 def ai_prompt(profile: Profile) -> str:

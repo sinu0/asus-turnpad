@@ -142,11 +142,11 @@ def apply_control(command):
             dial.toggle_top_right_icon(state.dialpad)
         dial.open_group_list(argument)
     elif verb == "button":
-        source = spacemouse.spacemouse_source()
-        action = spacemouse.control_button_action(argument, source.layers.active if source is not None else "")
+        action = spacemouse.control_button_action(argument, spacemouse.active_layer())
         if action is not None:
             if action.type in ("layer", "motion"):
                 # Their state lives in the SpaceMouse source.
+                source = spacemouse.spacemouse_source()
                 if source is not None:
                     source.run_state_action(argument, action)
             else:

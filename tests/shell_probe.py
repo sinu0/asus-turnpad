@@ -86,7 +86,10 @@ class Probe:
 
     def driver_banner(self):
         banner = self.app._driver_watch.banner
-        yield from ticks(GRACE_MS)
+        # On a busy computer the bus answers late, and only then the wait begins.
+        for _ in range(4):
+            if not banner.get_revealed():
+                yield from ticks(GRACE_MS)
         self.check(banner.get_revealed(), "no banner without a driver")
         rows = self.app._diagnostics_rows
         self.check("GDBus.Error" not in rows["service"].get_subtitle() and not rows["profile"].get_visible(),

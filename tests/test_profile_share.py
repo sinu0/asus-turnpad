@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config.presets import profile_for_pack, pack_for_app  # noqa: E402
 from config.profile_share import ProfileTextError, ai_prompt, profile_json, profiles_from_text  # noqa: E402
-from config.schema import Profile, StepType, _encoder, shell_commands  # noqa: E402
+from config.schema import MacroStep, Profile, Segment, StepType, _encoder, shell_commands  # noqa: E402
 
 # An assistant's answer to ai_prompt() for "Files (Nautilus): zoom, back/forward
 # history, tabs, show hidden files and a terminal launcher", with the prose,
@@ -82,6 +82,13 @@ class ProfileShareTest(unittest.TestCase):
         profile = profile_for_pack(pack_for_app("org.gimp.GIMP.desktop"))
         (copy,) = profiles_from_text(profile_json(profile))
         self.assertEqual(_encoder(copy), _encoder(profile))
+
+    def test_old_key_codes_travel_as_names(self):
+        steps = [MacroStep(StepType.KEYSTROKE, keys=["29", "44"]), MacroStep(StepType.KEYSTROKE, keys=["4"])]
+        profile = Profile(name="Old", segments=[Segment(title="Undo", macro_cw=steps)])
+        (copy,) = profiles_from_text(profile_json(profile))
+        self.assertEqual([step.keys for step in copy.segments[0].macro_cw], [["KEY_LEFTCTRL", "KEY_Z"], ["KEY_3"]])
+        self.assertEqual(steps[1].keys, ["4"])
 
     def test_reads_an_assistant_answer(self):
         (profile,) = profiles_from_text(ASSISTANT_ANSWER)

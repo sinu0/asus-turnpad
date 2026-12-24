@@ -110,7 +110,27 @@ class LayerTests(unittest.TestCase):
         # A global button may switch to a layer only an application defines.
         self.assertEqual(sx.action_layer_names(config, None), ["Shift", "Edit"])
         self.assertTrue(sx.is_inherited_layer(config, Profile(name="Other", app_id="x"), "Shift"))
-        self.assertFalse(sx.is_inherited_layer(config, profile, "Shift"))
+        self.assertFalse(sx.is_inherited_layer(config, profile, "Edit"))
+
+    def test_a_context_has_its_profiles_layers(self):
+        config = config_with_layers()
+        undo = press(SpaceMouseAction("macro", keys=["KEY_U"]))
+        context = ProfileContext(name="Edit Mesh")
+        profile = Profile(name="Blender", app_id="blender", spacemouse_layers={"Fn": {"14": undo}}, contexts=[context])
+        config.profiles.append(profile)
+        scope = cx.ContextScope(profile, context)
+        self.assertEqual(sx.layer_names(config, scope), ["Shift", "Fn"])
+        self.assertEqual(sx.current_binding(config, scope, "Fn", 14), (undo, "inherited-layer"))
+        context.spacemouse_layers["Fn"] = {}
+        self.assertEqual(sx.current_binding(config, scope, "Fn", 14)[0], undo)
+        with self.assertRaises(ValueError):
+            sx.rename_layer(config, scope, "Fn", "Other")
+
+    def test_the_axes_are_named_as_measured(self):
+        # Pushing and twisting were measured on axis 1 (Y) and 4 (RY), see SpaceMouseConfig.
+        settings = _default_config().spacemouse
+        self.assertIn("press down", sx.AXIS_HELP[settings.push_axis])
+        self.assertEqual("Twist", sx.AXIS_HELP[settings.twist_axis])
 
     def test_add_checks_the_name(self):
         config = config_with_layers()
@@ -270,7 +290,7 @@ class BindingTests(unittest.TestCase):
         self.assertEqual(sx.current_binding(self.config, None, None, 22)[1], "global")
 
     def test_a_profile_sees_the_global_layer_and_its_own_over_it(self):
-        self.assertEqual(sx.current_binding(self.config, self.profile, "Shift", 13)[1], "global-layer")
+        self.assertEqual(sx.current_binding(self.config, self.profile, "Shift", 13)[1], "inherited-layer")
         self.profile.spacemouse_layers = {"Shift": {"13": press(SpaceMouseAction("select"))}}
         button, source = sx.current_binding(self.config, self.profile, "Shift", 13)
         self.assertEqual((button.press.type, source), ("select", "layer"))

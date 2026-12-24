@@ -96,6 +96,12 @@ def spacemouse_source():
     )
 
 
+def active_layer():
+    """The name of the button layer in use, "" for the base map."""
+    source = spacemouse_source()
+    return source.layers.active if source is not None else ""
+
+
 def spacemouse_action_keys(action):
     """The virtual keyboard keys a modifier or key_hold action holds, in press order."""
     names = []

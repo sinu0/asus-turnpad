@@ -18,7 +18,7 @@ from config.presets import tracks, vertical_scroll, volume, zoom_wheel  # noqa: 
 from config.schema import (  # noqa: E402
     DialPadConfig, Profile, Segment, SpaceMouseAction, SpaceMouseButton, SpaceMouseConfig,
 )
-from driver import dial, publish, remote, updates, window  # noqa: E402
+from driver import dial, publish, remote, spacemouse, updates, window  # noqa: E402
 from driver.state import state  # noqa: E402
 from spacemouse_dial import LayerState  # noqa: E402
 from tests.driver_case import DialCase, set_state  # noqa: E402
@@ -141,6 +141,12 @@ class ControlTest(DriverCase):
         # alone, a hold-only button or an unbound one has no press.
         for index in (2, 3, 4, 5, 40):
             self.assertFalse(self.control("button:%d" % index), index)
+
+    def test_a_button_only_the_active_layer_binds(self):
+        layers = {"Fn": {"40": SpaceMouseButton(press=SpaceMouseAction("back"))}}
+        state.app_specific_shortcuts[META_KEY]["spacemouse_layers"] = layers
+        self.replace(spacemouse, active_layer=lambda: "Fn")
+        self.assertTrue(self.control("button:40"))
 
     def test_commands_wait_for_the_loop_and_for_an_idle_gesture(self):
         self.control("dial-on")

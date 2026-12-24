@@ -116,6 +116,10 @@ class OverlayStateTest(unittest.TestCase):
             self.service.emit_overlay_state({"input": "center", "value": int(pressed), "title": "Volume"})
             self.assertEqual((self.state()["center_pressed"], self.state()["value"]), (pressed, 55))
 
+    def test_a_value_command_may_print_decimals_and_a_percent_sign(self):
+        for text, shown in (("45.5", 46), ("45%", 45), (" 7 % ", 7), ("nan", 0), ("loud", 0)):
+            self.assertEqual(DialPadDBusService._as_int32(text), shown, text)
+
     def test_values_are_coerced(self):
         values = DialPadDBusService._normalize_overlay_payload({
             "value": "42",

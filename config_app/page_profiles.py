@@ -8,9 +8,9 @@ import json
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from config.presets import pack_for_app, profile_for_app, variant_summary
-from config.profile_share import ProfileTextError, profile_json, profiles_from_text
+from config.profile_share import ProfileTextError, profile_data, profile_json, profiles_from_text
 from config.profile_share import ai_prompt as profile_ai_prompt
-from config.schema import DARKTABLE_APP_ID, Profile, _encoder, shell_commands
+from config.schema import DARKTABLE_APP_ID, Profile, shell_commands
 from config_app import files
 from config_app import profile_list as pl
 from config_app.commandline import resolve_app
@@ -350,7 +350,7 @@ class ProfilesPage:
 
     def _export_profiles(self):
         profiles = self.config.profiles
-        data = {"dialpad_profiles": 1, "profiles": [_encoder(profile) for profile in profiles]}
+        data = {"dialpad_profiles": 1, "profiles": [profile_data(profile) for profile in profiles]}
         files.export_text(
             self, "Export profiles", "turnpad-profiles.json", json.dumps(data, indent=2) + "\n",
             f"Exported {pl.counted(len(profiles), 'profile')}",

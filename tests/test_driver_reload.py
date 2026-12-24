@@ -282,6 +282,11 @@ class VirtualDeviceTest(DriverTestCase):
         # The next zoom step presses Ctrl again.
         self.assertEqual(state.scroll_modifiers_held, [])
 
+    def test_a_shortcut_leaves_the_keys_of_spacemouse_buttons_down(self):
+        set_state(scroll_modifiers_held=[], spacemouse_applied_keys=["KEY_LEFTCTRL"])
+        virtual_device.send_key_event(["KEY_LEFTCTRL", "KEY_Z"])
+        self.assertEqual([event for event in self.old.events if event[0] != "SYN"], [("KEY_Z", 1), ("KEY_Z", 0)])
+
     def test_old_device_is_removed_at_once(self):
         uinput = self.old._uinput
         virtual_device.reset_udev_device()

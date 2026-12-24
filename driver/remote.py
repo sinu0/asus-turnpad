@@ -112,7 +112,7 @@ def on_dbus_control(command):
     parsed = parse_control(command)
     if parsed is None:
         return False
-    if parsed[0] == "button" and spacemouse.control_button_action(parsed[1]) is None:
+    if parsed[0] == "button" and spacemouse.control_button_action(parsed[1], spacemouse.active_layer()) is None:
         return False
     if parsed[0] == "mute":
         # A lease, not a command for the input loop: it must not wait for a gesture.

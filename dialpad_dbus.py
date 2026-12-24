@@ -753,7 +753,8 @@ class DialPadDBusService:
     @staticmethod
     def _as_int32(value: Any) -> int:
         try:
-            number = int(value)
+            # The output of a value command: "45", "45.5" or "45%".
+            number = round(float(value.strip().removesuffix("%")) if isinstance(value, str) else value)
         except (TypeError, ValueError, OverflowError):
             return 0
         return max(_INT32_MIN, min(number, _INT32_MAX))

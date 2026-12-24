@@ -65,7 +65,8 @@ def from_localectl(text):
     fields = {}
     for line in (text or "").splitlines():
         key, sep, value = line.partition(":")
-        if sep and key.strip().startswith("X11 "):
+        # systemd's words for an empty value.
+        if sep and key.strip().startswith("X11 ") and value.strip() not in ("(unset)", "n/a"):
             fields[key.strip()[4:].lower()] = value.strip()
     if not fields.get("layout"):
         return None

@@ -329,6 +329,9 @@ def release_center(duration_held, hold_fired):
                 )
             else:
                 leave_function()
+        elif state.submenu and duration_held >= state.center_hold_time:
+            # A still finger sends no frame in which the hold could fire.
+            leave_function()
         else:
             select_multifunction_segment()
     else:

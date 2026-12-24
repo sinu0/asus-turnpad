@@ -519,6 +519,15 @@ class MouseDriverTest(MenuCase):
         dial.release_center(0.9, True)
         self.assertTrue(state.center_activated)
 
+    def test_a_long_press_leaves_an_open_list(self):
+        self.prepare("org.kde.krita.desktop")
+        left = []
+        self.replace(dial, leave_function=lambda: left.append(True), select_multifunction_segment=lambda: left.append(False))
+        state.submenu = "Apps"
+        dial.release_center(0.9, False)
+        dial.release_center(0.1, False)
+        self.assertEqual(left, [True, False])
+
     def test_single_function_centre(self):
         self.prepare("mpv.desktop")
         self.queued.clear()

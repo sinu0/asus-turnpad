@@ -286,53 +286,18 @@ def send_wheel(codes, notches, high_resolution):
             log.error(f"Error sending scroll event: {e}")
 
 
-def send_key_event(key_code, key_value=None, log_event=True):
+def send_key_event(key_code):
+    """Press and release a key, or a list of keys together."""
     # Ctrl still held for zoom scrolling must not join this key, and the next zoom
     # step has to press it again. Before uinput_lock: that is the lock order.
     release_scroll_modifiers()
     with state.uinput_lock:
-        _send_key_event(key_code, key_value, log_event)
-
-
-def _send_key_event(key_code, key_value, log_event):
-    if not state.udev:
-        log.error("Virtual device is not initialized. Cannot send key events.")
-        return
-
-    try:
-        if isinstance(key_code, list):
-            if key_code and key_value:
-                for c, v in zip(key_code, key_value):
-                    if c.type == EV_REL:
-                        state.udev.send_events([
-                            InputEvent(c, v),
-                            InputEvent(EV_SYN.SYN_REPORT, 0)
-                        ])
-            elif key_code:
-                for c in key_code:
-                    if c.type == EV_KEY:
-                        state.udev.send_events([
-                            InputEvent(c, 1),
-                            InputEvent(EV_SYN.SYN_REPORT, 0)
-                        ])
-                for c in key_code:
-                    if c.type == EV_KEY:
-                        state.udev.send_events([
-                            InputEvent(c, 0),
-                            InputEvent(EV_SYN.SYN_REPORT, 0)
-                        ])
-        else:
-            state.udev.send_events([
-                InputEvent(key_code, 1),
-                InputEvent(EV_SYN.SYN_REPORT, 0)
-            ])
-            state.udev.send_events([
-                InputEvent(key_code, 0),
-                InputEvent(EV_SYN.SYN_REPORT, 0)
-         ])
-
-        if log_event:
-            log.info(f"Sent key {key_code, key_value}")
-
-    except Exception as e:
-        log.error(f"Error sending key event: {e}")
+        if not state.udev:
+            log.error("Virtual device is not initialized. Cannot send key events.")
+            return
+        keys = key_code if isinstance(key_code, list) else [key_code]
+        # What a SpaceMouse button holds is down already and stays down.
+        keys = [key for key in keys if key not in state.spacemouse_applied_keys]
+        set_keys_held(keys, True)
+        set_keys_held(keys, False)
+        log.info("Sent key %s", key_code)

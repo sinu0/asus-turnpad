@@ -321,26 +321,27 @@ class SpaceMouseExtras:
         if self._sm_layer not in names:
             self._sm_layer = None
         labels = [BASE_LAYER]
+        layers = sx.scope_layers(self.config, self._sm_scope)
         for name in names:
-            labels.append(f"{name}  ·  from All applications" if sx.is_inherited_layer(self.config, self._sm_scope, name) else name)
+            labels.append(name if name in layers else f"{name}  ·  {sx.inherited_text(self._sm_scope)}")
         labels.append(NEW_LAYER)
         row.handler_block(self._sm_layer_handler)
         row.set_model(Gtk.StringList.new(labels))
         row.set_selected(0 if self._sm_layer is None else 1 + names.index(self._sm_layer))
         row.handler_unblock(self._sm_layer_handler)
-        own = self._sm_layer is not None and self._sm_layer in sx.scope_layers(self.config, self._sm_scope)
-        shared = self._sm_scope is not None and own and self._sm_layer in self.config.spacemouse.layers
+        own = self._sm_layer is not None and self._sm_layer in layers
+        shared = own and sx.is_inherited_layer(self.config, self._sm_scope, self._sm_layer)
         self._sm_layer_rename.set_visible(own and not shared)
         self._sm_layer_remove.set_visible(own)
         self._sm_layer_remove.set_tooltip_text(
-            "Remove this application's bindings of the layer" if shared else "Remove the layer"
+            "Remove the layer's own bindings here" if shared else "Remove the layer"
         )
         if self._sm_layer is None:
             row.set_subtitle(LAYER_HINT)
         elif own:
             row.set_subtitle("Keys you set here replace the base ones while the layer is on; the others keep their base binding")
         else:
-            row.set_subtitle("A layer of All applications: change a key to give this application its own binding")
+            row.set_subtitle("An inherited layer: change a key to give it a binding of its own here")
 
     def _on_spacemouse_layer(self, row, _param):
         # After the signal: the refresh gives the row another list, and GTK still works on this one.
