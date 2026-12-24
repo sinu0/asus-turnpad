@@ -10,7 +10,8 @@ Wire format. Events are 8 native int32: the type, then 7 values.
   0 motion (x y z rx ry rz period), 1 press (bnum), 2 release (bnum),
   3 dev, 4 cfg, 5 RAWAXIS (axis index, value), 6 RAWBUTTON (bnum, press).
 Protocol v1 (handshake: write 0x7faa5501, the reply is 0x7faa5500 | version
-within 300 ms, else the daemon is old and speaks v0) adds requests: an int32
+within 300 ms, else the daemon is old and speaks v0, or it is busy: see
+``SpacenavClient``) adds requests: an int32
 type (0x7faa0000 | REQ_*) and 7 int32 of data, 32 bytes like an event; the
 response echoes the type and carries the status in data[6]. Events and
 responses share the socket: the first int32 tells them apart (high half 0x7faa
@@ -171,6 +172,11 @@ class StringAssembler:
         return None
 
 
+def is_response(kind):
+    """Whether a message's first int32 is a response's (or the handshake answer's)."""
+    return (kind >> 16) & 0xFFFF == 0x7FAA
+
+
 class StreamParser:
     """Splits the byte stream into events and responses.
 
@@ -184,21 +190,25 @@ class StreamParser:
 
     def feed(self, data):
         self.buffer += data
-        items = []
+        items: list[SpnavEvent | Response] = []
         while len(self.buffer) >= MESSAGE_SIZE:
             values = MESSAGE.unpack_from(self.buffer)
             self.buffer = self.buffer[MESSAGE_SIZE:]
-            if (values[0] >> 16) & 0xFFFF == 0x7FAA:
+            if is_response(values[0]):
                 items.append(Response(values[0], tuple(values[1:])))
             elif 0 <= values[0] <= UEV_RAWBUTTON:
                 items.append(SpnavEvent(values[0], tuple(values[1:])))
         return items
 
+    def starts_response(self):
+        """Whether the bytes still waiting are the start of a response."""
+        return len(self.buffer) >= 4 and is_response(struct.unpack_from("=i", self.buffer)[0])
+
 
 def pack_event(kind, *values):
     """An event as the daemon writes it (for tests and fakes)."""
-    values = list(values)[:7]
-    return MESSAGE.pack(kind, *(values + [0] * (7 - len(values))))
+    data = list(values)[:7]
+    return MESSAGE.pack(kind, *(data + [0] * (7 - len(data))))
 
 
 def pack_response(request, data=(), status=0):
@@ -208,14 +218,20 @@ def pack_response(request, data=(), status=0):
 
 
 class SpacenavClient:
-    """One connection to spacenavd; all calls come from one thread (the driver's input loop)."""
+    """One connection to spacenavd; all calls come from one thread (the driver's input loop).
+
+    A daemon that does not answer in time raises TimeoutError, an OSError like
+    a lost connection. One that ever answered the handshake is not an old one:
+    while it is silent it counts as not there.
+    """
 
     def __init__(self):
-        self.sock = None
+        self.sock: socket.socket | None = None
         self.proto = 0
+        self.known_v1 = False
         self.parser = StreamParser()
-        self.queue = []
-        self.responses = []
+        self.queue: list[SpnavEvent] = []
+        self.responses: list[Response] = []
 
     @property
     def connected(self):
@@ -227,33 +243,34 @@ class SpacenavClient:
     def connect(self, candidates):
         """Connect to the first reachable socket and negotiate the protocol; False if none."""
         for path in candidates:
-            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
-                sock.connect(path)
-            except OSError:
-                sock.close()
-                continue
-            self.sock = sock
-            self.parser = StreamParser()
-            self.queue = []
-            self.responses = []
-            try:
+                self._open(path)
                 self.proto = self._handshake(HANDSHAKE_TIMEOUT)
                 if self.proto == 0:
+                    if self.known_v1:
+                        raise TimeoutError("spacenavd does not answer")
                     # A slow v1 daemon's late reply would sit in the stream as a
                     # stray int32 and break its framing: ask again on a fresh
                     # connection and wait longer before believing in v0.
-                    self.sock.close()
-                    self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                    self.sock.connect(path)
-                    self.parser = StreamParser()
+                    self.close()
+                    self._open(path)
                     self.proto = self._handshake(HANDSHAKE_RETRY_TIMEOUT, old_daemon=True)
             except OSError:
                 self.close()
                 continue
+            self.known_v1 = self.known_v1 or self.proto >= 1
             self.sock.setblocking(False)
             return True
         return False
+
+    def _open(self, path):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        # A daemon that hangs accepts nobody: connecting must not wait for it either.
+        self.sock.settimeout(HANDSHAKE_TIMEOUT)
+        self.sock.connect(path)
+        self.parser = StreamParser()
+        self.queue = []
+        self.responses = []
 
     def _handshake(self, timeout, old_daemon=False):
         self.sock.sendall(struct.pack("=i", REQ_TAG | REQ_CHANGE_PROTO | MAX_PROTO_VER))
@@ -310,6 +327,10 @@ class SpacenavClient:
             items.extend(self.parser.feed(data))
             if len(data) < 65536:
                 break
+        if self.proto < 1 and (self.parser.starts_response() or any(isinstance(item, Response) for item in items)):
+            # Nobody asked in protocol 0: it is the handshake's answer, too late for this connection.
+            self.known_v1 = True
+            raise ConnectionError("spacenavd was too busy to answer")
         return items
 
     def read_events(self):
@@ -321,7 +342,7 @@ class SpacenavClient:
 
     def request(self, request, data=(), timeout=REQUEST_TIMEOUT):
         """Send a request and wait for its response (events meanwhile are kept for
-        ``read_events``); None on a timeout or a refusal (negative status)."""
+        ``read_events``); None on a refusal (negative status), TimeoutError without an answer."""
         if self.sock is None or self.proto < 1:
             return None
         self.responses = []  # stale ones of an earlier request
@@ -338,7 +359,7 @@ class SpacenavClient:
                     return item if item.data[6] >= 0 else None
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return None
+                raise TimeoutError("spacenavd does not answer")
             for item in self._receive(remaining):
                 (self.queue if isinstance(item, SpnavEvent) else self.responses).append(item)
 
@@ -357,6 +378,11 @@ class SpacenavClient:
             response = self._await(REQ_TAG | request, timeout)
             if response is None:
                 return None
+
+    def daemon_pid(self):
+        """The process behind the socket; another one after a restart of spacenavd."""
+        credentials = self.sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("=3i"))
+        return struct.unpack("=3i", credentials)[0]
 
     def send_name(self, name):
         if self.sock is not None and self.proto >= 1:
@@ -400,9 +426,8 @@ class SpacenavClient:
 
 
 class RestoreFile:
-    """What a run changed in spacenavd (its sensitivity while other programs
-    are muted, remapped buttons, the cap's motion settings), kept in a small JSON file so the next start
-    can undo it after a crash."""
+    """What a run changed outside the program (spacenavd's settings, the
+    touchpad), kept in a small JSON file so the next start can undo it after a crash."""
 
     def __init__(self, path):
         self.path = path

@@ -33,6 +33,9 @@ class FakeSpacenavd:
         self.refuse_bnmap_values = set()
         # Requests it is too slow to answer in time.
         self.silent = set()
+        # Cleared: it hangs and answers nothing until it is set again.
+        self.awake = threading.Event()
+        self.awake.set()
         self.requests = []
         self.floats = []
         self.connections = 0
@@ -75,6 +78,7 @@ class FakeSpacenavd:
 
     def stop(self):
         self.stopped = True
+        self.awake.set()
         self.drop_client()
         for client in self.accepted:
             try:
@@ -121,6 +125,7 @@ class FakeSpacenavd:
             reply = proto.REQ_TAG | proto.REQ_CHANGE_PROTO | min(value & 0xFF, self.version)
             if self.connections == 1 and self.first_reply_delay:
                 time.sleep(self.first_reply_delay)
+            self.awake.wait()
             with self.lock:
                 client.sendall(struct.pack("=i", reply))
             strings = {}
@@ -135,6 +140,7 @@ class FakeSpacenavd:
             client.sendall(proto.pack_response(request, data, status))
 
     def request(self, client, request, data, strings):
+        self.awake.wait()
         self.requests.append((request, data))
         if request in self.silent:
             return

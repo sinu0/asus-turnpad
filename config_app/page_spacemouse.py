@@ -121,7 +121,7 @@ class SpaceMousePage:
             row.set_subtitle("The driver is not running")
         elif status.get("spacemouse"):
             device = status.get("spacemouse_device")
-            row.set_subtitle(f"Connected · {device}" if device else "Connected")
+            row.set_subtitle(f"Connected · {device}" if device else "Connected to spacenavd, but it names no SpaceMouse. Is one plugged in?")
             if device and device != self._sm_device:
                 # The key list follows the model of the device.
                 self._sm_device = device

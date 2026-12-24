@@ -2,6 +2,7 @@
 connection, against a fake spacenavd on a Unix socket."""
 
 import os
+import socket
 import struct
 import sys
 import tempfile
@@ -131,6 +132,13 @@ class ClientTest(unittest.TestCase):
         ])
         self.assertEqual(client.read_events(), [])
 
+    def test_no_answer_is_an_error_like_a_lost_connection(self):
+        server = self.server()
+        client = self.connect(server)
+        server.silent = {proto.REQ_GCFG_SENS}
+        with self.assertRaises(OSError):
+            client.request(proto.REQ_GCFG_SENS, timeout=0.02)
+
     def test_refused_request_and_missing_device_name(self):
         server = self.server(device_name="")
         client = self.connect(server)
@@ -162,6 +170,18 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(client.get_sensitivity(), 1.0)
         server.wait_for(lambda: False, 0.05)
         self.assertEqual([event.data[:2] for event in client.read_events()], [(3, 1)])
+
+    def test_a_hanging_daemon_that_accepts_nobody_does_not_block_connecting(self):
+        path = os.path.join(self.directory.name, "hanging.sock")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listening:
+            listening.bind(path)
+            listening.listen(1)
+            client = proto.SpacenavClient()
+            client.known_v1 = True
+            original, proto.HANDSHAKE_TIMEOUT = proto.HANDSHAKE_TIMEOUT, 0.01
+            self.addCleanup(setattr, proto, "HANDSHAKE_TIMEOUT", original)
+            for _ in range(5):  # more than its queue takes
+                self.assertFalse(client.connect([path]))
 
     def test_no_daemon(self):
         client = proto.SpacenavClient()
