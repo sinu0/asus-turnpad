@@ -1474,23 +1474,32 @@ def settings_from_text(text: str) -> dict:
     raise ConfigError("this is not a Turnpad settings file")
 
 
+def _by_identity(profiles: list[dict]) -> dict[tuple, dict]:
+    """The profiles by what makes one the same on both sides: its application, or
+    without one its name; equal ones are counted."""
+    found: dict[tuple, dict] = {}
+    for profile in profiles:
+        app_id = profile.get("app_id")
+        same = (app_id, None if app_id else profile["name"])
+        found[(*same, sum(key[:2] == same for key in found))] = profile
+    return found
+
+
 def describe_changes(before: DialPadConfig, after: DialPadConfig) -> list[str]:
     """What importing changes, one line per part; ``[]`` = nothing."""
     old, new = portable_config(before), portable_config(after)
     lines = []
-
-    def key(profile):
-        return profile.get("app_id") or ""
-
-    old_profiles = {key(p): p for p in old["profiles"]}
-    new_profiles = {key(p): p for p in new["profiles"]}
+    old_profiles, new_profiles = _by_identity(old["profiles"]), _by_identity(new["profiles"])
     added = [p["name"] for k, p in new_profiles.items() if k not in old_profiles]
     removed = [p["name"] for k, p in old_profiles.items() if k not in new_profiles]
     changed = [p["name"] for k, p in new_profiles.items() if k in old_profiles and p != old_profiles[k]]
     parts = []
-    for count_names, word in ((added, "new"), (changed, "replaced"), (removed, "removed")):
-        if count_names:
-            parts.append(f"{len(count_names)} {word} ({', '.join(count_names[:4])}{', …' if len(count_names) > 4 else ''})")
+    # Every removed profile is named: it is lost.
+    for names, word, shown in ((added, "new", 4), (changed, "replaced", 4), (removed, "removed", len(removed))):
+        if names:
+            parts.append(f"{len(names)} {word} ({', '.join(names[:shown])}{', …' if len(names) > shown else ''})")
+    if not parts and old["profiles"] != new["profiles"]:
+        parts.append("another order")
     if parts:
         lines.append("Profiles: " + ", ".join(parts))
     for section, title in (
