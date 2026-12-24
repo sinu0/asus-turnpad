@@ -2,7 +2,6 @@
 it must never tell, and that nothing missing stops it. No hardware, no services."""
 
 import json
-import os
 import subprocess
 import sys
 import tempfile

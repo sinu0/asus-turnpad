@@ -12,6 +12,8 @@ ignore = ["B905", "B007"]
 
 [tool.ruff.lint.per-file-ignores]
 "packaging/check-imports.py" = ["F401"]
+# Stand-ins made and used inside one pass of a loop.
+"tests/*" = ["B008", "B023"]
 
 [tool.mypy]
 python_version = "3.12"
