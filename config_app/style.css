@@ -4,6 +4,11 @@
 @define-color window_bg_color #191a1f;
 @define-color dialog_bg_color #191a1f;
 @define-color view_bg_color #191a1f;
+/* Switches, sliders and selections are bronze like the buttons, not the desktop's accent. It is
+   dark enough for the white knob of a switch and light enough to stand out from a card (3:1). */
+@define-color accent_bg_color #966b54;
+@define-color accent_fg_color #ffffff;
+@define-color accent_color #e7b98d;
 
 .proart-window {
   color: #f6e1ca;
@@ -85,6 +90,16 @@
   background: #2d2e35;
   border-color: #645a56;
   color: #f6e1ca;
+}
+
+/* The number of a row is part of the row, not a field in it. */
+.proart-window row spinbutton {
+  background: none;
+}
+
+/* The circle of a choice is hard to see on a card. */
+.proart-window radio:not(:checked) {
+  box-shadow: inset 0 0 0 2px alpha(currentColor, 0.55);
 }
 
 .proart-key-capture {

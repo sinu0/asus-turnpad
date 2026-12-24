@@ -7,22 +7,26 @@ Read this before changing `driver/spacemouse.py`, `spacemouse_dial.py`, `spacena
 | `spacemouse_dial.py` (pure) | `ButtonMachine`, `LayerState`, `SpaceCap`, `ListStepper`, `MotionSession`, `MuteLease` |
 | `spacenav_client.py` | The spacenavd client in the standard library, no libspnav: `StreamParser`, `pack_request()`, `StringAssembler`, `socket_candidates()`, `SpacenavClient` |
 | `restore_file.py` | `RestoreFile`: values to give back after a crash (also the touchpad's setting) |
-| `spacemouse_devices.py` (pure) | The physical keys and raw indexes: `Model`, `Key`, `SPACEPILOT_PRO`, `model_for_name()`, `key_for_index()`, `index_label()`, `screens_present()`, `spacemice_present()` |
+| `spacemouse_devices.py` (pure) | The physical keys and raw indexes: `Model`, `Key`, `MODELS` (`SPACEPILOT_PRO`, `SPACEMOUSE_PRO`, `SPACEMOUSE_ENTERPRISE`), `model_for_name()`, `key_for_index()`, `index_on()`, `index_label()`, `screens_present()`, `spacemice_present()` |
 | `driver/spacemouse.py` | `SpaceMouseSource` in the input loop, `run_spacemouse_action()`, the bindings in force |
 
 Tests use `tests/fake_spacenavd.py`, never the real daemon (`socket_candidates()` is stubbed in the loop tests).
 
-The mode works alone (no touchpad needed, `touchpad_free`) or with Mouse-only mode in the same loop. Beside a DialPad or Touchpad mode it is ignored with a warning. The driver takes ELAN touchpads for a DialPad too (`ASUE ELAN ASUP ASUF ASCE ASCF ASCP` + "Touchpad"), so it is also ignored on such laptops.
+The mode works alone (no touchpad needed, `touchpad_free`) or with Mouse-only mode in the same loop. Beside a DialPad or Touchpad mode it is ignored with a warning; an ASUS laptop's touchpad with a DialPad's name (`ASUE ELAN ASUP ASUF ASCE ASCF ASCP` + "Touchpad") counts as a DialPad. Mouse-only mode is the way out: it opens no touchpad.
+
+With both modes on, `SpaceMouseSource.opened_dial` says that the SpaceMouse switched the dial on. The mouse is then neither grabbed nor read as the dial (`MouseSource.drives`): one hand is on each device and the pointer is still needed. Its toggle key works all the same. A dial that the mouse, a shortcut or D-Bus opened is driven by both.
 
 ## The device
 
 - **Dual-function keys** (measured on a SpacePilot Pro): the function keys, T, R, F, Roll and ISO tell a short from a long press (about 1 s) themselves. A short press sends its own index with press and release both at the release (12–16 for the function keys, never held). A long press sends another index (17–21, T 6), down when recognised and up when let go. So bind a press action to each and no hold action. The long indexes 3 7 9 11 of R, F, Roll and ISO are inferred, the rest is verified.
+- **SpaceMouse Pro (Wireless) and Enterprise**: from spacenavd's `dev.c` (`bnhack_smpro()`, `bnhack_sment()`, the same in 1.1 to 1.4), not tried on a device. spacenavd numbers their keys itself, without gaps, and drops the long presses. The keys have the evdev codes of the SpacePilot Pro's, so a `Key` has the same `id` in every model and `index_on(model, index)` finds a SpacePilot Pro button on another one.
+- An unknown model has no `Model`: `generic_model()` in the settings app, only button 0 in the default map. `NO_SPACEMOUSE_3DX_PRODUCTS` are the mice, keyboards and numpads that spacenavd leaves out too.
 - **Axes**: raw 0 1 2 = X Y Z, 3 4 5 = RX RY RZ, before spacenavd's swap. Defaults: `tilt_axes` = `[horizontal, vertical]` = `[5, 3]` (right = axis 5 +, towards you = axis 3 +, away = top), `twist_axis` 4 with `twist_invert` true (clockwise = negative), `push_axis` 1 with `push_invert` true (push = negative). The translation axes cross-talk up to ±185 while tilting and are never read.
 - `SpaceCap`: tilt gives an angle in the touch convention beyond a 35 % dead zone; twist is a rate added up into a virtual angle beyond 15 %; push has a 50/35 % hysteresis; tilt and twist exclude each other at a dominance of 1.5. `ListStepper` repeats steps through a list.
 
 ## Buttons
 
-Config `spacemouse.buttons`: button index as text → `SpaceMouseButton(press, hold, label)`. `label` is the text for a device screen (at most 40 characters, `""` = automatic). An empty map = `default_spacemouse_buttons()`, the SpacePilot Pro map: Menu 0 = dial, 12–16 = functions 1–5, 17–21 = functions 6–10, Esc 22 = back, Alt/Shift/Ctrl 23–25 held, Rotation 26 and Pan/Zoom 27 = motion, + 29 and − 30 = faster and slower. No layer is bound.
+Config `spacemouse.buttons`: button index as text → `SpaceMouseButton(press, hold, label)`. `label` is the text for a device screen (at most 40 characters, `""` = automatic). An empty map = `default_spacemouse_buttons(device_name)`, on the SpacePilot Pro and while spacenavd names no device: Menu 0 = dial, 12–16 = functions 1–5, 17–21 = functions 6–10, Esc 22 = back, Alt/Shift/Ctrl 23–25 held, Rotation 26 and Pan/Zoom 27 = motion, + 29 and − 30 = faster and slower. No layer is bound. On another model `spacemouse_buttons_on()` moves these to the keys it has: a long press becomes the next row's key (Enterprise) or the `hold` of the same key, and what has no key is left out. `spacemouse_buttons_for(config, device_name)` gives this to the driver, the settings app and the screen; a map with an action of the user's own is never moved. The packs' maps are moved once, when the profile is made.
 
 Action types of `SpaceMouseAction`: `macro modifier key_hold none dial group function select back layer motion app`.
 
@@ -63,12 +67,12 @@ Everything below is global for every client and never saved by the daemon. Turnp
 
 ## The spacenavd protocol
 
-Facts of spacenavd 1.3.1, checked on a SpacePilot Pro:
+Facts of spacenavd 1.3.1, checked on a SpacePilot Pro. The driver's loop was also run against 1.1, 1.2 and 1.4 with a simulated device; older ones were not tried:
 
 - Socket: `$SPNAV_SOCKET`, `socket =` in `/etc/spnavrc`, `$XDG_RUNTIME_DIR/spnav.sock`, `/var/run/spnav.sock`.
 - Events, requests and responses are 32 bytes (8 int32, native order); a response's first int32 has 0x7faa in the high half.
 - Handshake: write `0x7faa5501`, the reply is `0x7faa5500 | version` within 300 ms, else protocol 0. The handshake without an answer is repeated on a fresh connection with a longer wait before protocol 0 is believed, so a late reply never lands in the stream; an old daemon took the bytes for a sensitivity, so that is put back to 1.0. Protocol 0 has only the cooked press, release and motion events.
-- **RAWAXIS (index, value) and RAWBUTTON (number, press) are broadcast before spacenavd's dead zone, sensitivity, button map and key emulation**, to every client with `REQ_SET_EVMASK` `0x10|0x20`. The button number is the evdev code − 256.
+- **RAWAXIS (index, value) and RAWBUTTON (number, press) are broadcast before spacenavd's dead zone, sensitivity, button map and key emulation**, to every client with `REQ_SET_EVMASK` `0x10|0x20`. The button number is the evdev code − 256, except on the models that spacenavd numbers itself (see [The device](#the-device)).
 - A string request (`REQ_DEV_NAME`) gets all chunks for one request (24 bytes in data[0..5], data[6] = remaining length, bit 0x10000 on continuations); never send it again per chunk. The name has padding spaces. It is read again on every device event.
 - Events that arrive while a request waits are queued, never dropped.
 - Motion requests: `REQ_SCFG_SENS` 0x3000 / `REQ_GCFG_SENS` 0x3001 (data[0] float bits), `REQ_SCFG_SENS_AXIS` 0x3002 / 0x3003 (data[0..2] translation X Y Z, data[3..5] rotation, float bits; status in data[6]), `REQ_SCFG_INVERT` 0x3006 / 0x3007 (data[0..5] 0 or 1), `REQ_SCFG_BNMAP` for the button map. Clients read raw × sensitivity × axis sensitivity after the dead zone. A change of settings broadcasts no event.

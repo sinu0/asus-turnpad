@@ -14,7 +14,9 @@ from dataclasses import dataclass
 from typing import Callable
 
 from config.labels import GROUP_ICON
-from config.schema import MacroStep, Profile, Segment, SpaceMouseAction, SpaceMouseButton, StepType
+from config.schema import (
+    MacroStep, Profile, Segment, SpaceMouseAction, SpaceMouseButton, StepType, spacemouse_buttons_on,
+)
 
 VOLUME_QUERY = "pactl get-sink-volume @DEFAULT_SINK@ | grep -oP '\\d+%' | head -n 1 | tr -d '%'"
 BRIGHTNESS_QUERY = "brightnessctl -m | cut -d, -f4 | tr -d '%'"
@@ -1225,7 +1227,8 @@ def file_manager_advanced_segments() -> list[Segment]:
 # keys 2 Top, 3 Left (long R), 4 Right, 5 Front, 6 Bottom (long T), 7 Back
 # (long F), 8 Roll cw, 9 Roll ccw (long Roll), 10 ISO 1, 11 ISO 2 (long ISO),
 # function keys 12-16 (short) and 17-21 (long press, the device tells them
-# apart), Esc / Alt / Shift / Ctrl 22-25. Packs bind the function keys with a
+# apart), Esc / Alt / Shift / Ctrl 22-25. _pack_profile() moves them to the keys
+# of another device (schema.spacemouse_buttons_on()). Packs bind the function keys with a
 # press action each (a long press may hold keys for a pie menu), the view keys
 # where the application has shortcuts of its own, and leave the rest to the
 # global map. Menu (0) stays the dial. Labels are for the device's screen.
@@ -1524,12 +1527,13 @@ def pack_for_app(app_id: str | None) -> AppPack | None:
     return None
 
 
-def profile_for_app(name: str, app_id: str, advanced: bool = False) -> Profile:
-    """Create an application profile, pre-programmed when a pack matches."""
+def profile_for_app(name: str, app_id: str, advanced: bool = False, spacemouse: str = "") -> Profile:
+    """Create an application profile, pre-programmed when a pack matches.
+    ``spacemouse``: the name of the SpaceMouse its buttons are for."""
     pack = pack_for_app(app_id)
     if pack is None:
         return Profile(name=name, app_id=app_id)
-    return _pack_profile(pack, name, app_id, advanced)
+    return _pack_profile(pack, name, app_id, advanced, spacemouse)
 
 
 def profile_for_pack(pack: AppPack, advanced: bool = False) -> Profile:
@@ -1537,19 +1541,19 @@ def profile_for_pack(pack: AppPack, advanced: bool = False) -> Profile:
     return _pack_profile(pack, pack.name, pack.app_id, advanced)
 
 
-def _pack_profile(pack: AppPack, name: str, app_id: str, advanced: bool) -> Profile:
+def _pack_profile(pack: AppPack, name: str, app_id: str, advanced: bool, spacemouse: str = "") -> Profile:
     advanced = advanced and pack.advanced is not None
     return Profile(name=name, app_id=app_id, segments=pack.segments(advanced),
                    overlay=dict(pack.advanced_look) if advanced else {},
-                   spacemouse_buttons=pack.spacemouse_buttons(advanced))
+                   spacemouse_buttons=spacemouse_buttons_on(spacemouse, pack.spacemouse_buttons(advanced)))
 
 
 def variant_summary(pack: AppPack, advanced: bool = False) -> str:
-    """"6 functions" or "7 sectors, 3 groups with 14 functions" for a pack variant."""
+    """"6 functions" or "7 entries, 3 of them groups with 14 more functions" for a pack variant."""
     segments = pack.segments(advanced)
     groups = [segment for segment in segments if segment.is_group]
     if not groups:
         return f"{len(segments)} functions"
     inside = sum(len(group.items) for group in groups)
-    return (f"{len(segments)} sectors, {len(groups)} group{'s' if len(groups) > 1 else ''} "
-            f"with {inside} more functions")
+    return (f"{len(segments)} entries, {len(groups)} of them "
+            f"{'groups' if len(groups) > 1 else 'a group'} with {inside} more functions")

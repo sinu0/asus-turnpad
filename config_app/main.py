@@ -1,5 +1,6 @@
 import copy
 import sys
+import traceback
 from pathlib import Path
 
 
@@ -25,6 +26,7 @@ from config.schema import (
     ConfigError,
     DialPadConfig,
     Profile,
+    config_is_newer,
     load_config,
     config_lock,
     save_config,
@@ -81,11 +83,14 @@ class Application(
         # A save that failed: the next one or closing the window tries again,
         # and restarts the driver when the change needed that.
         self._unsaved = False
+        self._save_error = ""
         self._restart_due = False
         self._restart_source = 0
         # config.json as this window knows it, and the question about somebody else's change of it.
         self._stored = StoredConfig()
         self._change_question = None
+        # The window waits for the answer to that question to close.
+        self._closing = False
         self._window = None
         # The dialog about a config.json that cannot be read, while it is open.
         self._config_problem = None
@@ -188,6 +193,35 @@ class Application(
         else:
             self.config = migrate_old_format(layout_name=self._detect_layout(), config_dir=CONFIG_FILE.parent)
         self._stored.remember()
+        try:
+            window = self._build_window()
+        except Exception as error:  # a value no decoder foresaw; without a window nobody would hear of it
+            traceback.print_exc()
+            if self._window is not None:
+                self._window.destroy()
+            self._window = self.config = None
+            self._show_config_problem(f"{type(error).__name__}: {error}")
+            return
+        if first_start:
+            # Now that a home that cannot be written has a window to say so in.
+            self._store_config()
+        self._watch_config_file()
+        window.present()
+        self._watch_driver()
+        self._refresh_diagnostics()
+        if not self.config.setup_done:
+            # First run: after the window is up.
+            GLib.idle_add(lambda: self._show_setup_assistant() or GLib.SOURCE_REMOVE)
+        if config_is_newer():
+            dialog = Adw.AlertDialog(
+                heading="These settings are from a newer version",
+                body=f"A newer version of {APP_NAME} saved the settings on this computer. This version can show them "
+                "but not save a change. Update Turnpad to change them.",
+            )
+            dialog.add_response("close", "Close")
+            dialog.present(window)
+
+    def _build_window(self):
         self._selected_profile = self._default_profile()
         self._skins = load_skins()
         self._watch_system_style()
@@ -195,22 +229,15 @@ class Application(
         _load_proart_style()
         self._app_settings = hw.load_app_settings()
         self._found = hw.detect()
+        self._adopt_layout()
         self._build_pages()
         self._driver_watch = DriverWatch(self._restart_driver, self._refresh_diagnostics)
         self._window = MainWindow(self, self._view_stack, self._driver_watch.banner)
         add_actions(self, lambda: show_how_to(self._window, self.config, self._found))
         self._window.connect("notify::is-active", self._on_window_active)
+        self._window.connect("close-request", self._on_close_request)
         self._refresh_all()
-        if first_start:
-            # Now that a home that cannot be written has a window to say so in.
-            self._store_config()
-        self._watch_config_file()
-        self._window.present()
-        self._watch_driver()
-        self._refresh_diagnostics()
-        if not self.config.setup_done:
-            # First run: after the window is up.
-            GLib.idle_add(lambda: self._show_setup_assistant() or GLib.SOURCE_REMOVE)
+        return self._window
 
     def _build_pages(self):
         self._view_stack = Adw.ViewStack(hexpand=True)
@@ -269,11 +296,51 @@ class Application(
             self._add_profile_for_app_id(add_profile)
         return 0
 
+    def _on_close_request(self, _window):
+        """Before a change of this window is saved over one of another program, ask; the answer closes it.
+        Ask as well before a change that cannot be saved is lost."""
+        waits = self._save_source or self._unsaved or self._restart_source or self._calibration_backup
+        self._closing = bool(waits) and self._outside_change_waits()
+        if self._closing or self._window.get_visible_dialog() is not None:
+            return self._closing  # with a dialog open, this closes the dialog only
+        self._save_now()
+        if self._unsaved:
+            self._ask_about_failed_save()
+        return self._unsaved
+
+    def _ask_about_failed_save(self):
+        dialog = Adw.AlertDialog(
+            heading="Close without saving?",
+            body=f"{self._save_error}\n\nIf the window closes now, your last changes are lost.",
+        )
+        dialog.add_response("keep", "Keep open")
+        dialog.add_response("close", "Close without saving")
+        dialog.set_response_appearance("close", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_close_response("keep")
+
+        def respond(_dialog, response):
+            if response == "close":
+                self._unsaved = self._restart_due = False
+                self._close_after(dialog)
+
+        dialog.connect("response", respond)
+        dialog.present(self._window)
+
+    def _close_after(self, dialog):
+        """Close the window once ``dialog``, just answered, is gone: before, only the dialog would close."""
+        def close_window():
+            if self._window.get_visible_dialog() is dialog:
+                return GLib.SOURCE_CONTINUE
+            self._window.close()
+            return GLib.SOURCE_REMOVE
+
+        GLib.timeout_add(50, close_window)
+
     def do_shutdown(self):
         self._stop_spacemouse_probe()
         if self._driver_watch is not None:
             self._driver_watch.stop()
-        # Nobody can be asked any more: what was changed in this window is saved.
+        # Nobody can be asked any more (_on_close_request() did): what was changed in this window is saved.
         self._stored.remember()
         for source in (self._screen_preview_source, self._screen_reload_source):
             if source:
@@ -291,15 +358,7 @@ class Application(
             self.config.geometry = copy.copy(geometry)
             self._calibration_backup = None
             self._schedule_save()
-        if self._restart_source:
-            # A setting waits for its delayed restart: save and restart now.
-            GLib.source_remove(self._restart_source)
-            self._restart_source = 0
-            self._restart_driver()
-        if self._save_source or self._unsaved:
-            if self._save_source:
-                GLib.source_remove(self._save_source)
-            self._save_config()
+        self._save_now()
         # Send the calls to the driver before the process ends.
         if self._session_bus is not None:
             try:
@@ -317,6 +376,17 @@ class Application(
         if self._save_source:
             GLib.source_remove(self._save_source)
         self._save_source = GLib.timeout_add(400, self._save_config)
+
+    def _save_now(self):
+        """Save what waits for its delay or could not be saved, and restart the driver if it needs that."""
+        if self._restart_source:
+            GLib.source_remove(self._restart_source)
+            self._restart_source = 0
+            self._restart_due = True
+        if self._save_source or self._unsaved or self._restart_due:
+            if self._save_source:
+                GLib.source_remove(self._save_source)
+            self._save_config()
 
     def _save_config(self):
         self._save_source = 0
@@ -344,7 +414,8 @@ class Application(
             save_config(self.config)
         except OSError as error:
             self._unsaved = True
-            self._toast(f"The settings could not be saved: {error.strerror or error}")
+            self._save_error = f"The settings could not be saved in {CONFIG_FILE.parent}: {error.strerror or error}"
+            self._toast(self._save_error)
             return False
         self._stored.remember()
         self._unsaved = False
@@ -387,9 +458,13 @@ class Application(
         return self._selected_profile
 
     def _select_profile(self, profile, show=True):
+        other = profile is not self._selected_profile
         self._selected_profile = profile
         self._preview_title = None
         self._refresh_all()
+        if other and self._actions_box is not None:
+            # Not where the profile before was scrolled to.
+            self._actions_box.get_ancestor(Gtk.ScrolledWindow).get_vadjustment().set_value(0)
         if show and self._view_stack is not None:
             self._view_stack.set_visible_child_name("actions")
 
@@ -507,8 +582,13 @@ class Application(
             if response == "window":
                 self._stored.remember()
                 self._save_config()
-            if response != "file":
-                return
+            elif response == "file":
+                use_file()
+            closing, self._closing = self._closing, False
+            if closing and response != "later":
+                self._close_after(dialog)
+
+        def use_file():
             try:
                 # Not what was read before the question: the file may have changed again.
                 config = load_config()
@@ -516,9 +596,12 @@ class Application(
                 self._toast(f"The settings file cannot be read: {error}")
                 return
             self._stored.remember()
-            # Editors that are open hold the settings given up.
-            while (editor := self._window.get_visible_dialog()) is not None:
-                editor.force_close()
+            # Editors that are open hold the settings given up. The question closes by itself:
+            # Libadwaita 1.5 still calls it the visible dialog here.
+            # A skin is no part of the settings: its editor stays and asks about its draft itself.
+            for editor in list(self._window.get_dialogs()):
+                if editor is not dialog and editor.get_can_close():
+                    editor.force_close()
             self._unsaved = self._restart_due = False
             self._calibration_backup = None
             self._screen_sync.clear()
@@ -530,6 +613,7 @@ class Application(
     def _use_config(self, config):
         """Replace all settings of the window."""
         self.config = config
+        self._adopt_layout()
         self._rebuild_all_pages()
 
     def _adopt_screen_from_disk(self):

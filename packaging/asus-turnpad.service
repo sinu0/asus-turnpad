@@ -22,7 +22,13 @@ NoNewPrivileges=yes
 ExecStart=/usr/bin/python3 /usr/share/asus-turnpad/dialpad.py auto %E/asus-turnpad/
 TimeoutSec=5
 Restart=on-failure
+# After 1, 2, 4 ... seconds, later every ten minutes: a touchpad can appear
+# late, and a failed start writes 300 lines to the log. The start limit above
+# is out of reach then; it ends the driver on a systemd older than 254, which
+# would try every second.
 RestartSec=1
+RestartSteps=9
+RestartMaxDelaySec=10min
 # The driver logs to the journal directly; stderr is for a crash before that.
 StandardOutput=null
 StandardError=journal

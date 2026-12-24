@@ -175,6 +175,23 @@ class DriverSwitchingTest(DriverTestCase):
         self.assertEqual(state.d_t.calls, [])
         self.assertEqual(send_events, [])
 
+    def test_a_late_light_job_does_not_switch_the_light_on_again(self):
+        sent, queued, _send_events = self.load_switching(emulation=False)
+        self.replace(hardware, backlight_level=lambda: 4)
+        dial.activate_dialpad()
+        light = queued.pop()
+        del sent[:]
+        # The action thread gets to it while the dial goes off.
+        self.replace(config_file, config_set=lambda *_args: light())
+        dial.deactivate_dialpad()
+        self.assertEqual(sent, ["0x61", "0x00"])
+        dial.activate_dialpad()
+        del sent[:]
+        # And the other way round: the dial goes off between two commands of the light.
+        self.replace(hardware, send_value_to_touchpad=lambda value: sent.append(value) or set_state(dialpad=False))
+        light()
+        self.assertEqual(sent, ["0x01"])
+
     def test_toggle_over_dbus_is_left_to_the_input_loop(self):
         _sent, queued, _send_events = self.load_switching(emulation=True)
         for dial_is_on in (True, False):

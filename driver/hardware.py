@@ -46,14 +46,14 @@ def choose_modes():
         state.physical_dial_path = physical_dial.find_hidraw()
         # dial-debug: every hidraw node and input device, to see how the knob shows up
         for node, hid_name, hid_id in physical_dial.hidraw_nodes():
-            log.info("dial-debug: hidraw %s name=%r id=%s", node, hid_name, hid_id)
+            log.debug("dial-debug: hidraw %s name=%r id=%s", node, hid_name, hid_id)
         for line in input_devices_text().splitlines():
             if line.startswith("N: Name=") and ("ASUS2020" in line or "0B05:0220" in line.upper()):
-                log.info("dial-debug: input device of the knob: %s", line.strip())
+                log.debug("dial-debug: input device of the knob: %s", line.strip())
         if state.physical_dial_path:
             log.info("Physical ASUS Dial found at %s: the knob is the dial, the touchpad stays a touchpad", state.physical_dial_path)
         else:
-            log.info("dial-debug: no physical ASUS Dial (%s on a StudioBook) found", physical_dial.HID_NAME)
+            log.debug("dial-debug: no physical ASUS Dial (%s on a StudioBook) found", physical_dial.HID_NAME)
     # SpaceMouse mode (config.json "spacemouse"): a 3Dconnexion SpaceMouse through
     # spacenavd. It works alone (no touchpad) or together with the mouse dial; with
     # a touchpad mode (a DialPad found, or the emulation) it is not supported yet.
@@ -84,6 +84,8 @@ def find_touchpad(spacemouse_alone):
 
     try_times = 5
     try_sleep = 0.1
+    # A touchpad with a name like ASUS's on a laptop of another make.
+    other_make = ""
 
     # Look into the devices file #
     while try_times > 0:
@@ -106,6 +108,9 @@ def find_touchpad(spacemouse_alone):
                 log.info('Detecting touchpad for the emulated dial from string: \"%s\"', line.strip())
                 state.touchpad_name = line.split("\"")[1]
             elif (touchpad_detected == 0 and not state.emulation and ("Name=\"ASUE" in line or "Name=\"ELAN" in line or "Name=\"ASUP" in line or "Name=\"ASUF" in line or "Name=\"ASCE" in line or "Name=\"ASCF" in line or "Name=\"ASCP" in line) and "Touchpad" in line and not "9009" in line and not "9008" in line):
+                if not layout_detect.may_have_dialpad():
+                    other_make = line.split("\"")[1]
+                    continue
                 touchpad_detected = 1
                 log.info('Detecting touchpad from string: \"%s\"', line.strip())
                 state.touchpad_name = line.split("\"")[1]
@@ -140,7 +145,9 @@ def find_touchpad(spacemouse_alone):
                 for line in input_devices_text().splitlines():
                     log.error(line)
                 log.error("Can't find touchpad (code: %s)", touchpad_detected)
-                if not state.emulation:
+                if other_make:
+                    log.error("%s has the name of a DialPad, but this is not an ASUS laptop: switch on Driver > Touchpad mode in the settings app", other_make)
+                elif not state.emulation:
                     log.error("No touchpad with a DialPad found; other touchpads need Driver > Touchpad mode in the settings app")
                 sys.exit(1)
         else:
@@ -262,11 +269,16 @@ def send_value_to_touchpad_via_hidraw(value):
         with open(state.hidraw_path, "rb+", buffering=0) as f:
             fcntl.ioctl(f, HIDIOCSFEATURE, data)
         log.debug("Feature report sent via %s", state.hidraw_path)
+        state.hidraw_worked = True
         return True
     except Exception as e:
-        log.info("hidraw (%s) failed: %s; using I2C from now on", state.hidraw_path, e)
-        # Do not try again, missing permissions will not fix themselves.
-        state.hidraw_path = None
+        if state.hidraw_worked:
+            # A hiccup, such as a touchpad that is just waking up.
+            log.info("hidraw (%s) failed: %s; using I2C this time", state.hidraw_path, e)
+        else:
+            log.info("hidraw (%s) failed: %s; using I2C from now on", state.hidraw_path, e)
+            # Do not try again, missing permissions will not fix themselves.
+            state.hidraw_path = None
 
     return False
 
@@ -337,9 +349,11 @@ def backlight_level():
 
 def apply_backlight():
     level = backlight_level()
-    if state.dialpad and level is not None:
+    if level is not None:
         for command in commands_for_level(level):
-            send_value_to_touchpad(command)
+            # Each time: the dial may go off meanwhile.
+            if state.dialpad:
+                send_value_to_touchpad(command)
 
 
 def set_emulated_dial_owns_touchpad(owns):

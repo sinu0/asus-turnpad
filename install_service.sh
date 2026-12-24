@@ -51,6 +51,8 @@ start_unit() {
         echo "$name enabled; it starts after you restart the computer, which gives it the new groups"
         return
     fi
+    # After too many failed starts it would refuse this one.
+    systemctl --user reset-failed "$name" 2>/dev/null
     systemctl --user restart "$name" || { echo "Something went wrong when starting $name"; exit 1; }
     echo "$name enabled and started"
 }

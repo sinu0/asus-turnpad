@@ -18,6 +18,7 @@ from config.skins import (
     resolve_skin,
     skin_name,
 )
+from config_app.app_part import AppPart
 from config_app.skin_editor import SkinEditor, delete_unused_picture
 from config_app.widgets import (
     DEFAULT_ACCENT,
@@ -29,6 +30,7 @@ from config_app.widgets import (
     _rgba_to_hex,
     _spin_row,
     _switch_row,
+    centred_square,
 )
 from desktop.color_scheme import ColorScheme
 from overlay.gtk_icons import draw_icon
@@ -66,7 +68,7 @@ VISIBILITY_LABELS = {
 SkinCard = namedtuple("SkinCard", "child box preview badges")
 
 
-class LookPage:
+class LookPage(AppPart):
     """Mixin of the settings app's Application (main.py), which holds the state."""
 
     def _watch_system_style(self):
@@ -121,7 +123,7 @@ class LookPage:
             lambda value: self._set_config("overlay", "progress_above_degrees", int(value)),
         ))
         overlay.add(_switch_row(
-            "Show finger position", "A dot follows the finger around the ring",
+            "Show finger position", "A dot on the ring follows the finger or the mouse",
             self.config.overlay.show_pointer,
             lambda active: self._set_config("overlay", "show_pointer", active),
         ))
@@ -132,6 +134,7 @@ class LookPage:
         rgba.parse(self.config.overlay.accent or DEFAULT_ACCENT)
         accent.set_rgba(rgba)
         accent.connect("notify::rgba", lambda button, _param: self._set_accent(_rgba_to_hex(button.get_rgba())))
+        accent.update_property([Gtk.AccessibleProperty.LABEL], ["Accent colour"])
         accent_row.add_suffix(accent)
         overlay.add(accent_row)
         content.append(overlay)
@@ -282,7 +285,7 @@ class LookPage:
         area.set_content_height(160)
         area.set_cursor_from_name("grab")
         area.set_tooltip_text("Drag the dial to where it should appear")
-        dragging = {"start": None, "point": None}
+        dragging: dict[str, tuple | None] = {"start": None, "point": None}
 
         def screen(width, height):
             ratio = screen_width / screen_height
@@ -449,7 +452,7 @@ class LookPage:
         area = Gtk.DrawingArea()
         area.set_content_width(size)
         area.set_content_height(size)
-        area.set_draw_func(lambda _area, cr, width, height: paint_dial(cr, view_for(), *self._preview_square(width, height), draw_icon=draw_icon))
+        area.set_draw_func(lambda _area, cr, width, height: paint_dial(cr, view_for(), *centred_square(width, height), draw_icon=draw_icon))
         return area
 
     def _fill_skin_gallery(self):

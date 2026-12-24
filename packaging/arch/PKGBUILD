@@ -3,6 +3,9 @@
 # Builds Turnpad from the latest commit on GitHub:
 #   bash packaging/arch/build.sh    (makepkg -si outside the clone)
 # then, as your user: asus-turnpad-setup
+#
+# PKGBUILD.release builds the last release instead; change the packages'
+# contents in both (tests/test_install.py compares them).
 
 pkgname=asus-turnpad-git
 _pkgname=asus-turnpad
@@ -11,7 +14,8 @@ pkgrel=1
 pkgdesc="Dial for ASUS DialPads, any touchpad, a mouse or a 3Dconnexion SpaceMouse: radial menu, per-app profiles, on-screen dial for GNOME and layer-shell compositors (based on asus-dialpad-driver)"
 arch=('any')
 url="https://github.com/sinu0/asus-turnpad"
-license=('GPL-2.0-only')
+# GPL-3.0-or-later: the Blender add-on.
+license=('GPL-2.0-only' 'GPL-3.0-or-later')
 depends=(
     'python'
     'python-libevdev'
@@ -24,7 +28,7 @@ depends=(
     'i2c-tools'
 )
 optdepends=(
-    'gnome-shell: on-screen dial (GNOME Shell 45 or newer)'
+    'gnome-shell: on-screen dial (GNOME Shell 46 or newer)'
     'gtk4-layer-shell: on-screen dial on KDE Plasma 6, Hyprland, sway, niri, COSMIC'
     'python-pywayland: keyboard layout straight from the Wayland compositor'
     'python-systemd: logs in the journal'
@@ -42,7 +46,8 @@ sha256sums=('SKIP')
 
 pkgver() {
     cd "$_pkgname"
-    printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+    # 1.2.0, 1.2.0.r5.gabcdef1 or, before the first release, r468.f691e70.
+    bash packaging/version.sh | sed 's/^0\.r/r/; s/+/.r/'
 }
 
 package() {

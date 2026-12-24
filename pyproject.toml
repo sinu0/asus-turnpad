@@ -17,7 +17,7 @@ ignore = ["B905", "B007"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["config", "overlay", "desktop", "driver", "screen", "dialpad.py"]
+files = ["config", "config_app", "overlay", "desktop", "driver", "screen", "dialpad.py"]
 check_untyped_defs = true
 ignore_missing_imports = true
 # Attributes start as None and are set later, and dicts mix value types: what

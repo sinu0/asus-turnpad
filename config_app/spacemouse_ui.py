@@ -11,7 +11,9 @@ from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH
 from config_app import blender_addon
 from config_app import spacemouse as sm
 from config_app import spacemouse_extra as sx
-from config_app.widgets import _button_row, _clear_children, _switch_row
+from config_app.app_part import AppPart
+from config_app.contexts import ContextScope
+from config_app.widgets import _button_row, _clear_children, _spin_row, _switch_row
 
 POLL_MS = 2000
 NEW_LAYER = "New layer…"
@@ -204,7 +206,7 @@ class ActionExtras:
         self.commit()
 
 
-class SpaceMouseExtras:
+class SpaceMouseExtras(AppPart):
     """Layers, cap motion, app commands and the Blender add-on of the SpaceMouse page."""
 
     # --- state --------------------------------------------------------------------------
@@ -224,6 +226,9 @@ class SpaceMouseExtras:
         self._sm_blender_status = None
         self._sm_blender_button = None
         self._sm_poll_source = 0
+        # The device the key list was built for, and what the last poll saw of the connection.
+        self._sm_rows_device = None
+        self._sm_connection = None
 
     def _sm_titles(self):
         """Command id -> title of the lists seen so far, to name app actions in the rows."""
@@ -291,6 +296,14 @@ class SpaceMouseExtras:
             return
         state = sx.parse_driver_state(text) if text is not None else {}
         row.set_title(sx.motion_status(state.get("motion")))
+        connection = (
+            text is None, state.get("spacemouse"), state.get("spacemouse_device"),
+            sm.socket_exists(self.config.spacemouse.socket),
+        )
+        if connection != self._sm_connection:
+            # Plugged in or out, or the driver or spacenavd came or went: the Status row and the key list.
+            self._sm_connection = connection
+            self._refresh_diagnostics()
 
     # --- layers --------------------------------------------------------------------------
 
@@ -505,8 +518,8 @@ class SpaceMouseExtras:
             return
         _clear_children(box)
         config, profile = self.config, self._sm_scope
-        if getattr(profile, "parent", None) is not None:
-            # A context of a profile (contexts.ContextScope) shares its cap motion.
+        if isinstance(profile, ContextScope):
+            # A context of a profile shares its cap motion.
             self._sm_motion_status_row = None
             note = Adw.PreferencesGroup(title="Cap motion")
             row = Adw.ActionRow(use_markup=False)
@@ -569,13 +582,10 @@ class SpaceMouseExtras:
         ))
         expander = Adw.ExpanderRow(title="Axes", subtitle="Sensitivity and direction per axis")
         for index, (axis, help_text) in enumerate(zip(sx.AXIS_NAMES, sx.AXIS_HELP)):
-            spin = Adw.SpinRow.new_with_range(0, 4, 0.1)
-            spin.set_title(f"{axis} · {help_text}")
-            spin.set_subtitle("0 turns this axis off")
-            spin.set_digits(1)
-            spin.set_value(values["axis_sensitivity"][index])
-            spin.connect("notify::value", lambda row, _param, index=index: change("axis_sensitivity", row.get_value(), index))
-            expander.add_row(spin)
+            expander.add_row(_spin_row(
+                f"{axis} · {help_text}", "0 turns this axis off", values["axis_sensitivity"][index], 0, 4, 0.1, 1,
+                lambda value, index=index: change("axis_sensitivity", value, index),
+            ))
             expander.add_row(_switch_row(
                 f"Invert {axis}", "", values["invert"][index],
                 lambda active, index=index: change("invert", active, index),
@@ -622,7 +632,8 @@ class SpaceMouseExtras:
 
     def _on_blender_catalog(self, catalog):
         if self._sm_blender_status is not None:
-            self._sm_blender_status.set_subtitle(sx.describe_catalog(catalog))
+            shipped = blender_addon.manifest_version(blender_addon.addon_source())
+            self._sm_blender_status.set_subtitle(sx.describe_catalog(catalog, shipped))
 
     def _install_blender_addon(self):
         button = self._sm_blender_button

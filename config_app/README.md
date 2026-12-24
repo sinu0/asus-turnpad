@@ -20,7 +20,7 @@ Without GTK and unit tested: `hardware.py`, `contexts.py`, `spacemouse.py`, `spa
 
 ## Rules
 
-- State is set in `Application.__init__`. `tests/test_app_names.py` checks that every `self` name the mixins use exists.
+- State is set in `Application.__init__`. The mixins inherit `app_part.AppPart`: declare there the type of an attribute that mypy cannot find. `tests/test_app_names.py` checks that every `self` name the mixins use exists.
 - The `_…_row` helpers take plain text. A row that shows foreign text uses `use_markup=False` with the text set after construction; `PreferencesGroup` texts need `GLib.markup_escape_text()`.
 - **Editors are freed when they close.** `EditorDialog` clears its own attributes and those of its `parts` after the closing animation, because handlers of child widgets that lead to a widget around them are never freed. So a row's handler must not hold the row's own container, and an answer that may come later (driver, file chooser, Undo) checks `closed` first.
 - **Replace rows inside `kept_focus(container)`** and set `row.item` to the object a row shows, so focus and scroll position stay. The focus goes to the same button of the same row, else to the row that took its place, else to the same button above the rows.
@@ -33,19 +33,22 @@ Without GTK and unit tested: `hardware.py`, `contexts.py`, `spacemouse.py`, `spa
 
 - Every change saves by itself and asks the driver to reload over D-Bus. `migrate_old_format()` only returns the first configuration; the app saves it after the window is built.
 - A setting that the driver reads only at start uses `_restart_driver_soon()`, which restarts once after the changes stop. `_restart_driver()` runs `reset-failed` and `restart` in one `sh` process, so it survives closing the window.
-- An unreadable `config.json` opens `_show_config_problem()`.
+- An unreadable `config.json` opens `_show_config_problem()`, and so does an error while the window is built.
+- A `config.json` of a newer version is shown but cannot be saved; a message at the start says so.
+- The window does not close over a change that cannot be saved: `_on_close_request()` saves what waits and asks (`_ask_about_failed_save()`) when that fails.
 - The app and the screen service both write `config.json`. `screen_page.ScreenSync` tracks which `config.screen` fields the window changed; every other field comes from the file.
-- When another program changes any other section, the window takes it if it has nothing to save, otherwise it asks which version to keep (`_adopt_outside_change()`, `_outside_change_waits()`, `StoredConfig`).
+- When another program changes any other section, the window takes it if it has nothing to save, otherwise it asks which version to keep, also before it closes (`_adopt_outside_change()`, `_outside_change_waits()`, `_on_close_request()`, `StoredConfig`).
 - After an import or the assistant `_rebuild_page()`/`_rebuild_all_pages()` build the pages again; each page sits in an `Adw.Bin` (`_page_bins`), so the sidebar is not disturbed.
-- **Imports always ask.** `_confirm_profiles()` names the replaced profiles, lists every command that is not set up here yet and warns that profiles press keys.
+- **Imports always ask.** `_confirm_profiles()` names the replaced profiles, lists every command that is not set up here yet and warns that profiles press keys. `profile_list.letters_text()` adds when letters mean another key here than in the file or pack.
+- Undo of a changed profile list takes back that change only (`profile_list.without_change()`), and Undo of imported settings only what the import changed (`page_driver.without_import()`).
 
 ## Hardware, assistant and page visibility
 
-- `hardware.detect()` gives `Detected`; all its inputs can be replaced (texts, sysfs folders), see `tests/test_hardware.py`. A DialPad is a touchpad the driver's name rule takes for one *and* a laptop the layout table lists or an ASUS vendor, or the driver's `GetStatus()` says so. SpaceMice are found on USB: vendor 256f or the known 046d products.
+- `hardware.detect()` gives `Detected`; all its inputs can be replaced (texts, sysfs folders), see `tests/test_hardware.py`. A DialPad is a touchpad the driver's name rule takes for one *and* that the layout table lists. On an ASUS laptop it does not list, the touchpad is `unsure` until the user has said whether a ring is printed (`ring_answer()`, `with_ring()`); the driver's `GetStatus()` counts only after a yes, because the driver starts in DialPad mode by the name alone. SpaceMice are found on USB: vendor 256f or the known 046d products.
 - `list_mice()`: a pointer has REL_X, REL_Y and REL_WHEEL; the same name is one `Mouse` with all its nodes. `Mouse.name` is the kernel's name including padding spaces and is what `mouse.device` stores; `label` is for people. `mouse_choices()` puts "Automatic" first and an unmatched stored value as "<value> (not connected)".
 - `suggest_modes()`: DialPad if found, else Touchpad for a touchpad, else Mouse-only for a mouse. A SpaceMouse is switched on when connected, but is only a note next to a touchpad, because the driver ignores it there. `spacemouse.ignored_beside_touchpad(status)` says the same for the running driver.
-- **`setup_done`**: `do_activate()` opens `SetupAssistant` while it is False. Applying or closing sets it, so the assistant never comes back by itself; the Driver page runs it again, starting from the current modes. After Apply the last page shows how to use the dial in the chosen modes, and the driver restarts only when `hardware.needs_restart()` says so.
-- **Pages that fit the hardware**: `_update_page_visibility()` hides Calibration unless DialPad mode is possible (the driver's `GetStatus()` wins over the configuration), SpaceMouse unless the mode is on, spacenavd's socket exists or a SpaceMouse is on USB, and Screen unless a screen is found or its settings differ from the defaults. The page being looked at is never hidden. *Show all pages* is stored in `app.json` (`load_app_settings()`), which the driver never reads.
+- **`setup_done`**: `do_activate()` opens `SetupAssistant` while it is False. Applying or closing sets it, so the assistant never comes back by itself; the Driver page runs it again, starting from the current modes. With an `unsure` touchpad it asks for the printed ring before the choice of modes (`_ask_about_ring()`). After Apply the last page shows how to use the dial in the chosen modes, the banner of a driver that does not run (`DriverWatch.another_banner()`) and, for a DialPad that is not in the table, *Calibrate now*; the driver restarts only when `hardware.needs_restart()` says so.
+- **Pages that fit the hardware**: `_update_page_visibility()` hides Calibration unless DialPad mode is possible (the driver's `GetStatus()` wins over the configuration), SpaceMouse unless the mode is on, spacenavd's socket exists or a SpaceMouse is on USB, and Screen unless a screen is found or its settings differ from the defaults. The page being looked at is never hidden. `app.json` (`load_app_settings()`), which the driver never reads, holds *Show all pages* and `ring_unanswered`: the assistant was closed before the question about the ring.
 - **Key capture**: `EvdevWatcher` reads the mouse's `/dev/input/event*` nodes, never grabs them and reports the first key exactly as the driver sees it; GTK events are then ignored except Esc. Without readable nodes the dialog's own key and button presses count: `gtk_key_name()` is the hardware keycode − 8, `gtk_button_name()` knows 2 middle, 8 side, 9 extra. Plain left and right clicks are refused with a hint.
 
 ## Pages
@@ -80,7 +83,7 @@ Without GTK and unit tested: `hardware.py`, `contexts.py`, `spacemouse.py`, `spa
 
 `diagnostics_report.build_report()`, also `python3 <program dir>/config_app/diagnostics_report.py`. The program never sends it. Rules:
 
-- INFO lines of the driver appear only when they start with an entry of `SAFE_INFO`; values in warnings and errors are hidden by `HIDDEN_VALUES`.
+- INFO lines of the driver appear only when they start with an entry of `SAFE_INFO`; values in warnings and errors, in the driver's status and in the reason why `config.json` is unusable are hidden by `HIDDEN_VALUES`.
 - The driver's stderr lines are read with `STDERR_LINE`, other stderr text only when `OWN_OUTPUT` says that Python or GLib wrote it, because programs the dial runs write to the same stderr.
 - When you reword a driver message, update them (`tests/test_diagnostics_report.py`). A new log line with an application, title or command needs a rule there.
 

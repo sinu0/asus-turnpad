@@ -11,8 +11,9 @@ Newline-delimited JSON objects, UTF-8, at most MAX_LINE bytes per line (a longer
 line ends the connection).
 
 Client to driver:
-  {"hello": {"app": "blender", "name": "Blender", "version": "5.2.0", "pid": 1234, "protocol": 1}}
-      first; the driver answers {"hello": {"protocol": 1}}
+  {"hello": {"app": "blender", "name": "Blender", "version": "5.2.0", "pid": 1234, "protocol": 1,
+             "addon": "1.0.2"}}
+      first (addon: the add-on's own version); the driver answers {"hello": {"protocol": 1}}
   {"commands": [{"id": "mesh.extrude_region_move", "title": "Extrude", "category": "Modeling",
                  "icon": "", "keys": "E", "modes": ["EDIT_MESH"]}, ...]}
       the catalog, at most MAX_COMMANDS entries (a longer one is ignored)
@@ -181,6 +182,7 @@ def clean_hello(values) -> dict | None:
         "app": app,
         "name": _text(values.get("name"), 100) or app,
         "version": _text(values.get("version"), 40),
+        "addon": _text(values.get("addon"), 20),
         "pid": pid if isinstance(pid, int) and not isinstance(pid, bool) else 0,
         "protocol": protocol if isinstance(protocol, int) and not isinstance(protocol, bool) else 0,
     }
@@ -416,7 +418,8 @@ class AppLink:
 
     def commands(self, app: str) -> dict:
         """What GetAppCommands answers for ``app`` (a link name or a desktop id):
-        {"app", "name", "version", "connected", "context", "commands": [...]}.
+        {"app", "name", "version", "connected", "context", "commands": [...]}, with
+        "addon" (the add-on's version, "" from one that does not tell it) while connected.
         Not connected: the last catalog seen, if any, with connected false."""
         with self._lock:
             matching = [c for c in self._clients if c.hello and (c.app == str(app).lower() or app_matches(c.app, app))]
@@ -425,7 +428,7 @@ class AppLink:
                 hello = client.hello
                 return {
                     "app": hello["app"], "name": hello["name"], "version": hello["version"], "connected": True,
-                    "context": dict(client.context), "commands": list(client.catalog_list),
+                    "addon": hello["addon"], "context": dict(client.context), "commands": list(client.catalog_list),
                 }
             for name, remembered in self._last_catalogs.items():
                 if name == str(app).lower() or app_matches(name, app):

@@ -6,7 +6,9 @@ import math
 from gi.repository import Adw, GLib, Gtk, Pango
 
 from config.labels import describe_macro, segment_icon
-from config.presets import pack_for_app, segment_color, variant_summary
+from config.presets import pack_for_app, profile_for_pack, segment_color, variant_summary
+from config_app import profile_list as pl
+from config_app.app_part import AppPart
 from config_app.context_dialogs import contexts_group
 from config_app.contexts import scope_position
 from config_app.kept_focus import kept_focus
@@ -19,6 +21,7 @@ from config_app.widgets import (
     _icon_image,
     _spin_row,
     _switch_row,
+    centred_square,
 )
 from overlay.gtk_icons import draw_icon
 from overlay.painter import (
@@ -34,7 +37,7 @@ from overlay.painter import (
 )
 
 
-class ActionsPage:
+class ActionsPage(AppPart):
     """Mixin of the settings app's Application (main.py), which holds the state."""
 
     @staticmethod
@@ -66,7 +69,7 @@ class ActionsPage:
         self._actions_heading.add_css_class("title-1")
         self._actions_heading.set_ellipsize(3)
         copy_box.append(self._actions_heading)
-        self._actions_subtitle = Gtk.Label(xalign=0, wrap=True)
+        self._actions_subtitle = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
         self._actions_subtitle.add_css_class("dim-label")
         copy_box.append(self._actions_subtitle)
 
@@ -155,8 +158,8 @@ class ActionsPage:
             self._profile_summary(profile)
             + (f" · {profile.app_id}" if profile.app_id else " · default profile")
         )
-        self._actions_box.append(self._profile_settings_group(profile))
         self._actions_box.append(self._functions_group(profile))
+        self._actions_box.append(self._profile_settings_group(profile))
         self._actions_box.append(contexts_group(self, profile))
         self._actions_box.append(self._profile_ai_group(profile))
         if self._dial_preview is not None:
@@ -374,7 +377,12 @@ class ActionsPage:
         if advanced and pack.advanced_look and not profile.overlay:
             profile.overlay = dict(pack.advanced_look)
         self._changed()
+        letters = pl.letters_text(True, self._keys_are_characters([profile_for_pack(pack, advanced)]))
         self._toast(f"Added the {'advanced' if advanced else 'basic'} {pack.name} functions")
+        if letters:  # Too long for a toast.
+            note = Adw.AlertDialog(heading=f"{pack.name} functions on your keyboard", body=letters)
+            note.add_response("close", "Close")
+            note.present(self._window)
 
     def _preview_segments(self, profile):
         if profile is None:
@@ -404,15 +412,10 @@ class ActionsPage:
             title=self._preview_title or "", profile=profile.name,
         )
 
-    @staticmethod
-    def _preview_square(width, height):
-        size = min(width, height)
-        return (width - size) / 2, (height - size) / 2, size
-
     def _draw_dial_preview(self, _area, cr, width, height):
         view = self._preview_view(self._current_profile())
         if view is not None:
-            paint_dial(cr, view, *self._preview_square(width, height), draw_icon=draw_icon)
+            paint_dial(cr, view, *centred_square(width, height), draw_icon=draw_icon)
 
     def _on_preview_clicked(self, _gesture, _count, x, y):
         profile = self._current_profile()
@@ -420,7 +423,7 @@ class ActionsPage:
         view = self._preview_view(profile)
         if view is None or not segments:
             return
-        left, top, size = self._preview_square(self._dial_preview.get_width(), self._dial_preview.get_height())
+        left, top, size = centred_square(self._dial_preview.get_width(), self._dial_preview.get_height())
         if profile.mode == "single":
             if math.hypot(x - left - size / 2, y - top - size / 2) <= size / 2:
                 self._show_function_editor(profile, segments[0])

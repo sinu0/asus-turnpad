@@ -470,6 +470,15 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("last time", sx.describe_catalog(sx.parse_catalog(json.dumps(offline))))
         self.assertIn("No command list yet", sx.describe_catalog(sx.Catalog()))
 
+    def test_an_old_addon_is_told_from_the_one_turnpad_has(self):
+        def line(**addon):
+            return sx.describe_catalog(sx.parse_catalog(json.dumps({**json.loads(CATALOG), **addon})), "1.0.2")
+
+        self.assertNotIn("install it again", line(addon="1.0.2"))
+        self.assertIn("(1.0.2): install it again", line(addon="1.0.1"))
+        self.assertIn("install it again", line(addon=""))    # an add-on that does not tell its version yet
+        self.assertNotIn("install it again", line())         # a driver that does not pass it on yet
+
     def test_the_application_asked_for(self):
         self.assertEqual(sx.app_name_for(Profile(name="B", app_id="org.blender.Blender.desktop")), "org.blender.Blender.desktop")
         self.assertEqual(sx.app_name_for(Profile(name="All", app_id=None)), "")

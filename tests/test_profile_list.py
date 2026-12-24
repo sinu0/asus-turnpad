@@ -59,6 +59,21 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(pl.with_imported(self.local, [new, mine], mine), [mine, self.default, new])
         self.assertEqual(self.local, [self.default, *self.krita])
 
+    def test_undo_keeps_what_was_done_since(self):
+        new, later = profile("Mine", "krita.desktop", "New"), profile("Later", "later.desktop")
+        imported = pl.with_imported(self.local, [new])
+        self.assertEqual(pl.without_change(imported, self.local, imported), self.local)
+        # One profile added and the default one removed after the import.
+        self.assertEqual(pl.without_change([new, later], self.local, imported), [*self.krita, later])
+        # A copy of a profile is equal to it, but another one.
+        copied = profile("Mine", "krita.desktop", "New")
+        self.assertIs(pl.without_change([new, copied], [], [new])[0], copied)
+
+    def test_says_when_letters_mean_another_key(self):
+        self.assertEqual((pl.letters_text(True, True), pl.letters_text(False, False)), ("", ""))
+        self.assertIn("“Letters follow the keyboard layout” (Behaviour page) is off", pl.letters_text(True, False))
+        self.assertIn("by their place", pl.letters_text(False, True))
+
     def test_says_what_it_replaces(self):
         text = pl.import_text(self.local, [profile("Mine", "krita.desktop", "New", "Zoom"), profile("Fake\n• Default", None)])
         self.assertEqual(text.splitlines(), [

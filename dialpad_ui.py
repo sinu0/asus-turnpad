@@ -12,7 +12,10 @@ import logging
 import signal
 import math
 
-from config.identity import SLUG, socket_path
+from gi.repository import Gio
+
+from config.dial_spec import SPEC
+from config.identity import DBUS_NAME, SLUG, socket_path
 from desktop.xauthority import newest_xauth_file
 
 # SDDM names the X authority file anew at each login (/tmp/xauth_XXXXXX), the
@@ -61,12 +64,17 @@ class FloatingWindow(QWidget):
     def __init__(self):
         super().__init__()
 
-        self.setWindowFlags(Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus)
+        self.setWindowFlags(Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
+                            | Qt.WindowTransparentForInput)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setFixedSize(BOX_WIDTH, BOX_HEIGHT)
 
-        self.drag_enabled = False
-        self.drag_position = None
+        # Clicks go through it, so it cannot be dragged: low on the screen, like the other dials.
+        screen = self.screen().availableGeometry()
+        self.move(screen.center().x() - BOX_WIDTH // 2, screen.bottom() - BOX_HEIGHT - 40)
+
+        self.idle = QTimer(singleShot=True, interval=SPEC["appearance"]["hide_delay_ms"])
+        self.idle.timeout.connect(self.hide)
 
         self.sock = None
         self.listen()
@@ -77,6 +85,7 @@ class FloatingWindow(QWidget):
 
         self.buffer = ""
         self.enabled = False
+        self.touching = False
         self.title = ""
         self.icons = []
         self.titles = []
@@ -86,26 +95,19 @@ class FloatingWindow(QWidget):
         self.unit = None
         self.value_show_only_progress = True
 
-    def mouseDoubleClickEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self.drag_enabled = not self.drag_enabled
+    def update_visibility(self, was_enabled):
+        """Shown while touched and a moment longer, like the other dials."""
+        self.idle.stop()
+        if not self.enabled:
+            self.hide()
+        elif self.touching or not was_enabled:
+            self.show()
+        if not self.touching:
+            self.idle.start()
 
-            if self.drag_enabled:
-                self.drag_position = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            else:
-                self.drag_position = None
-
-            event.accept()
-
-    def mousePressEvent(self, event):
-        if self.drag_enabled and event.button() == Qt.LeftButton:
-            self.drag_position = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            event.accept()
-
-    def mouseMoveEvent(self, event):
-        if self.drag_enabled and self.drag_position is not None:
-            self.move(event.globalPosition().toPoint() - self.drag_position)
-            event.accept()
+    def driver_gone(self):
+        self.enabled = self.touching = False
+        self.update_visibility(True)
 
     def listen(self):
         if self.sock is not None:
@@ -140,15 +142,11 @@ class FloatingWindow(QWidget):
             try:
                 obj = json.loads(chunk)
                 log.debug(obj)
-                enabled = obj.get("enabled", None)
-
-                if enabled is not None:
-                    self.enabled = enabled
-
-                    if self.enabled:
-                        self.show()
-                    else:
-                        self.hide()
+                if "enabled" in obj or "touching" in obj:
+                    was_enabled = self.enabled
+                    self.enabled = obj.get("enabled", self.enabled)
+                    self.touching = bool(self.enabled and obj.get("touching", self.touching))
+                    self.update_visibility(was_enabled)
 
                 # Partial updates (for example {"touching": true}) must not
                 # reset the menu or the value.
@@ -497,6 +495,9 @@ def signal_handler(sig, frame):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     window = FloatingWindow()
+    # A driver that is killed says nothing; its name on the bus goes.
+    Gio.bus_watch_name(Gio.BusType.SESSION, DBUS_NAME, Gio.BusNameWatcherFlags.NONE, None,
+                       lambda *_: window.driver_gone())
 
     try:
         signal.signal(signal.SIGINT, lambda sig, frame: app.quit())

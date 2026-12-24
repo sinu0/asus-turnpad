@@ -20,7 +20,7 @@ source install_security_check.sh
 if [ -d /usr/share/asus-turnpad ]; then
     echo "Turnpad is installed as a package (/usr/share/asus-turnpad)."
     echo "Update it with your package manager, or remove it first:"
-    echo "  Arch: sudo pacman -R asus-turnpad-git"
+    echo "  Arch: sudo pacman -R asus-turnpad-git (or asus-turnpad)"
     echo "  Debian, Ubuntu: sudo apt remove asus-turnpad"
     echo "  Fedora: sudo dnf remove asus-turnpad"
     exit 1
@@ -70,6 +70,8 @@ set -o pipefail
     # shellcheck disable=SC2086 # lists of package names
     if [ -z "$PACKAGE_MANAGER" ]; then
         echo "WARNING: Not detected package manager. Driver may not work properly because required packages have not been installed. Please create an issue (https://github.com/sinu0/asus-turnpad/issues)."
+        # Before anything changes, the user's groups included.
+        "$PYTHON" -c "import libevdev, gi, cairo" || PACKAGES_FAILED=1
     elif [ "$PACKAGE_MANAGER" == "rpm-ostree" ]; then
         # Layered packages only work after a reboot, so everything goes in
         # one layer, the journal library of install_service.sh included.
@@ -159,7 +161,7 @@ set -o pipefail
     sudo install -m 644 -t "$INSTALL_DIR_PATH/overlay" overlay/*.py
     sudo install -m 644 -t "$INSTALL_DIR_PATH/screen" screen/*.py
     # The Blender add-on (the settings app builds its zip from here).
-    sudo install -m 644 -t "$INSTALL_DIR_PATH/integrations/blender/turnpad" integrations/blender/turnpad/*.py integrations/blender/turnpad/*.toml
+    sudo install -m 644 -t "$INSTALL_DIR_PATH/integrations/blender/turnpad" integrations/blender/turnpad/*.py integrations/blender/turnpad/*.toml integrations/blender/turnpad/LICENSE
     sudo install -m 644 config_app/*.py config_app/icon.svg config_app/style.css "config_app/$APP_ID.desktop" "$INSTALL_DIR_PATH/config_app/"
     sudo chmod 755 "$INSTALL_DIR_PATH/config_app/main.py"
     sudo install -m 644 gnome/extension/extension.js gnome/extension/dial.js gnome/extension/dial_spec.json gnome/extension/layers.js gnome/extension/skins.json gnome/extension/metadata.json gnome/extension/stylesheet.css "$INSTALL_DIR_PATH/gnome/extension/"

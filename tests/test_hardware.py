@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from config.schema import _default_config  # noqa: E402
+from config.schema import MouseConfig, _default_config  # noqa: E402
 from config_app import hardware as hw  # noqa: E402
 from test_mouse_dial import DEVICES, OWN_DEVICE  # noqa: E402
 
@@ -159,6 +159,24 @@ class KeyNamesTest(unittest.TestCase):
         self.assertIs(hw.key_available(DEVICES, "Plain Mouse", "KEY_F13"), False)
         self.assertIsNone(hw.key_available(DEVICES, "", "KEY_NOPE"))
 
+    def test_mouse_only_mode_starts_with_a_button_the_mouse_has(self):
+        side = DEVICES.split("\n\n")[3]
+        extra, plain = side.replace("KEY=1f0000", "KEY=170000"), side.replace("KEY=1f0000", "KEY=70000")
+        self.assertEqual(hw.key_to_start_with(DEVICES, MouseConfig(device="G604"), first_time=True), "BTN_SIDE")
+        self.assertEqual(hw.key_to_start_with(DEVICES, MouseConfig(toggle_key="KEY_3"), first_time=True), "KEY_3")
+        for text, mouse, lacks, start in (
+            (side, MouseConfig(), True, "BTN_SIDE"),
+            (extra, MouseConfig(), True, "BTN_EXTRA"),
+            # Nothing to spare, a key somebody chose, and a mouse that sends F13.
+            (plain, MouseConfig(), True, "KEY_F13"),
+            (side, MouseConfig(toggle_key="KEY_3"), True, "KEY_3"),
+            (DEVICES, MouseConfig(device="G604"), False, "KEY_F13"),
+            # Not plugged in: nothing is known about it.
+            (side, MouseConfig(device="Razer"), False, "KEY_F13"),
+        ):
+            with self.subTest(text=text, mouse=mouse):
+                self.assertEqual((hw.lacks_key(text, mouse), hw.key_to_start_with(text, mouse)), (lacks, start))
+
 
 class DetectTest(unittest.TestCase):
     def test_the_knob_is_the_dial_and_needs_no_calibration(self):
@@ -195,11 +213,35 @@ class DetectTest(unittest.TestCase):
         self.assertEqual(found.touchpads, ())
         self.assertEqual(hw.suggest_modes(found).main, hw.MODE_DIALPAD)
 
-    def test_an_unlisted_asus_touchpad_is_a_dialpad_to_calibrate(self):
-        found = self.detect(TOUCHPAD_ASUS, product="Other", vendor="ASUSTeK COMPUTER INC.", table_rows=[])
-        self.assertTrue(found.dialpad)
-        self.assertEqual(found.layout, "")
-        self.assertIn("Calibration", hw.findings(found)[0].detail)
+    def test_only_the_user_knows_whether_an_unlisted_asus_laptop_has_a_ring(self):
+        name = "ASCF1A00:00 2808:0220 Touchpad"
+        # A driver that runs in its default mode proves nothing.
+        running = {"touchpad": name, "emulation": False, "mouse": False}
+
+        def detect(ring):
+            return self.detect(TOUCHPAD_ASUS, product="Other", vendor="ASUSTeK COMPUTER INC.", table_rows=[],
+                               status=running, ring=ring)
+
+        found = detect(None)
+        self.assertEqual((found.dialpad, found.unsure, found.touchpads), ("", name, (name,)))
+        self.assertFalse(hw.findings(found)[0].found)
+        self.assertNotEqual(hw.suggest_modes(found).main, hw.MODE_DIALPAD)
+        ring, plain = hw.with_ring(found, True), hw.with_ring(found, False)
+        self.assertEqual((ring.dialpad, ring.unsure, ring.touchpads, ring.layout), (name, "", (), ""))
+        self.assertEqual(hw.suggest_modes(ring).main, hw.MODE_DIALPAD)
+        self.assertIn("Calibration", hw.findings(ring)[0].detail)
+        self.assertEqual((plain.dialpad, plain.unsure, hw.suggest_modes(plain).main), ("", "", hw.MODE_TOUCHPAD))
+        # Answered before: nothing is asked again.
+        self.assertEqual((detect(True), detect(False)), (ring, plain))
+
+    def test_the_mode_after_the_setup_is_the_answer_about_the_ring(self):
+        config, settings = _default_config(), dict(hw.APP_SETTINGS_DEFAULTS)
+        self.assertIsNone(hw.ring_answer(config, settings))
+        config.setup_done = True
+        self.assertIs(hw.ring_answer(config, settings), True)
+        self.assertIsNone(hw.ring_answer(config, {**settings, "ring_unanswered": True}))
+        config.emulation.enabled = True
+        self.assertIs(hw.ring_answer(config, settings), False)
 
     def test_an_elan_touchpad_of_another_make_is_a_plain_touchpad(self):
         found = self.detect(TOUCHPAD_ELAN, vendor="Lenovo", table_rows=[])
@@ -207,13 +249,15 @@ class DetectTest(unittest.TestCase):
         self.assertEqual(found.touchpads, ("ELAN1200:00 04F3:3000 Touchpad",))
         self.assertEqual(hw.suggest_modes(found).main, hw.MODE_TOUCHPAD)
 
-    def test_the_drivers_report_makes_a_dialpad(self):
+    def test_the_drivers_report_makes_a_dialpad_once_the_user_chose_the_mode(self):
         status = {"touchpad": "ELAN1200:00 04F3:3000 Touchpad", "emulation": False, "mouse": False}
-        found = self.detect(TOUCHPAD_ELAN, vendor="Lenovo", table_rows=[], status=status)
+        found = self.detect(TOUCHPAD_ELAN, vendor="Lenovo", table_rows=[], status=status, ring=True)
         self.assertEqual(found.dialpad, "ELAN1200:00 04F3:3000 Touchpad")
         self.assertEqual(found.touchpads, ())
-        emulated = self.detect(TOUCHPAD_ELAN, vendor="Lenovo", table_rows=[], status={**status, "emulation": True})
-        self.assertEqual(emulated.dialpad, "")
+        for other in ({"status": status}, {"status": {**status, "emulation": True}, "ring": True}):
+            with self.subTest(other=other):
+                found = self.detect(TOUCHPAD_ELAN, vendor="Lenovo", table_rows=[], **other)
+                self.assertEqual((found.dialpad, found.unsure), ("", ""))
 
     def test_a_game_controllers_touchpad_is_not_suggested(self):
         pad = TOUCHPAD_PLAIN.replace("SYNA8004:00 06CB:CD8B", "Sony Interactive Entertainment DualSense Wireless Controller")
@@ -395,16 +439,16 @@ class AppSettingsTest(unittest.TestCase):
     def test_round_trip_and_defaults(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sub" / "app.json"
-            self.assertEqual(hw.load_app_settings(path), {"show_all_pages": False})
+            self.assertEqual(hw.load_app_settings(path), hw.APP_SETTINGS_DEFAULTS)
             self.assertTrue(hw.save_app_settings({"show_all_pages": True}, path))
-            self.assertEqual(hw.load_app_settings(path), {"show_all_pages": True})
+            self.assertEqual(hw.load_app_settings(path), {**hw.APP_SETTINGS_DEFAULTS, "show_all_pages": True})
 
     def test_bad_files_give_defaults(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "app.json"
             for text in ("{", "[]", '{"show_all_pages": "yes"}'):
                 path.write_text(text)
-                self.assertEqual(hw.load_app_settings(path), {"show_all_pages": False})
+                self.assertEqual(hw.load_app_settings(path), hw.APP_SETTINGS_DEFAULTS)
 
     def test_unwritable_place(self):
         self.assertFalse(hw.save_app_settings({}, "/proc/nope/app.json"))

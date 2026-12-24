@@ -228,6 +228,33 @@ class ControlTest(DriverCase):
         shortcuts[META_KEY]["spacemouse_buttons"] = {"1": SpaceMouseButton(press=SpaceMouseAction("none"))}
         self.assertFalse(self.control("button:1"))
 
+    def test_nothing_runs_behind_the_lock_screen(self):
+        ran = []
+        self.replace(spacemouse, run_spacemouse_action=ran.append)
+        for name in ("tap_center", "go_back", "rotate_dial", "enter_named_function", "open_group_list"):
+            self.replace(dial, **{name: lambda *_args, **_kwargs: ran.append(True)})
+        set_state(session_away=True, dialpad=True)
+        for command in ("button:1", "select", "back", "function:1", "toggle"):
+            self.assertTrue(self.control(command), command)
+            self.process()
+        self.assertEqual((ran, self.toggles), ([], []))
+        self.control("dial-off")
+        self.process()
+        self.assertEqual(self.toggles, [True])
+        state.session_away = False
+        self.control("button:1")
+        self.process()
+        self.assertEqual(len(ran), 1)
+
+    def test_a_dial_used_from_another_program_does_not_go_off(self):
+        self.replace(dial, rotate_dial=lambda _direction: None)
+        set_state(dialpad=True, last_event_time=self.clock[0], disable_due_inactivity_time=120)
+        for _ in range(3):
+            self.clock[0] += 100
+            self.control("rotate:1")
+            self.process()
+            self.assertFalse(updates.dial_is_idle())
+
     def test_a_failing_command_does_not_stop_the_others(self):
         calls = []
 

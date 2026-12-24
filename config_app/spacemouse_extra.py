@@ -206,13 +206,13 @@ def rename_function(profile, old, segment):
 # --- the button of a scope and layer ----------------------------------------------
 
 
-def current_binding(config, profile, layer, index):
+def current_binding(config, profile, layer, index, device=""):
     """(button, source) in force for ``index`` in the scope with ``layer`` selected
     (None = the base map). Source: "profile" / "global" for the base map,
     "layer" (the scope's own layer map), "inherited-layer" (one below it, see
     layers_below()), "base" (a layer button that does not
     bind: the base binding stays), or None (nothing is bound)."""
-    button, source = sm.binding(config, profile, index)
+    button, source = sm.binding(config, profile, index, device)
     if layer is None:
         return button, source
     source = "base" if button is not None and (button.press is not None or button.hold is not None) else None
@@ -241,24 +241,24 @@ def own_source(profile, layer):
     return "global" if profile is None else "profile"
 
 
-def owns(config, profile, layer, index):
+def owns(config, profile, layer, index, device=""):
     """Whether the edited map has actions of its own for ``index``."""
-    return current_binding(config, profile, layer, index)[1] == own_source(profile, layer)
+    return current_binding(config, profile, layer, index, device)[1] == own_source(profile, layer)
 
 
-def edited_map(config, profile, layer):
+def edited_map(config, profile, layer, device=""):
     """The map a binding is stored in: the global base map (the defaults are
     stored with the first edit), a profile's, or a layer's (made when missing)."""
     if layer is not None:
         return scope_layers(config, profile).setdefault(layer, {})
     if profile is None:
-        return sm.editable_global(config)
+        return sm.editable_global(config, device)
     return profile.spacemouse_buttons
 
 
-def store_binding(config, profile, layer, index, button):
+def store_binding(config, profile, layer, index, button, device=""):
     """Save ``button`` for ``index`` in the edited map."""
-    buttons = edited_map(config, profile, layer)
+    buttons = edited_map(config, profile, layer, device)
     if layer is None and profile is None:
         sm.store_global(buttons, index, button)
     else:
@@ -272,12 +272,12 @@ def drop_binding(config, profile, layer, index):
     edited_map(config, profile, layer).pop(str(index), None)
 
 
-def row_info(config, profile, layer, key_row, titles=None):
+def row_info(config, profile, layer, key_row, titles=None, device=""):
     """(text, tooltip, dim) of a key's row in the button list under the scope and layer."""
     own = own_source(profile, layer)
     parts, details, dim, inherited = [], [], True, set()
     for position, index in enumerate(key_row.indexes):
-        button, source = current_binding(config, profile, layer, index)
+        button, source = current_binding(config, profile, layer, index, device)
         text = sm.describe_button(button, titles=titles)
         plain = sm.describe_button(button, use_label=False, titles=titles)
         if key_row.dual:
@@ -297,9 +297,9 @@ def row_info(config, profile, layer, key_row, titles=None):
     return text, tooltip, dim
 
 
-def all_maps(config):
+def all_maps(config, device=""):
     """Every button map, for the key list to know which raw indexes are bound."""
-    maps = [sm.global_buttons(config), *config.spacemouse.layers.values()]
+    maps = [sm.global_buttons(config, device), *config.spacemouse.layers.values()]
     for item in config.profiles:
         maps.append(item.spacemouse_buttons)
         maps.extend(item.spacemouse_layers.values())
@@ -413,6 +413,8 @@ class Catalog:
     version: str = ""
     connected: bool = False
     commands: tuple = ()
+    # The add-on's own version: "" from one that does not tell it, None when nobody says.
+    addon: str | None = None
 
     @property
     def known(self):
@@ -453,6 +455,7 @@ def parse_catalog(text):
     return Catalog(
         app=str(data.get("app") or ""), name=str(data.get("name") or ""), version=str(data.get("version") or ""),
         connected=bool(data.get("connected")), commands=tuple(commands),
+        addon=str(data["addon"]) if "addon" in data else None,
     )
 
 
@@ -484,12 +487,16 @@ def fallback_keys(command):
     return keys if keys and not unknown else None
 
 
-def describe_catalog(catalog):
-    """The status line of an application's command list."""
+def describe_catalog(catalog, shipped=""):
+    """The status line of an application's command list. ``shipped``: the version
+    of the add-on that Turnpad would install."""
     name = catalog.name or "the application"
     if catalog.connected:
         version = f" {catalog.version}" if catalog.version else ""
-        return f"Connected to {name}{version} · {len(catalog.commands)} commands"
+        text = f"Connected to {name}{version} · {len(catalog.commands)} commands"
+        if shipped and catalog.addon is not None and catalog.addon != shipped:
+            text += f" · {name} runs another version of the add-on than this Turnpad has ({shipped}): install it again"
+        return text
     if catalog.commands:
         return f"{name} is not running with the add-on now · the list of the last time ({len(catalog.commands)} commands)"
     return "No command list yet: it appears when the application has run with its add-on connected"

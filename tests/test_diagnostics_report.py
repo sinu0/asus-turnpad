@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from config import identity  # noqa: E402
-from config.schema import _default_config, _encoder  # noqa: E402
+from config.schema import ConfigError, _default_config, _encoder, config_from_text  # noqa: E402
 from config_app import diagnostics_report as report  # noqa: E402
 from config_app import hardware as hw  # noqa: E402
 
@@ -138,6 +138,32 @@ class ReportTest(unittest.TestCase):
                         "ee:0c", "ee_0c", "example.org", "key_s", "k120", "/home/"):
             with self.subTest(private=private):
                 self.assertNotIn(private, text)
+
+    def test_an_unusable_config_names_no_profile(self):
+        for value in ("future", "Call › Alice", {"Secret": "Alice"}, "Bob's \"Alice\"", None):
+            data = _encoder(_default_config())
+            data["profiles"][0].update(name="Tax › Fraud's\nApp")
+            data["profiles"][0]["segments"][0].update(title="Call Bob", macro_cw=[{"type": value}])
+            if not isinstance(value, str):  # no step at all, a step without a type
+                data["profiles"][0]["segments"][0]["macro_cw"] = [str(value) if value else {}]
+            config_text = json.dumps(data)
+            with self.assertRaises(ConfigError) as caught:
+                config_from_text(config_text)
+            error = str(caught.exception)
+            self.assertIn("Fraud", error)
+            journal = "\n".join((
+                entry(f"Failed to load config.json, using the default functions: {error}", 3),
+                entry(f"config.json not applied, keeping the running configuration: {error}", 4),
+                *stderr(f"Traceback (most recent call last):\nconfig.schema.ConfigError: {error}"),
+            ))
+            text = build(config_text=config_text, status={"enabled": True, "config_error": error},
+                         run=lambda *argv: journal if argv[0] == "journalctl" else run(*argv))
+            with self.subTest(value=value):
+                self.assertGreaterEqual(text.count("unreadable value: <hidden>"), 4)
+                for private in ("Tax", "Fraud", "Bob", "Alice", "Secret", "future"):
+                    self.assertNotIn(private, text)
+        # The driver's dictionaries are keyed by titles: a KeyError is one as text.
+        self.assertIn("config_error: <hidden>\n", build(status={"config_error": str(KeyError("Call Bob"))}))
 
     def test_common_words_as_names_keep_the_report_readable(self):
         # The user "asus" (WORDS): the word is part of what the report is about.

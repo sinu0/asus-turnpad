@@ -137,15 +137,18 @@ def _page_sidebar(stack):
     return sidebar
 
 
-def _spin_row(title, subtitle, value, minimum, maximum, step, digits, changed):
-    row = Adw.SpinRow.new_with_range(minimum, maximum, step)
-    row.set_use_markup(False)
+def _spin_row(title, subtitle, value, minimum, maximum, step, digits, changed=None):
+    row = Adw.SpinRow(
+        # Libadwaita 1.10 hides the row and the number in it from screen readers without a role.
+        accessible_role=Gtk.AccessibleRole.GROUP, use_markup=False, digits=digits,
+        adjustment=Gtk.Adjustment(lower=minimum, upper=maximum, step_increment=step, page_increment=10 * step),
+    )
     row.set_title(title)
     if subtitle:
         row.set_subtitle(subtitle)
-    row.set_digits(digits)
     row.set_value(value)
-    row.connect("notify::value", lambda row, _param: changed(row.get_value()))
+    if changed is not None:
+        row.connect("notify::value", lambda row, _param: changed(row.get_value()))
     return row
 
 
@@ -199,3 +202,9 @@ def _colour_swatch(colour, size=14):
 
     area.set_draw_func(draw)
     return area
+
+
+def centred_square(width, height) -> tuple[float, float, float]:
+    """x, y and size of the largest square in the middle of an area."""
+    size = min(width, height)
+    return (width - size) / 2, (height - size) / 2, size

@@ -1,13 +1,15 @@
 """The Driver page: the driver's status, the modes of this computer, the setup
 assistant and exporting or importing all settings."""
 
+import copy
+import dataclasses
 import json
 import os
 import threading
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH
+from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH, SLUG
 from config.schema import (
     CONFIG_DIR,
     CONFIG_FILE,
@@ -21,17 +23,35 @@ from config.schema import (
 )
 from config_app import diagnostics_report, files
 from config_app import hardware as hw
+from config_app import profile_list as pl
 from config_app import screen_page as sp
 from config_app import spacemouse as sm
+from config_app.app_part import AppPart
 from config_app.device_dialogs import MousePicker, SetupAssistant
-from config_app.session_status import dial_state
+from config_app.session_status import SETUP_ADVICE, dial_state
 from config_app.widgets import _icon_button, _spin_row, _switch_row
 
-# Switches the dial on or off; for a keyboard shortcut.
-TOGGLE_COMMAND = f"gdbus call --session --dest {DBUS_NAME} --object-path {DBUS_PATH} --method {DBUS_INTERFACE}.Toggle"
+
+def without_import(now, imported, previous):
+    """``now`` with what an import changed as it was before; what was changed since then stays."""
+    if now == imported:
+        return previous
+    if not dataclasses.is_dataclass(now):
+        return now
+    result = copy.copy(now)
+    for name in vars(now):
+        setattr(result, name, without_import(*(getattr(settings, name) for settings in (now, imported, previous))))
+    return result
 
 
-class DriverPage:
+def toggle_command():
+    """Switches the dial on or off; for a keyboard shortcut."""
+    if GLib.find_program_in_path(SLUG):
+        return f"{SLUG} toggle"
+    return f"gdbus call --session --dest {DBUS_NAME} --object-path {DBUS_PATH} --method {DBUS_INTERFACE}.Toggle"
+
+
+class DriverPage(AppPart):
     """Mixin of the settings app's Application (main.py), which holds the state."""
 
     def _build_diagnostics_page(self):
@@ -178,7 +198,7 @@ class DriverPage:
             self._openers_group.set_visible(hw.two_openers(self.config))
 
     def _rescan_hardware(self):
-        self._found = hw.detect(status=self._driver_status)
+        self._found = hw.detect(status=self._driver_status, ring=hw.ring_answer(self.config, self._app_settings))
         self._update_page_visibility()
         return self._found
 
@@ -190,6 +210,7 @@ class DriverPage:
         self._rescan_hardware()
         assistant = SetupAssistant(
             self.config, self._found, self._rescan_hardware, self._finish_setup, self._dismiss_setup, self._toast,
+            self._driver_watch.another_banner, lambda: self._view_stack.set_visible_child_name("calibration"),
         )
         self._setup_assistant = assistant
         assistant.present(self._window)
@@ -200,6 +221,7 @@ class DriverPage:
         hw.apply_modes(config, main, spacemouse)
         config.mouse.device, config.mouse.toggle_key = mouse.device, mouse.toggle_key
         config.setup_done = True
+        self._set_ring_unanswered(False)
         self._rebuild_page("diagnostics")
         self._rebuild_page("spacemouse")
         self._refresh_diagnostics()
@@ -213,7 +235,13 @@ class DriverPage:
         """The assistant was closed without applying: it does not come back by itself."""
         if self.config is not None and not self.config.setup_done:
             self.config.setup_done = True
+            self._set_ring_unanswered(True)
             self._schedule_save()
+
+    def _set_ring_unanswered(self, unanswered):
+        if self._app_settings.get("ring_unanswered", False) != unanswered:
+            self._app_settings["ring_unanswered"] = unanswered
+            hw.save_app_settings(self._app_settings)
 
     # --- All settings: export and import ---------------------------------------------------------
 
@@ -254,8 +282,19 @@ class DriverPage:
 
     def _apply_settings(self, merged):
         previous = self.config
+        # A profile the import does not change stays the same object: what is changed in it later is no import.
+        same = list(previous.profiles)
+        merged.profiles = [same.pop(same.index(new)) if new in same else new for new in merged.profiles]
         self._use_settings(merged)
-        self._toast("Imported the settings", undo=lambda: self._use_settings(previous))
+        imported, before, after = copy.deepcopy(merged), list(previous.profiles), list(merged.profiles)
+
+        def undo():
+            config = without_import(self.config, imported, previous)
+            if config is not previous:
+                config.profiles = pl.without_change(self.config.profiles, before, after)
+            self._use_settings(config)
+
+        self._toast("Imported the settings", undo=undo)
 
     def _use_settings(self, config):
         before = portable_config(self.config)["spacemouse"]
@@ -316,7 +355,7 @@ class DriverPage:
         )
 
         def copy_command():
-            self._window.get_display().get_clipboard().set(TOGGLE_COMMAND)
+            self._window.get_display().get_clipboard().set(toggle_command())
             self._toast("Command copied; paste it into a custom shortcut")
 
         shortcut.add_suffix(_icon_button("edit-copy-symbolic", "Copy the command", copy_command))
@@ -346,6 +385,8 @@ class DriverPage:
                 row.set_sensitive(active)
             if mouse.enabled != active:
                 mouse.enabled = active
+                if active:
+                    self._mouse_picker.suggest_key()
                 self._update_openers_hint()
                 # The driver opens its devices at start.
                 self._restart_driver()
@@ -383,9 +424,9 @@ class DriverPage:
         tip = Adw.ActionRow(
             title="Which key?",
             subtitle=(
-                "The key must come from the mouse itself: map a side button to F13 with Piper (Logitech G "
-                "series) or the mouse's own software. A key the desktop knows (like 3) also types while "
-                "the dial is off."
+                "It must come from the mouse itself. Switching the dial on, a side button still does its own "
+                "work too: it goes back in a browser. F13 does nothing else: map the button to it with Piper "
+                "(Logitech G series) or the mouse's own software."
             ),
         )
         tip.set_subtitle_lines(0)
@@ -401,8 +442,8 @@ class DriverPage:
         if isinstance(error, GLib.Error) and not error.matches(Gio.dbus_error_quark(), Gio.DBusError.SERVICE_UNKNOWN):
             text = f"No answer: {error.message}"
         else:
-            text = ("Not running. After installing a package run asus-turnpad-setup in a terminal once, then log out "
-                    "and in. If the driver stops again, the diagnostic report below has its messages.")
+            text = (f"Not running. Does it not start? {SETUP_ADVICE} "
+                    "The diagnostic report below has the driver's messages.")
         self._diagnostics_rows["service"].set_subtitle(text)
         self._driver_status = None
         self._update_page_visibility()

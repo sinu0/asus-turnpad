@@ -28,20 +28,14 @@ while (( $# )); do
     esac
 done
 
-if [[ $(git -C "$SRC" rev-parse --is-shallow-repository) == true ]]; then
-    echo "This clone is shallow: the version counts all commits and would be too low. Run: git fetch --unshallow" >&2
-    exit 1
-fi
+# Refuses a shallow clone. For --worktree the commit is HEAD's.
+BASE=$(git -C "$SRC" rev-parse "$REV^{commit}")
+[[ -n $DIRTY ]] && BASE=$(git -C "$SRC" rev-parse HEAD)
+VERSION=$(bash "$SRC/packaging/version.sh" "$BASE")$DIRTY
 
 for tool in rpmbuild git; do
     command -v "$tool" >/dev/null || { echo "$tool is missing: sudo dnf install rpm-build python3-devel systemd-rpm-macros desktop-file-utils git"; exit 1; }
 done
-
-# Like the Arch package's pkgver (r<commits>.<hash>), after "0." so it sorts
-# below real version numbers. For --worktree the commit is HEAD's.
-BASE=$(git -C "$SRC" rev-parse "$REV^{commit}")
-[[ -n $DIRTY ]] && BASE=$(git -C "$SRC" rev-parse HEAD)
-VERSION="0.r$(git -C "$SRC" rev-list --count "$BASE").$(git -C "$SRC" rev-parse --short=7 "$BASE")$DIRTY"
 
 BUILD=$(mktemp -d)
 trap 'rm -rf "$BUILD"' EXIT

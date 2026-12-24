@@ -858,8 +858,13 @@ class DialFrontend:
         if json.dumps(self._look()) != self._look_key:
             self._apply_geometry()
             self.visibility.look_changed()
-        self.layers.update()
-        self._update_pill()
+        self._redraw()
+
+    def _redraw(self) -> None:
+        """Switched off, the dial fades with its last picture (_redraw() in extension.js)."""
+        if self.state["enabled"]:
+            self.layers.update()
+            self._update_pill()
         self._update_submenu()
 
     def _on_overlay_details(self, _bus, _sender, _path, _interface, _signal, parameters) -> None:
@@ -869,6 +874,4 @@ class DialFrontend:
         was_enabled, was_touching = self.state["enabled"], self.state["touching"]
         look.apply_overlay_state(self.state, parameters.unpack())
         self.visibility.update(was_enabled, was_touching)
-        self.layers.update()
-        self._update_pill()
-        self._update_submenu()
+        self._redraw()

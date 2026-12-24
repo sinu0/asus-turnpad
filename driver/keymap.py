@@ -399,6 +399,16 @@ def wl_keyboard_keymap_handler(keyboard, format_, fd, size):
     wl_load_keymap_state()
 
 
+def wl_seat_capabilities_handler(seat, capabilities):
+  # Asked for a keyboard it does not have, mutter 51 crashes and ends the session.
+  if not capabilities & WlSeat.capability.keyboard:
+    state.wayland_keyboards[seat] = None
+  elif state.wayland_keyboards.get(seat) is None:
+    keyboard = seat.get_keyboard()
+    keyboard.dispatcher["keymap"] = wl_keyboard_keymap_handler
+    state.wayland_keyboards[seat] = keyboard
+
+
 def wl_registry_handler(registry, id_, interface, version):
   log.debug(registry)
   log.debug(id_)
@@ -406,8 +416,8 @@ def wl_registry_handler(registry, id_, interface, version):
   log.debug(version)
   if interface == "wl_seat":
     seat = registry.bind(id_, WlSeat, version)
-    keyboard = seat.get_keyboard()
-    keyboard.dispatcher["keymap"] = wl_keyboard_keymap_handler
+    state.wayland_keyboards[seat] = None
+    seat.dispatcher["capabilities"] = wl_seat_capabilities_handler
 
 
 def load_keymap_listener_wayland():

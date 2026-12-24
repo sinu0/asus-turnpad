@@ -96,6 +96,34 @@ class X11WindowTest(unittest.TestCase):
         self.window.read_socket()
         self.assertEqual(self.window.title, "Zoom")
 
+    def test_it_shows_while_touched_and_a_moment_longer(self):
+        def state(**message):
+            self.send(**message)
+            self.window.read_socket()
+            return self.window.isVisible(), self.window.idle.isActive()
+
+        self.assertEqual(state(enabled=True), (True, True))
+        self.window.idle.timeout.emit()
+        self.assertEqual(state(touching=False), (False, True))
+        self.assertEqual(state(touching=True), (True, False))
+        self.assertEqual(state(title="Zoom"), (True, False))
+        self.assertEqual(state(touching=False), (True, True))
+        self.assertFalse(state(enabled=False)[0])
+
+    def test_it_hides_when_the_driver_goes(self):
+        self.send(enabled=True, touching=True)
+        self.window.read_socket()
+        self.assertTrue(self.window.isVisible())
+        self.window.driver_gone()
+        self.assertFalse(self.window.isVisible())
+        # The next driver starts without a touch.
+        self.send(enabled=True)
+        self.window.read_socket()
+        self.assertTrue(self.window.idle.isActive())
+
+    def test_clicks_go_through_it(self):
+        self.assertTrue(self.window.windowFlags() & dialpad_ui.Qt.WindowTransparentForInput)
+
 
 if __name__ == "__main__":
     unittest.main()

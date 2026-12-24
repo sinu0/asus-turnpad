@@ -14,6 +14,7 @@ ROWS = [
     {"Vendor ID": "04F3", "Product ID": "3101", "Base layout": "removedlayout", "Laptop": "Old C", "Event count": "99"},
 ]
 AVAILABLE = {"proartp16", "asusvivobook16x", "zenbookpro14"}
+SHIPPED = {path.stem for path in layout_detect.LAYOUTS.glob("*.py")}
 
 DEVICES = """I: Bus=0011 Vendor=0001 Product=0001 Version=ab83
 N: Name="AT Translated Set 2 keyboard"
@@ -24,12 +25,20 @@ P: Phys=i2c-ELAN1406:00
 """
 
 
+def table_rows():
+    with open(layout_detect.TABLE, newline="") as table:
+        return list(csv.DictReader(table))
+
+
 class LayoutDetectTest(unittest.TestCase):
-    def test_product_name_wins(self):
-        self.assertEqual(
-            layout_detect.choose_layout(ROWS, "ProArt PX13 HN7306WV_HN7306WV\n", [("04f3", "3101")], AVAILABLE),
-            "proartp16",
-        )
+    def test_the_laptop_decides_where_several_share_a_touchpad_or_its_id_is_new(self):
+        for name, touchpad, layout in (
+            ("Vivobook A\n", ("04f3", "3101"), "asusvivobook16x"),
+            ("ProArt PX13 HN7306WV_HN7306WV\n", ("1234", "5678"), "proartp16"),
+            ("ProArt PX13 HN7306WV_HN7306WV\n", ("04f3", "3101"), "zenbookpro14"),
+        ):
+            with self.subTest(name=name, touchpad=touchpad):
+                self.assertEqual(layout_detect.choose_layout(ROWS, name, [touchpad], AVAILABLE), layout)
 
     def test_touchpad_id_picks_the_most_reported_existing_layout(self):
         self.assertEqual(
@@ -44,18 +53,29 @@ class LayoutDetectTest(unittest.TestCase):
     def test_touchpads_from_proc(self):
         self.assertEqual(layout_detect.touchpad_ids(DEVICES), [("04f3", "3101")])
 
-    def test_shipped_table_names_only_shipped_layouts_or_none(self):
-        layouts = {name[:-3] for name in os.listdir(os.path.join(os.path.dirname(layout_detect.TABLE), "layouts")) if name.endswith(".py")}
-        with open(layout_detect.TABLE, newline="") as table:
-            rows = list(csv.DictReader(table))
+    def test_shipped_table_names_only_shipped_layouts(self):
+        layouts = SHIPPED
+        rows = table_rows()
         self.assertTrue(rows)
         self.assertIn(layout_detect.FALLBACK, layouts)
-        known = [row for row in rows if row.get("Base layout") in layouts]
-        self.assertGreater(len(known), len(rows) // 2)
+        self.assertEqual({row["Base layout"] for row in rows} - layouts, set())
+
+    def test_the_touchpad_of_a_proart_p16_picks_its_layout(self):
+        # The same models have either touchpad, with the ring at another place.
+        rows = table_rows()
+        for name in ("ProArt P16 H7606WV_H7606WV", "ProArt P16 H7606WW_H7606WW", "ProArt P16 H9999"):
+            with self.subTest(name=name):
+                self.assertEqual(layout_detect.choose_layout(rows, name, [("093A", "3014")], SHIPPED), "proartp16-3014")
+                self.assertEqual(layout_detect.choose_layout(rows, name, [("2808", "0234")], SHIPPED), "proartp16")
+
+    def test_laptops_without_a_printed_dial_are_not_listed(self):
+        for name, touchpad in (("ASUS Zenbook 14 UX3405CA_UX3405CA", ("093a", "300c")), ("Zenbook UX7602VI_UX7602VI", ("093a", "3f01")),
+                               ("ROG Strix G513RM_G513RM", ("04f3", "319a"))):
+            with self.subTest(name=name):
+                self.assertIsNone(layout_detect.choose_layout(table_rows(), name, [touchpad], SHIPPED))
 
     def test_zenbook_pro_14_gets_its_own_layout(self):
-        with open(layout_detect.TABLE, newline="") as table:
-            rows = list(csv.DictReader(table))
+        rows = table_rows()
         for name, touchpads in (("Zenbook UX6404VI_UX6404VI", []), ("Zenbook UX6404VV_UX6404VV", []), ("", [("04f3", "32a0")])):
             with self.subTest(name=name):
                 self.assertEqual(layout_detect.choose_layout(rows, name, touchpads, AVAILABLE), "zenbookpro14")

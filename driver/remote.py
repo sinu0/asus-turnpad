@@ -3,7 +3,7 @@
 import json
 import logging
 import threading
-from time import monotonic as time
+from time import monotonic as time, sleep
 
 import app_suggest
 from app_link import AppLink
@@ -18,6 +18,8 @@ from driver.state import state
 log = logging.getLogger(SLUG)
 
 PENDING_CONTROLS_MAX = 32
+# How often to ask whether the D-Bus service, which goes on trying by itself, runs by now.
+DBUS_POLL_SECONDS = 2
 # Longer application ids and window titles are cut: any program can send them.
 WINDOW_TEXT_MAX = 300
 
@@ -157,9 +159,10 @@ def init_dbus():
 
     def start_service():
         try:
-            if not service.start():
-                log.debug("DialPad D-Bus service is unavailable")
-                return
+            while not service.start():
+                if state.stop_threads:
+                    return
+                sleep(DBUS_POLL_SECONDS)
         except Exception:
             log.exception("Failed to start the DialPad D-Bus service")
             return

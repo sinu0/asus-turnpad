@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from config.identity import OVERLAY_SERVICE
-from config_app.session_status import LEGACY_DIAL_SERVICE, dial_state
+from config_app.session_status import LEGACY_DIAL_SERVICE, dial_state, is_set_up
 
 GNOME = {"XDG_CURRENT_DESKTOP": "ubuntu:GNOME", "XDG_SESSION_TYPE": "wayland"}
 KDE = {"XDG_CURRENT_DESKTOP": "KDE", "XDG_SESSION_TYPE": "wayland"}
@@ -46,6 +46,21 @@ class DialStateTest(unittest.TestCase):
         asked = []
         dial_state(lambda *command: asked.extend(command) or "", {**KDE, "XDG_SESSION_TYPE": "x11"})
         self.assertIn(LEGACY_DIAL_SERVICE, asked)
+
+
+class SetupTest(unittest.TestCase):
+    def test_the_driver_needs_the_group_and_an_enabled_service(self):
+        for output, in_group, expected in (
+            ("UnitFileState=enabled", True, True),
+            ("UnitFileState=enabled-runtime", True, True),
+            ("UnitFileState=enabled", False, False),
+            ("LoadState=loaded\nUnitFileState=disabled", True, False),
+            ("LoadState=not-found\nUnitFileState=", True, False),
+            # No systemd or no answer: nothing to claim.
+            ("", True, True),
+        ):
+            with self.subTest(output=output, in_group=in_group):
+                self.assertIs(is_set_up(lambda *_command, output=output: output, in_group), expected)
 
 
 if __name__ == "__main__":

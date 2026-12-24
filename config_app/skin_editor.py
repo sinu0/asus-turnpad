@@ -340,7 +340,7 @@ class SkinEditor(EditorDialog):
             "Changed colours get a reset button.",
         )
         # Palette key -> (its widget, the reset button, the opacity slider or None).
-        self._colours = {}
+        self._colours: dict[str, tuple] = {}
         self._syncing = False
         for key, label, help_text in PALETTE_KEYS:
             reset = _icon_button("edit-undo-symbolic", "Use the base skin's value", lambda key=key: self._reset_colour(key))
@@ -351,14 +351,14 @@ class SkinEditor(EditorDialog):
                 self._colours[key] = (row, reset, None)
             else:
                 row = Adw.ActionRow(title=label, subtitle=help_text)
-                button, alpha = self._colour_controls(key)
+                button, alpha = self._colour_controls(key, label)
                 for suffix in (reset, alpha, button):
                     row.add_suffix(suffix)
                 self._colours[key] = (button, reset, alpha)
             group.add(row)
         return group
 
-    def _colour_controls(self, key):
+    def _colour_controls(self, key, label):
         button = Gtk.ColorDialogButton.new(Gtk.ColorDialog(with_alpha=True))
         button.set_valign(Gtk.Align.CENTER)
         alpha = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
@@ -366,6 +366,8 @@ class SkinEditor(EditorDialog):
         alpha.set_valign(Gtk.Align.CENTER)
         alpha.set_draw_value(False)
         alpha.set_tooltip_text("Opacity")
+        button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        alpha.update_property([Gtk.AccessibleProperty.LABEL], [f"{label}, opacity"])
 
         def store(opacity):
             rgba = button.get_rgba()

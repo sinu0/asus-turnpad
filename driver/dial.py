@@ -54,6 +54,8 @@ def deactivate_dialpad(stay_enabled=False):
     # Discard any selected radial function before the next activation.
     reset_center()
 
+    # First, or the action thread could switch the light on again after this.
+    state.dialpad = False
     # lock
     hardware.send_value_to_touchpad("0x61")
     # deactivate
@@ -61,8 +63,6 @@ def deactivate_dialpad(stay_enabled=False):
 
     if not stay_enabled:
         config_file.config_set(config_file.CONFIG_ENABLED, False)
-
-    state.dialpad = False
 
     if state.emulation:
         hardware.set_emulated_dial_owns_touchpad(False)

@@ -1,5 +1,6 @@
 """Reading and replacing config.json: links, access rights, newer files, bad steps."""
 
+import dataclasses
 import json
 import os
 import stat
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from config import schema  # noqa: E402
 from config.schema import (  # noqa: E402
     CONFIG_VERSION,
     ConfigError,
@@ -25,6 +27,50 @@ from config.schema import (  # noqa: E402
     save_screen,
 )
 from screen import service  # noqa: E402
+
+
+# Every name config.json can hold in version 3.
+NAMES = {
+    "ActivationConfig": "activation_time coactivator_keys",
+    "BacklightConfig": "follow_keyboard level",
+    "DialPadConfig": "activation backlight device_name emulation geometry gesture mouse overlay profiles screen "
+                     "setup_done shortcuts_by_character spacemouse",
+    "EmulationConfig": "center_size corner enabled",
+    "GestureConfig": "center_hold_time default_threshold disable_inactivity_time hysteresis slices_minimum_count",
+    "MacroStep": "args axis command direction duration keys modifiers program script title type value",
+    "ModifierActions": "macro_ccw macro_center macro_cw treshold",
+    "MouseConfig": "device enabled motion motion_radius toggle_key",
+    "OverlayConfig": "accent custom_x custom_y fade_opacity follow_system_style hide_delay_ms pointer_gap pointer_side "
+                     "position progress_above_degrees scale show_hints show_pointer skin skin_light visibility",
+    "Profile": "app_id contexts mode name overlay remember_last screen scroll_speed segments sensitivity "
+               "single_function spacemouse_buttons spacemouse_layers spacemouse_motion",
+    "ProfileContext": "app_modes name screen segments spacemouse_buttons spacemouse_layers title",
+    "ScreenConfig": "brightness clock_24h dim_after_s dim_brightness enabled follow_dial off_after_s pages "
+                    "press_feedback show_long start_page text_size theme wake_on_motion",
+    "Segment": "color enabled icon_url items macro_ccw macro_center macro_cw overlay title treshold unit "
+               "value_command with_modifier",
+    "SpaceMouseAction": "command function group keys layer layer_mode macro modifier motion slot type",
+    "SpaceMouseButton": "hold label press",
+    "SpaceMouseConfig": "axis_max buttons enabled hide_buttons hold_ms layers motion mute_others push_axis "
+                        "push_invert socket tilt_axes tilt_invert twist_axis twist_invert twist_speed",
+    "TouchGeometry": "center_button_diameter center_x center_y circle_diameter height width",
+    "step types": "app brightness command delay keystroke media scroll shell volume",
+    "SpaceMouse actions": "app back dial function group key_hold layer macro modifier motion none select",
+}
+
+
+class VersionTest(unittest.TestCase):
+    def test_a_new_name_raises_the_version(self):
+        names = {
+            name: " ".join(sorted(item.name for item in dataclasses.fields(cls)))
+            for name, cls in vars(schema).items() if isinstance(cls, type) and dataclasses.is_dataclass(cls)
+        }
+        names["step types"] = " ".join(sorted(item.value for item in schema.StepType))
+        names["SpaceMouse actions"] = " ".join(sorted(schema.SPACEMOUSE_ACTION_TYPES))
+        self.maxDiff = None
+        self.assertEqual((CONFIG_VERSION, names), (3, NAMES), (
+            "an older Turnpad would drop a new name by saving the file: raise CONFIG_VERSION "
+            "(once per release), then correct NAMES and the number here"))
 
 
 class ConfigFileCase(unittest.TestCase):
@@ -64,6 +110,31 @@ class ReplaceTest(ConfigFileCase):
         self.assertEqual(sorted(path.name for path in self.directory.rglob("*")), ["config", "config.json", "dotfiles.json"])
 
 
+class OlderFileTest(ConfigFileCase):
+    def test_version_2_loads_and_is_saved_as_the_present_one(self):
+        data = _encoder(_default_config())
+        del data["shortcuts_by_character"]
+        data.update(version=2, setup_done=True)
+        config = config_from_text(json.dumps(data))
+        self.assertFalse(config.shortcuts_by_character)
+        self.file.write_text(json.dumps(data))
+        save_config(config)
+        self.assertEqual(json.loads(self.file.read_text()), {**data, "version": 3, "shortcuts_by_character": False})
+
+
+class BrokenTextTest(ConfigFileCase):
+    def test_half_a_character_is_replaced(self):
+        data = _encoder(_default_config())
+        data["profiles"][0]["name"] = "Cut \ud83d"
+        config = config_from_text(json.dumps(data))
+        self.assertEqual(config.profiles[0].name, "Cut ?")
+        save_config(config)
+        config.profiles[0].name.encode()
+
+    def test_a_whole_character_stays(self):
+        self.assertEqual(schema.without_broken_text(json.loads('["\\ud83d\\ude00", 1.5, null]')), ["\U0001f600", 1.5, None])
+
+
 class NewerFileTest(ConfigFileCase):
     def setUp(self):
         super().setUp()
@@ -74,6 +145,7 @@ class NewerFileTest(ConfigFileCase):
 
     def test_an_older_program_does_not_replace_it(self):
         before = self.file.read_text()
+        self.assertTrue(schema.config_is_newer())
         with self.assertRaisesRegex(OSError, "newer version"):
             save_config(config_from_text(before))
         self.assertEqual(self.file.read_text(), before)
@@ -126,10 +198,11 @@ class UnusableStepTest(unittest.TestCase):
         self.assertIn("Default › Zoom › 'haptic' is not a valid", self.refused())
 
     def test_a_missing_value_is_placed_too(self):
-        del self.data["profiles"][1]["segments"][0]["macro_cw"][0]["type"]
-        self.assertIn("Darktable › Zoom › missing 'type'", self.refused())
-        del self.data["profiles"][1]["segments"][0]["title"]
-        self.assertIn("Darktable › missing 'title'", self.refused())
+        function = {"title": "Zoom", "macro_cw": [{}]}
+        self.data["profiles"].append({"name": "Photos", "segments": [function]})
+        self.assertIn("Photos › Zoom › missing 'type'", self.refused())
+        del function["title"]
+        self.assertIn("Photos › missing 'title'", self.refused())
 
     def test_groups_nested_without_end(self):
         group = {"title": "Group"}

@@ -92,9 +92,11 @@ class ProgramTest(unittest.TestCase):
         self.answers["hyprctl"] = "ok\n"
         switch.write(False)
         self.assertEqual(self.ran, [["hyprctl", "eval", 'hl.device({ name = "ascf1a00:00-2808:0220-touchpad", enabled = false })']])
+        self.assertTrue(switch.holds(False))
         self.answers["hyprctl"] = "eval is only supported with the lua config manager"
         self.assertRaises(ValueError, switch.write, True)
         self.assertEqual(self.ran[-1], ["hyprctl", "keyword", "device[ascf1a00:00-2808:0220-touchpad]:enabled", "true"])
+        self.assertFalse(switch.holds(True))  # so the driver tries again
 
     def test_x11(self):
         self.answers["xinput"] = "\tDevice Enabled (187):\t1\n"

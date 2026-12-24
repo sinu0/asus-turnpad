@@ -117,13 +117,15 @@ class SwaySwitch(Switch):
 
 
 class HyprlandSwitch(Switch):
-    """Hyprland does not tell the present value of a device's setting."""
+    """Hyprland does not tell the present value of a device's setting: read() cannot
+    see a touchpad the user switched off, and holds() knows what write() did."""
 
     name = "hyprland"
 
     def __init__(self, touchpad_name):
         # As Hyprland itself spells device names.
         self.device = (touchpad_name or "").lower().replace(" ", "-")
+        self.written = None
 
     def read(self):
         return self.ON
@@ -138,11 +140,12 @@ class HyprlandSwitch(Switch):
             # The exit status is 0 for errors too.
             answer = _output(command).strip()
             if answer == "ok":
+                self.written = value
                 return
         raise ValueError(answer)
 
     def holds(self, value):
-        return True
+        return self.written == value
 
 
 class XinputSwitch(Switch):

@@ -9,6 +9,8 @@ source install_common.sh "$@"
 
 source install_paths.sh
 
+JOINED_BEFORE=$(id -nG "$USER")
+
 UINPUT_GID=$(getent group "uinput" | cut -d: -f3)
 
 # https://github.com/asus-linux-drivers/asus-dialpad-driver/issues/19#issuecomment-3625958498
@@ -29,13 +31,22 @@ sudo groupadd --system "input"
 sudo groupadd --system "i2c"
 sudo groupadd --system "uinput"
 
-sudo usermod -a -G "i2c,input,uinput" "$USER"
+# Fedora's ostree systems (Silverblue, Bazzite) have the group input in
+# /usr/lib/group, where usermod cannot add a member.
+grep -q "^input:" /etc/group || getent group input | sudo tee -a /etc/group >/dev/null
+
+GROUPS_TO_JOIN=$(needed_groups)
+# Memberships stay, also in a group that was made again above.
+for GROUP in i2c uinput; do
+    [[ " $JOINED_BEFORE " != *" $GROUP "* || " $GROUPS_TO_JOIN " == *" $GROUP "* ]] || GROUPS_TO_JOIN+=" $GROUP"
+done
+sudo usermod -a -G "${GROUPS_TO_JOIN// /,}" "$USER"
 
 if [[ $? != 0 ]]; then
     echo "Something went wrong when adding the groups to current user"
     exit 1
 else
-    echo "Added groups input, i2c, uinput to current user"
+    echo "$USER is in the groups: $GROUPS_TO_JOIN"
     echo "With the group input every program you run can read all keyboards, also on Wayland. The driver needs it"
     echo "for the touchpad, Ctrl/Shift/Alt and recording keys. To leave it: sudo gpasswd -d $USER input"
 fi
@@ -51,9 +62,12 @@ if grep -q "^input:" /etc/group; then
         # the comma only after an existing member
         sudo sed -i "s/^input:[^:]*:[^:]*:.*/&,$USER/; s/^\(input:[^:]*:[^:]*:\),/\1/" /etc/group
     fi
-else
-    # if group `input` does not exist in `/etc/group`` at all
-    sudo bash -c "echo 'input:x:104:$USER' >> /etc/group"
+fi
+
+if [[ " $(id -nG "$USER") " != *" input "* ]]; then
+    echo "$USER is still not in the group input, so the driver could not read the touchpad."
+    echo "Add $USER to the line of input in /etc/group (sudo vigr), then run this script again."
+    exit 1
 fi
 
 if [ "$INSTALL_IN_CONTAINER" = "1" ]; then
@@ -105,7 +119,9 @@ printf '%s\n' \
 printf 'uinput\ni2c-dev\n' | sudo tee "$MODULES_LOAD_FILE_PATH" >/dev/null || rule_write_failed "modules-load file"
 
 # create hidraw udev rule (hidraw node of the touchpad is the preferred way how to control
-# the DialPad backlight, I2C above is used as a fallback)
+# the DialPad backlight, I2C above is used as a fallback). The group input, which the driver
+# needs anyway: it switches the light off when another user's session comes to the front, just
+# when logind takes the device away
 #
 # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/224
 # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/315
@@ -114,9 +130,9 @@ printf 'uinput\ni2c-dev\n' | sudo tee "$MODULES_LOAD_FILE_PATH" >/dev/null || ru
 TOUCHPAD_PHYS=$(grep -A5 -i touchpad /proc/bus/input/devices | grep -o 'Phys=i2c-[^[:space:]]*' | cut -d= -f2 | sort -u | head -n 1)
 
 # the physical ASUS Dial (ProArt StudioBook knob, ASUS2020) is read from its hidraw node
-HIDRAW_RULES='ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="0018:0B05:0220.*", TAG+="uaccess", GROUP="i2c", MODE="0660"'
+HIDRAW_RULES='ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="0018:0B05:0220.*", TAG+="uaccess", GROUP="input", MODE="0660"'
 if [ -n "$TOUCHPAD_PHYS" ]; then
-    HIDRAW_RULES="$HIDRAW_RULES"$'\n''ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="'"$TOUCHPAD_PHYS"'", TAG+="uaccess", GROUP="i2c", MODE="0660"'
+    HIDRAW_RULES="$HIDRAW_RULES"$'\n''ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="'"$TOUCHPAD_PHYS"'", TAG+="uaccess", GROUP="input", MODE="0660"'
 else
     echo "Touchpad Phys not detected, skipping adding hidraw udev rule"
 fi

@@ -16,6 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import dialpad  # noqa: E402
+import layout_detect  # noqa: E402
 from config.legacy_adapter import shortcuts_from_config  # noqa: E402
 from config.migrate import layout_geometry  # noqa: E402
 from config.schema import (  # noqa: E402
@@ -210,6 +211,18 @@ class ReloadTest(DriverTestCase):
         self.assertIn("Undo / Redo", state.app_shortcuts["none"])
         self.assertIn("no JSON object", state.config_status["error"])
 
+    def test_one_unusable_function_at_start_keeps_the_mode_and_the_ring(self):
+        config = _default_config()
+        config.mouse.enabled = True
+        config.geometry.center_x = 555
+        written = _encoder(config)
+        written["profiles"][0]["segments"][0]["macro_cw"] = [{"type": "from-a-newer-version"}]
+        self.file.write_text(json.dumps(written))
+        self.assertFalse(config_sync.load_gui_shortcuts())
+        self.assertIn("from-a-newer-version", state.config_status["error"])
+        self.assertIn("Undo / Redo", state.app_shortcuts["none"])
+        self.assertEqual((state.gui_config.mouse.enabled, state.gui_config.geometry.center_x), (True, 555))
+
     def test_without_a_file_the_default_functions_run(self):
         self.assertFalse(config_sync.load_gui_shortcuts())
         self.assertEqual(state.app_shortcuts, shortcuts_from_config(_default_config()))
@@ -229,6 +242,15 @@ class GeometryTest(DriverTestCase):
 
     def test_the_values_of_the_other_layout_file_are_not_used(self):
         self.assertEqual(self.ring(), (919, 586))
+
+    def test_the_saved_ring_stays_when_the_table_no_longer_lists_the_laptop(self):
+        self.replace(layout_detect, find_layout=lambda _layouts: None)
+        dialpad.load_layout("auto")
+        model = state.model
+        config = DialPadConfig(device_name="asusvivobook16x", geometry=layout_geometry("asusvivobook16x"))
+        set_state(gui_config=config)
+        config_sync.apply_gui_settings()
+        self.assertEqual((model, state.circle_diameter), (layout_detect.FALLBACK, config.geometry.circle_diameter))
 
     def test_a_measured_ring_stays_when_the_laptop_table_changes(self):
         self.assertEqual(self.ring(circle_diameter=1322, center_x=801), (1322, 801))

@@ -30,6 +30,8 @@ from config.skins import (  # noqa: E402
     without_private_keys,
 )
 
+from overlay.look import load_appearance  # noqa: E402
+
 from dial_cases import normal, run_gjs  # noqa: E402
 
 DIAL_JS = ROOT / "gnome" / "extension" / "dial.js"
@@ -205,6 +207,15 @@ class ResolveSkinTest(unittest.TestCase):
         self.assertEqual(resolved["palette"]["shadow"], FALLBACK_SKIN["palette"]["shadow"])
         self.assertEqual(len(resolved["palette"]["text"]), 4)
 
+    def test_a_number_without_end_still_paints(self):
+        huge = int("9" * 400)
+        skin = {"palette": {"text": [huge, 0, 0], "shadow": huge}, "tileSize": huge, "outline": {"points": [huge, -huge] * 6},
+                "background": {"image": "a.png", "opacity": huge}, DIR_KEY: "/skins"}
+        resolved = resolve_skin({"bad": skin}, "bad")
+        self.assertEqual((resolved["tileSize"], resolved["outline"]), (FALLBACK_SKIN["tileSize"], None))
+        self.assertEqual(resolved["background"]["opacity"], 1)
+        self.assertEqual(load_appearance({"scale": huge, "hide_delay_ms": -huge})["hide_delay_ms"], 0)
+
     def test_unknown_id_uses_default(self):
         skins = load_skins(Path("/nonexistent"))
         self.assertEqual(resolve_skin(skins, "missing"), resolve_skin(skins, "glass"))
@@ -223,6 +234,14 @@ class UserSkinsTest(unittest.TestCase):
             skins = load_skins(Path(directory))
             self.assertEqual(skins["night-owl"]["name"], "Night owl")
             self.assertIn("glass", skins)
+
+    def test_damaged_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "deep.json").write_text('{"name": ' + "[" * 200000)
+            Path(directory, "cut.json").write_text('{"name": "Cut \\ud83d"}')
+            skins = load_skins(Path(directory))
+        self.assertNotIn("deep", skins)
+        self.assertEqual(skins["cut"]["name"], "Cut ?")
 
     def test_new_id_avoids_clashes(self):
         self.assertEqual(new_skin_id("Dark glass!", {"dark-glass": {}}), "dark-glass-2")

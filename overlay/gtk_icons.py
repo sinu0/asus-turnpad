@@ -45,8 +45,7 @@ def _icon(name):
 
 
 def draw_icon(cr, name, x, y, size, color):
-    """Paint an icon (theme name or absolute path), an SVG recoloured like
-    GNOME Shell does with symbolic icons."""
+    """Paint an icon (theme name or absolute path), a symbolic one in ``color``."""
     icon = _icon(name)
     if icon is not None:
         icon.draw(cr, x, y, size, color)

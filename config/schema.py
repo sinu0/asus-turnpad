@@ -13,13 +13,15 @@ from enum import Enum
 from pathlib import Path
 
 from config.identity import CONFIG_DIR_NAME
+from spacemouse_devices import SPACEPILOT_PRO, index_on, model_for_name
 
 CONFIG_DIR = Path.home() / ".config" / CONFIG_DIR_NAME
 
 CONFIG_FILE = CONFIG_DIR / "config.json"
 # Raise it with every setting that an older program would lose by saving the file:
 # save_config() refuses to replace a config.json of a higher version.
-CONFIG_VERSION = 2
+# 3: shortcuts_by_character. An older file loads without a conversion: what it lacks has a default.
+CONFIG_VERSION = 3
 DARKTABLE_APP_ID = "org.darktable.darktable.desktop"
 
 
@@ -405,8 +407,33 @@ def spacemouse_binds(button: SpaceMouseButton | None) -> bool:
     )
 
 
-def default_spacemouse_buttons() -> dict[str, SpaceMouseButton]:
-    """The map of a 3Dconnexion SpacePilot Pro when ``buttons`` is empty: Menu
+def spacemouse_buttons_on(device_name: str, buttons: dict[str, SpaceMouseButton]) -> dict[str, SpaceMouseButton]:
+    """``buttons``, written with the SpacePilot Pro's numbers, for the keys of the
+    device spacenavd names (``""``: none is known, the numbers stay). What has no
+    key there is left out; a long press the device does not report becomes the
+    hold action of its key."""
+    model = model_for_name(device_name) if device_name else SPACEPILOT_PRO
+    if model is SPACEPILOT_PRO:
+        return buttons
+    if model is None:
+        return {}
+    places = [(place, button) for number, button in buttons.items() if (place := index_on(model, int(number)))]
+    fitted: dict[str, SpaceMouseButton] = {}
+    # The presses first: a hold is added to the press of its key.
+    for (index, held), button in sorted(places, key=lambda item: item[0][1]):
+        if not held:
+            fitted[str(index)] = button
+        elif spacemouse_binds(button):
+            under = fitted.get(str(index), SpaceMouseButton())
+            label = " / ".join(filter(None, (under.label, button.label)))
+            fitted[str(index)] = SpaceMouseButton(press=under.press, hold=button.press, label=label)
+    return fitted
+
+
+def default_spacemouse_buttons(device_name: str = "") -> dict[str, SpaceMouseButton]:
+    """The map when ``buttons`` is empty, for the keys of the device spacenavd names
+    (see spacemouse_buttons_on(); of an unknown model only button 0, the dial).
+    On a 3Dconnexion SpacePilot Pro, also while no device is known: Menu
     (0) switches the dial; the five function keys are dual-function keys (the
     device tells a short press, indexes 12..16, from a long one, 17..21): the
     short press enters the first five entries of the profile's menu, the long
@@ -414,17 +441,22 @@ def default_spacemouse_buttons() -> dict[str, SpaceMouseButton]:
     are held down; Rotation (26) and Pan/Zoom (27) switch that part of the cap's
     motion off and on, + (29) and − (30) step its sensitivity (spacenavd, for
     other programs). The rest is left to other applications."""
+    model = model_for_name(device_name) if device_name else SPACEPILOT_PRO
     buttons = {"0": SpaceMouseButton(press=SpaceMouseAction("dial"))}
-    for number in range(5):
+    if model is None:
+        return buttons
+    # A SpaceMouse Pro has four function keys: no function is left out between press and hold.
+    count = min(5, sum(key.group == "function" for key in model.keys))
+    for number in range(count):
         buttons[str(12 + number)] = SpaceMouseButton(press=SpaceMouseAction("function", slot=number))
-        buttons[str(17 + number)] = SpaceMouseButton(press=SpaceMouseAction("function", slot=5 + number))
+        buttons[str(17 + number)] = SpaceMouseButton(press=SpaceMouseAction("function", slot=count + number))
     buttons["22"] = SpaceMouseButton(press=SpaceMouseAction("back"))
     for index, name in ((23, "Alt"), (24, "Shift"), (25, "Ctrl")):
         buttons[str(index)] = SpaceMouseButton(press=SpaceMouseAction("modifier", modifier=name))
     # Rotation, Pan/Zoom, + and −: the cap's motion for other programs.
     for index, motion in ((26, "rotation"), (27, "translation"), (29, "faster"), (30, "slower")):
         buttons[str(index)] = SpaceMouseButton(press=SpaceMouseAction("motion", motion=motion))
-    return buttons
+    return spacemouse_buttons_on(device_name, buttons)
 
 
 @dataclass
@@ -704,13 +736,6 @@ def darktable_colour_labels_segment() -> Segment:
     )
 
 
-def darktable_profile() -> Profile:
-    """Return the darktable profile from the pre-programmed packs."""
-    from config.presets import darktable_profile_segments
-
-    return Profile(name="Darktable", app_id=DARKTABLE_APP_ID, segments=darktable_profile_segments())
-
-
 def _default_config() -> DialPadConfig:
     return DialPadConfig(
         device_name="",
@@ -720,7 +745,6 @@ def _default_config() -> DialPadConfig:
                 app_id=None,
                 segments=_default_segments(),
             ),
-            darktable_profile(),
         ],
         shortcuts_by_character=True,
     )
@@ -1103,7 +1127,8 @@ def _macros(d: dict) -> dict:
 
 def _treshold(d: dict) -> int | None:
     # 0 in a file means what it does in the settings app: no value of its own.
-    return _whole(d.get("treshold") or None, 1, 3600, None)
+    # People and assistants spell it right; it is written the old way.
+    return _whole(d.get("treshold") or d.get("threshold") or None, 1, 3600, None)
 
 
 def _axis_pair(value, default, axes=True):
@@ -1306,12 +1331,12 @@ def merge_spacemouse_buttons(
     return merged
 
 
-def spacemouse_buttons_for(config: "DialPadConfig") -> dict[str, SpaceMouseButton]:
-    """The global SpaceMouse button map: the configured one when it has an entry with
-    an action, else the default; label-only entries are laid over either."""
+def spacemouse_buttons_for(config: "DialPadConfig", device_name: str = "") -> dict[str, SpaceMouseButton]:
+    """The global SpaceMouse button map: the configured one when it has an entry with an action,
+    else the default of the device spacenavd names; label-only entries are laid over either."""
     configured = config.spacemouse.buttons
     has_actions = any(button.press is not None or button.hold is not None for button in configured.values())
-    return merge_spacemouse_buttons(configured if has_actions else default_spacemouse_buttons(), configured)
+    return merge_spacemouse_buttons(configured if has_actions else default_spacemouse_buttons(device_name), configured)
 
 
 def spacemouse_button_maps(config: "DialPadConfig") -> list[dict[str, SpaceMouseButton]]:
@@ -1378,9 +1403,23 @@ class ConfigError(ValueError):
     """config.json cannot be used; the message says why."""
 
 
+def without_broken_text(data):
+    """JSON data with "?" for half a character ("\\ud83d" alone, what a cut emoji leaves):
+    no widget and no file can hold it."""
+    return json.loads(json.dumps(data, ensure_ascii=False).encode("utf-8", "replace"))
+
+
+def newer_format(data: dict) -> str | None:
+    """Why a document cannot be imported when a later version of Turnpad wrote it, else None."""
+    formats = ((PROFILES_MARKER, PROFILES_FORMAT), (SETTINGS_MARKER, SETTINGS_FORMAT), ("version", CONFIG_VERSION))
+    if any(_whole(data.get(name), 0, 10**6, 0) > known for name, known in formats):
+        return "A newer version of Turnpad wrote this: update Turnpad to import it"
+    return None
+
+
 def _json_object(text: str) -> dict:
     try:
-        data = json.loads(text)
+        data = without_broken_text(json.loads(text))
     except json.JSONDecodeError as error:
         raise ConfigError(f"not valid JSON: {error.msg} at line {error.lineno}, column {error.colno}") from None
     except (ValueError, RecursionError) as error:
@@ -1429,6 +1468,9 @@ PORTABLE_SECTIONS = ("gesture", "overlay", "screen", "shortcuts_by_character", "
 SPACEMOUSE_PORTABLE_FIELDS = ("hold_ms", "twist_speed", "mute_others", "hide_buttons", "buttons", "layers", "motion")
 SETTINGS_MARKER = "turnpad_settings"
 SETTINGS_FORMAT = 1
+# The same for profiles that are shared (profile_share.py).
+PROFILES_MARKER = "dialpad_profiles"
+PROFILES_FORMAT = 1
 
 
 def portable_config(cfg: DialPadConfig) -> dict:
@@ -1476,14 +1518,15 @@ def settings_from_text(text: str) -> dict:
     profile export (which has its own import on the Apps & Profiles page).
     The values are checked when they are merged (``merge_portable``)."""
     data = _json_object(text)
-    if "dialpad_profiles" in data:
+    if PROFILES_MARKER in data:
         raise ConfigError("this is an export of profiles: import it on the Apps & Profiles page")
+    newer = newer_format(data)
+    if newer:
+        raise ConfigError(newer)
     if SETTINGS_MARKER in data:
         version = data[SETTINGS_MARKER]
         if not isinstance(version, int) or isinstance(version, bool) or version < 1:
             raise ConfigError(f"unknown settings format {version!r}")
-        if version > SETTINGS_FORMAT:
-            raise ConfigError("these settings were exported by a newer version of Turnpad")
         if "profiles" in data:
             # An export from before this setting names key positions, like a config.json.
             data.setdefault("shortcuts_by_character", False)
@@ -1553,7 +1596,7 @@ def set_config_aside() -> Path:
 
 
 def save_config(cfg: DialPadConfig) -> None:
-    if _stored_version() > CONFIG_VERSION:
+    if config_is_newer():
         raise OSError("config.json is from a newer version of Turnpad, update Turnpad to change the settings")
     _write_document(_encoder(cfg))
 
@@ -1586,12 +1629,12 @@ def save_screen(values: dict) -> None:
         _write_document(data)
 
 
-def _stored_version() -> int:
-    """The version of the config.json in place; 0 without a readable one."""
+def config_is_newer() -> bool:
+    """Whether the config.json in place is of a later version of Turnpad, so nothing can be saved."""
     try:
-        return _whole(_json_object(CONFIG_FILE.read_text()).get("version"), 0, 1000, 0)
+        return _whole(_json_object(CONFIG_FILE.read_text()).get("version"), 0, 1000, 0) > CONFIG_VERSION
     except (OSError, ValueError):
-        return 0
+        return False
 
 
 def _write_document(data: dict) -> None:

@@ -1,5 +1,6 @@
 """The mouse as the driver reads it: its event nodes, lost events, and when it is grabbed."""
 
+import logging
 import types
 import unittest
 
@@ -162,6 +163,21 @@ class MouseSourceTest(DriverTestCase):
         self.replace(sources, configured_mouse=lambda _code: found.pop(0))
         self.run_steps(*[lambda: None] * 50)
         self.assertIs(state.mouse_key_device, self.nodes["event6"])
+
+    def test_a_mouse_without_permission_is_logged_once(self):
+        def refuse(_node):
+            raise PermissionError("Permission denied")
+
+        nodes = MouseNodes("event5", "event5")
+        self.replace(sources, open_event_node=refuse)
+        logging.disable(logging.NOTSET)
+        with self.assertLogs("asus-turnpad", level="WARNING") as logged:
+            self.assertFalse(sources.open_mouse(nodes))
+            self.assertFalse(sources.open_mouse(nodes))
+        self.assertEqual(len(logged.output), 1)
+        self.replace(sources, open_event_node=self.nodes.get)
+        self.assertTrue(sources.open_mouse(nodes))
+        self.assertEqual(state.mouse_open_error, "")
 
 
 if __name__ == "__main__":

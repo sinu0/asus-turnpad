@@ -16,4 +16,5 @@ post_upgrade() {
 
 pre_remove() {
     echo "==> Users of Turnpad: run 'systemctl --user disable --now asus-turnpad asus-turnpad-overlay' and, with a SpaceMouse screen, 'systemctl --user stop asus-turnpad-screen' (settings in ~/.config/asus-turnpad stay)."
+    echo "==> Users stay in the group input, with which every program they run can read all keyboards. If nothing else needs it: sudo gpasswd -d <user> input (the same for i2c and uinput)"
 }

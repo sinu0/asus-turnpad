@@ -29,6 +29,7 @@ from config.identity import DBUS_NAME  # noqa: E402
 from config.skins import SKINS_DIR  # noqa: E402
 from config_app import driver_watch, hardware, skin_editor  # noqa: E402
 from config_app.device_dialogs import SetupAssistant  # noqa: E402
+from config_app.session_status import SETUP_ADVICE, SETUP_COMMAND  # noqa: E402
 
 TICK_MS = 120
 GRACE_MS = 200
@@ -49,6 +50,13 @@ def titles(widget):
 def ticks(milliseconds):
     for _ in range(milliseconds // TICK_MS + 1):
         yield
+
+
+def write_outside(name):
+    """Another program saves the settings with this name of the first profile."""
+    config = schema.config_from_text(schema.CONFIG_FILE.read_text())
+    config.profiles[0].name = name
+    schema.save_config(config)
 
 
 class Probe:
@@ -75,7 +83,9 @@ class Probe:
         for step in (
             self.driver_banner, self.sidebar, self.menu, self.toasts, self.style_rows, self.skin_gallery,
             self.skin_editor, self.pasted_picture, self.unwritable_skins, self.profile_import, self.app_picker,
-            self.default_profiles, self.settings_import, self.assistant, self.behaviour, self.restarts, self.outside_changes,
+            self.default_profiles, self.settings_import, self.assistant, self.assistant_mouse_key, self.assistant_ring,
+            self.behaviour, self.restarts, self.outside_changes, self.unsaved,
+            self.closing,
         ):
             try:
                 yield from step()
@@ -87,9 +97,12 @@ class Probe:
 
     def steps(self):
         """run(), but a dialog that has come up is open before it is used."""
+        waited = lambda: None  # noqa: E731
         for _ in self.run():
-            if self.dialog is not None:
+            if self.dialog is not None and self.dialog is not waited():
                 yield from opened(self.dialog)
+                # Once for each dialog; not held, a check looks whether it is freed.
+                waited = self.dialog.weak_ref() if self.dialog is not None else waited
             yield
 
     def driver_banner(self):
@@ -108,18 +121,41 @@ class Probe:
         self.check(banner.get_revealed(), "no banner after the driver went away")
         banner.emit("button-clicked")
         self.check(len(self.spawned) == 1 and "restart" in self.spawned[0][2], "the banner's button does not start the driver")
+        said = []
+        self.app._driver_watch.look(said.append)
+        yield from until(lambda: said)
+        self.check(SETUP_ADVICE not in said[0] and "Restart the computer" in said[0], f"a failed start says {said}")
+        self.set_up = False
+        self.app._driver_watch.look(said.append)
+        yield from until(lambda: SETUP_ADVICE in banner.get_title())
+        self.check("did not start" in banner.get_title() and SETUP_ADVICE in banner.get_title() and said[-1] == banner.get_title(),
+                   f"a user without the one-time setup reads “{banner.get_title()}”")
+        self.app._driver_watch.another_banner().emit("button-clicked")
+        self.check(banner.get_button_label() == "Copied" and len(self.spawned) == 1, "the button starts what cannot start")
+        copied = []
+        banner.get_clipboard().read_text_async(None, lambda board, result: copied.append(board.read_text_finish(result)))
+        yield from until(lambda: copied)
+        self.check(copied == [SETUP_COMMAND], f"the button copies {copied}")
+        self.set_up = True
 
     def sidebar(self):
         window, split = self.app._window, self.app._window._split
+
+        def header():
+            return [label_of(label) for label in demo._descendants(next(demo._descendants(window, Adw.HeaderBar)), Gtk.Label)]
+
         yield from demo.resize(window, 720, 800)
+        self.check("Dial Controls" in header(), f"the header of a narrow window says {header()}")
         self.check(split.get_collapsed() and not split.get_show_sidebar(), "the sidebar takes room in half a screen")
         split.set_show_sidebar(True)
         yield
         self.app._view_stack.set_visible_child_name("look")
         yield
         self.check(not split.get_show_sidebar(), "the sidebar stays over the page that was chosen")
+        self.check("Skins" in header(), f"without the sidebar the header says {header()} on the page Skins")
         yield from demo.resize(window, 1080, 760)
         self.check(not split.get_collapsed() and split.get_show_sidebar(), "the sidebar does not come back")
+        self.check("Turnpad" in header(), f"the header beside the sidebar says {header()}")
 
     def menu(self):
         self.check(self.app.get_accels_for_action("window.close") == ["<Control>q", "<Control>w"], "no Ctrl+Q and Ctrl+W")
@@ -138,6 +174,30 @@ class Probe:
         self.dialog.get_child().add_toast = shown.append
         self.app._toast("Seen")
         self.check(len(shown) == 1, "a message from a dialog is shown behind it")
+
+        def undo_key(widget):
+            """The action of Ctrl+Z: the keys pressed in a dialog do not reach the window."""
+            keys = [shortcut for controller in widget.observe_controllers()
+                    if isinstance(controller, Gtk.ShortcutController) for shortcut in controller]
+            return next((key.get_action() for key in keys if key.get_trigger().to_string() == "<Control>z"), None)
+
+        self.app._toast("Removed", undo=lambda: None)
+        self.check(undo_key(self.dialog) is not None, "no Ctrl+Z in a dialog")
+        self.app._window._undos.clear()
+        yield from close(self.dialog)
+        gone, undone = [], []
+        messages, add = self.app._window._toasts, self.app._window._toasts.add_toast
+        messages.add_toast = lambda toast: (
+            toast.connect("dismissed", lambda toast: gone.append(toast.get_title())), add(toast))
+        for text, undo in (("First", None), ("Removed A", lambda: undone.append("A")),
+                           ("Removed B", lambda: undone.append("B")), ("Second", None), ("Third", None)):
+            self.app._toast(text, undo=undo)
+            yield
+        del messages.add_toast
+        self.check(gone == ["First", "Second"], f"old messages wait for their turn or an Undo is gone: {gone}")
+        for expected in (["B"], ["B", "A"], ["B", "A"]):
+            undo_key(self.app._window).activate(Gtk.ShortcutActionFlags(0), self.app._window, None)
+            self.check(undone == expected, f"Ctrl+Z took back {undone} instead of {expected}")
 
     def style_rows(self):
         self.app._view_stack.set_visible_child_name("look")
@@ -248,9 +308,13 @@ class Probe:
 
     def app_picker(self):
         self.app._show_app_picker("no such application")
-        yield
-        shown = [label_of(label) for label in demo._descendants(self.dialog, Gtk.Label) if label.get_mapped()]
-        self.check("No application found" in shown, "an empty list of applications says nothing")
+
+        def says_so():
+            return any(label_of(label) == "No application found" and label.get_mapped()
+                       for label in demo._descendants(self.dialog, Gtk.Label))
+
+        yield from until(says_so)
+        self.check(says_so(), "an empty list of applications says nothing")
 
     def default_profiles(self):
         config = self.app.config
@@ -302,9 +366,75 @@ class Probe:
         yield
         self.check(applied and applied[0][2].toggle_key == "BTN_SIDE", "the typed key is not used")
         self.check(assistant.nav.get_visible_page().get_tag() == "how-to", "the setup ends without saying how to go on")
+        self.check(button(assistant.dialog, "Done").is_focus(), "Enter does not end the setup")
         button(assistant.dialog, "Done").emit("clicked")
         yield
         self.check(self.dialog is None, "Done does not close the setup")
+
+    def assistant_mouse_key(self):
+        """A mouse without the toggle key: refused, unless its user wants a keyboard shortcut."""
+        plain = "N: Name=\"Plain Mouse\"\nH: Handlers=mouse1 event3\nB: KEY=70000 0 0 0 0\nB: REL=903\n"
+        read, hardware.input_devices_text = hardware.input_devices_text, lambda: plain
+        found = hardware.Detected(mice=tuple(hardware.list_mice(plain)))
+        applied = []
+        assistant = SetupAssistant(
+            schema._default_config(), found, lambda: found, lambda *choice: applied.append(choice), lambda: None, self.app._toast)
+        assistant.present(self.app._window)
+        yield
+        self.check(button(assistant.dialog, "Continue").is_focus(), "Enter does not go on")
+        assistant._show_choice()
+        yield
+        assistant._apply()
+        picker = assistant.picker
+        self.check(not applied and picker.key_row.has_css_class("error"), "a key the mouse does not have is accepted")
+        self.check(not assistant.shortcut_row.get_visible(), "without a chosen mouse a shortcut switches nothing")
+        picker.combo.set_selected(1)
+        yield
+        self.check(assistant.shortcut_row.get_visible() and not assistant.shortcut_row.get_active(),
+                   "a mouse without a spare button cannot be used")
+        assistant._apply()
+        self.check(not applied, "the key is given up by accident")
+        assistant.shortcut_row.set_active(True)
+        assistant._apply()
+        yield
+        self.check(len(applied) == 1 and applied[0][2].device == "Plain Mouse", f"the mouse is refused: {applied}")
+        # The switch of the Driver page takes a button the mouse has, too.
+        hardware.input_devices_text = lambda: plain.replace("KEY=70000", "KEY=1f0000")
+        self.app._rebuild_page("diagnostics")
+        next(row for row in demo._descendants(self.app._page_bins["diagnostics"], Adw.SwitchRow)
+             if row.get_title() == "Mouse-only mode").set_active(True)
+        self.check(self.app.config.mouse.toggle_key == "BTN_SIDE", f"the Driver page starts with {self.app.config.mouse}")
+        self.app.config.mouse = schema.MouseConfig()
+        hardware.input_devices_text = read
+        self.app._rebuild_page("diagnostics")
+
+    def assistant_ring(self):
+        """On an ASUS laptop nobody knows the user says whether a ring is printed."""
+        name = "ASUE1234:00 04F3:9999 Touchpad"
+        found = hardware.Detected(vendor="ASUSTeK COMPUTER INC.", product="New", unsure=name, touchpads=(name,))
+        for answer, mode in (("Yes, there is a ring", hardware.MODE_DIALPAD), ("No, there is none", hardware.MODE_TOUCHPAD)):
+            applied, measured = [], []
+            assistant = SetupAssistant(
+                schema._default_config(), found, lambda: found, lambda *choice, applied=applied: applied.append(choice),
+                lambda: None, self.app._toast, self.app._driver_watch.another_banner, lambda measured=measured: measured.append(True))
+            assistant.present(self.app._window)
+            yield
+            button(assistant.dialog, "Continue").emit("clicked")
+            yield
+            page = assistant.nav.get_visible_page()
+            self.check(page.get_tag() == "ring", "nobody asks about the ring")
+            next(row for row in demo._descendants(page, Adw.ActionRow) if row.get_title() == answer).emit("activated")
+            yield
+            self.check(assistant.main == mode, f"“{answer}” suggests {assistant.main}")
+            assistant._apply()
+            yield
+            self.check(applied and applied[0][0] == mode, f"“{answer}” applies {applied}")
+            if mode == hardware.MODE_DIALPAD:
+                button(assistant.dialog, "Calibrate now").emit("clicked")
+                self.check(measured, "Calibrate now does not lead to the calibration")
+                yield from until(lambda: self.dialog is None)
+            else:
+                yield from close(assistant.dialog)
 
     def behaviour(self):
         config, saved = self.app.config, self.app._app_settings["show_all_pages"]
@@ -334,30 +464,87 @@ class Probe:
         self.check(len(self.spawned) == 1, f"ten steps of a setting restart the driver {len(self.spawned)} times")
 
     def outside_changes(self):
-        def write(name):
-            config = schema.config_from_text(schema.CONFIG_FILE.read_text())
-            config.profiles[0].name = name
-            schema.save_config(config)
-
         self.app._save_config()
-        write("From outside")
+        write_outside("From outside")
         yield from ticks(700)
         self.check(self.app.config.profiles[0].name == "From outside", "a change of config.json is not shown")
         for response, expected in (("window", "Mine"), ("file", "Newest")):
             self.app.config.profiles[0].name = "Mine"
             self.app._schedule_save()
-            write("Theirs")
+            write_outside("Theirs")
             self.app._save_config()
             yield
             self.check(json.loads(schema.CONFIG_FILE.read_text())["profiles"][0]["name"] == "Theirs", "nobody was asked")
-            write("Newest")
+            write_outside("Newest")
             self.answer(response)
             yield from ticks(700)
             names = (self.app.config.profiles[0].name, json.loads(schema.CONFIG_FILE.read_text())["profiles"][0]["name"])
             self.check(names == (expected, expected), f"after “{response}” the names are {names}")
+        # The draft of a skin is no setting: Use the file leaves it.
+        skin_editor.SkinEditor(self.app, None, self.app._new_skin_draft("glass"), changed=True).present()
+        yield
+        draft = self.dialog
+        self.app.config.profiles[0].name = "Mine"
+        write_outside("Newer still")
+        self.app._save_config()
+        yield
+        self.answer("file")
+        yield from until(lambda: self.dialog is draft)
+        self.check(self.app.config.profiles[0].name == "Newer still" and self.dialog is draft, "Use the file closes the skin editor")
+        draft.force_close()
+        yield
         schema.CONFIG_FILE.write_text("{ half of a")
         self.app._save_config()
         self.check(len(list(schema.CONFIG_DIR.glob("config.broken-*.json"))) == 1, "a broken file is overwritten")
+
+    def unsaved(self):
+        """Closing asks before a change that cannot be saved is lost, also after Keep my changes."""
+        def full(_config):
+            raise OSError(28, "No space left on device")
+
+        def asks():
+            return self.dialog is not None and self.dialog.get_heading() == "Close without saving?"
+
+        self.app._save_config()
+        save, demo.app_main.save_config = demo.app_main.save_config, full
+        self.app._schedule_save()
+        self.app._window.close()
+        yield from until(asks)
+        self.check(asks() and "No space left" in self.dialog.get_body(), "a failed save closes the window without a word")
+        yield
+        self.dialog.force_close()
+        yield
+        write_outside("Theirs")
+        self.app._window.close()
+        yield from until(lambda: self.dialog is not None)
+        yield
+        button(self.dialog, "Keep my changes").emit("clicked")
+        yield from until(asks)
+        self.check(asks(), "“Keep my changes” closes the window without saving them")
+        yield
+        self.dialog.force_close()
+        yield
+        demo.app_main.save_config = save
+
+    def closing(self):
+        """The last step: the window asks before its change replaces another program's, then closes."""
+        self.app._save_config()
+        write_outside("Theirs at the end")
+        self.app.config.profiles[0].name = "Mine at the end"
+        self.app._schedule_save()
+        self.app._window.close()
+        yield
+        self.check(self.app._window.get_visible(), "the window closes without asking")
+        yield from close(self.dialog)
+        yield
+        self.check(self.app._window.get_visible(), "the window closes without an answer")
+        self.app._schedule_save()
+        self.app._window.close()
+        yield from until(lambda: self.dialog is not None)
+        yield from opened(self.dialog)
+        button(self.dialog, "Use the file").emit("clicked")
+        yield from ticks(700)
+        self.check(False, "the window stays open after the answer")  # closing it ended the app
 
     def undo(self):
         self.check(self.undos and self.undos[-1] is not None, "there is no Undo")
@@ -375,6 +562,8 @@ def main():
     app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
     probe = Probe(app)
     probe.spawned, probe.toasts_seen, probe.undos = [], [], []
+    probe.set_up = True
+    driver_watch.DriverWatch._is_set_up = lambda _watch: probe.set_up
     app._spawn = lambda argv, *_rest: probe.spawned.append(argv)
     app._dial_state = lambda: "Running"
     show = app._toast
@@ -401,6 +590,8 @@ def main():
 
     app.connect("activate", start)
     app.run([])
+    name = json.loads(schema.CONFIG_FILE.read_text())["profiles"][0]["name"]
+    probe.check(name == "Theirs at the end", f"the window closed with “{name}” in the file")
     output.write_text(json.dumps(probe.faults, indent=1))
 
 

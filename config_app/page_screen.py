@@ -6,6 +6,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 from config.identity import SCREEN_SERVICE
 from config.schema import SCREEN_PAGES
 from config_app import screen_page as sp
+from config_app.app_part import AppPart
 from config_app.contexts import scope_position
 from config_app.widgets import (
     DEFAULT_ACCENT,
@@ -41,7 +42,7 @@ class _ScreenPicture(Adw.Bin):
         self.get_child().allocate(width, height, baseline, None)
 
 
-class ScreenPage:
+class ScreenPage(AppPart):
     """Mixin of the settings app's Application (main.py), which holds the state."""
 
     def _build_screen_page(self):

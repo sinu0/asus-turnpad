@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "turnpad"
-version = "1.0.1"
+version = "1.0.2"
 name = "Turnpad"
 tagline = "Run Blender commands from a Turnpad dial or SpaceMouse button"
 maintainer = "Turnpad"

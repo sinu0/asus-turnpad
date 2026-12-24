@@ -16,6 +16,15 @@ class ParseKeysTest(unittest.TestCase):
         self.assertEqual(parse_keys("Ctrl + ["), (["KEY_LEFTCTRL", "KEY_LEFTBRACE"], []))
         self.assertEqual(parse_keys("KEY_LEFTALT KEY_LEFT"), (["KEY_LEFTALT", "KEY_LEFT"], []))
 
+    def test_reads_the_plus_key(self):
+        zoom_in = ["KEY_LEFTCTRL", "KEY_EQUAL"]
+        for text, keys in (
+            ("Ctrl++", zoom_in), ("Ctrl +", zoom_in), ("Ctrl + + ", zoom_in), ("Ctrl+Plus", zoom_in),
+            ("+", zoom_in[1:]), ("Ctrl+", zoom_in[:1]), ("Ctrl+-", ["KEY_LEFTCTRL", "KEY_MINUS"]),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(parse_keys(text), (keys, []))
+
     def test_puts_modifiers_first(self):
         self.assertEqual(parse_keys("F12+Ctrl")[0], ["KEY_LEFTCTRL", "KEY_F12"])
         self.assertEqual(order_keys(["KEY_Z", "KEY_LEFTSHIFT", "KEY_Z"]), ["KEY_LEFTSHIFT", "KEY_Z"])

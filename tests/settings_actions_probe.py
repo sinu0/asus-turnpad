@@ -12,6 +12,7 @@ the check to what it found.
 import copy
 import inspect
 import json
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -20,6 +21,9 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
+
+# What the widgets tell screen readers, without a screen reader.
+os.environ["GTK_A11Y"] = "test"
 
 import screenshot_settings as demo  # noqa: E402
 from dialog_steps import close, opened, settled, until  # noqa: E402
@@ -89,7 +93,8 @@ class Checks:
             StepType.MEDIA: MacroStep(StepType.MEDIA, keys=["KEY_MUTE"]),
             StepType.VOLUME: MacroStep(StepType.VOLUME, direction="up", value=1),
             StepType.BRIGHTNESS: MacroStep(StepType.BRIGHTNESS, direction="up", value=1),
-            StepType.SCROLL: MacroStep(StepType.SCROLL, direction="clockwise", value=120),
+            # The wheel's "counterclockwise" is down.
+            StepType.SCROLL: MacroStep(StepType.SCROLL, direction="counterclockwise", value=120),
             StepType.SHELL: MacroStep(StepType.SHELL, script="true"),
             StepType.DELAY: MacroStep(StepType.DELAY, duration=0.1),
         }
@@ -97,6 +102,7 @@ class Checks:
             segment, saved = Segment(title="Probe"), []
             editor = StepDialog(self.app, segment, "macro_cw", None, lambda saved=saved: saved.append(True))
             yield from self.show(editor)
+            assert editor.dialog.get_focus() is editor.type_row, f"the focus is on {editor.dialog.get_focus()}"
             editor.type_row.set_selected(number)
             if kind is StepType.KEYSTROKE:
                 find(editor.page, Gtk.ToggleButton, "Ctrl").set_active(True)
@@ -114,6 +120,7 @@ class Checks:
         assert editor.amount_row.get_value() == 5, f"5 units open as {editor.amount_row.get_value()}"
         editor.axis_row.set_selected(1)
         assert editor.amount_row.get_value() == 5, "another axis changes the amount"
+        assert editor._edited_step().direction == "counterclockwise", "up does not become left"
         editor.type_row.set_selected([kind for _label, kind in editor.types].index(StepType.VOLUME))
         assert editor.amount_row.get_value() == 1, f"a volume step repeats {editor.amount_row.get_value()} times"
         yield
@@ -233,6 +240,50 @@ class Checks:
         assert [item.title for item in group.items] == ["Volume"] and self.profile.segments == [group], self.profile
         assert self.profile.single_function is None, "the dial stays bound to a function that left the menu"
 
+    def a_function_can_leave_its_group(self):
+        pen = Segment(title="Pen")
+        group = Segment(title="Tools", items=[pen, Segment(title="Brush")])
+        self.use(Segment(title="Pen"), group)
+        editor = FunctionEditor(self.app, self.profile, group)
+        yield from self.show(editor)
+        find(editor.page, Adw.ActionRow, "Pen").emit("activated")
+        yield from until(lambda: self.app._window.get_visible_dialog() is not editor.dialog)
+        inner = self.app._window.get_visible_dialog()
+        yield from opened(inner)
+        find(inner, Adw.ActionRow, "Move out of the group").emit("activated")
+        yield from until(lambda: self.app._window.get_visible_dialog() is editor.dialog)
+        assert [item.title for item in group.items] == ["Brush"], group.items
+        assert self.profile.segments[2] is pen and pen.title == "Pen 2", self.profile.segments
+        rows = [row.get_title() for row in demo._descendants(editor.page, Adw.ActionRow)]
+        assert "Pen" not in rows and "Brush" in rows, f"the group still shows {rows}"
+
+    def another_profile_starts_at_the_top(self):
+        many = [Segment(title=f"F{number}") for number in range(12)]
+        self.use(*many)
+        self.app._view_stack.set_visible_child_name("actions")
+        yield from settled()
+        scroll = self.app._actions_box.get_ancestor(Gtk.ScrolledWindow).get_vadjustment()
+        scroll.set_value(400)
+        yield from settled()
+        self.app._select_profile(self.profile)
+        yield from settled()
+        assert scroll.get_value() == 400, "the same profile jumps"
+        self.app._select_profile(self.app.config.profiles[0])
+        yield from settled()
+        assert scroll.get_value() == 0, f"another profile opens at {scroll.get_value()}"
+
+    def screen_readers_find_numbers_and_colours(self):
+        """Libadwaita 1.10 hides a number row that has no role."""
+        self.use(Segment(title="A", macro_cw=[MacroStep(StepType.VOLUME, direction="up", value=1)]))
+        editors = (FunctionEditor(self.app, self.profile, self.profile.segments[0]),
+                   StepDialog(self.app, self.profile.segments[0], "macro_cw", 0, lambda: None))
+        for editor in editors:
+            rows = list(demo._descendants(editor.page, Adw.SpinRow))
+            assert rows and all(row.get_accessible_role() == Gtk.AccessibleRole.GROUP for row in rows), rows
+        colour = next(demo._descendants(editors[0].page, Gtk.ColorDialogButton))
+        assert Gtk.test_accessible_has_property(colour, Gtk.AccessibleProperty.LABEL), "the colour button has no name"
+        yield
+
     def the_recorder_names_keys_by_character(self):
         named = {"KEY_Y": "KEY_Z", "KEY_SEMICOLON": None}
         original, recorder_dialog.layout_key = recorder_dialog.layout_key, lambda name: named.get(name, name)
@@ -279,7 +330,7 @@ class Checks:
         self.app._view_stack.set_visible_child_name("actions")
         yield
         scroll = self.app._actions_box.get_ancestor(Gtk.ScrolledWindow).get_vadjustment()
-        button = find(find(self.app._actions_box, Adw.ActionRow, "F4"), Gtk.Button, "Move later on the dial")
+        button = find(find(self.app._actions_box, Adw.ActionRow, "F8"), Gtk.Button, "Move later on the dial")
         button.grab_focus()
         yield from settled()
         before = scroll.get_value()
@@ -287,19 +338,19 @@ class Checks:
             window.get_focus().emit("clicked")
             yield from until(window.get_focus)
         yield from settled()
-        assert self.profile.segments[6].title == "F4", [item.title for item in self.profile.segments]
+        assert self.profile.segments[10].title == "F8", [item.title for item in self.profile.segments]
         assert before > 0 and abs(scroll.get_value() - before) < 120, f"scrolled from {before} to {scroll.get_value()}"
-        find(self.app._actions_box, Adw.ActionRow, "F5").grab_focus()
+        find(self.app._actions_box, Adw.ActionRow, "F9").grab_focus()
         yield
         scroll.set_value(scroll.get_value() + 60)
         yield
         before = scroll.get_value()
-        self.app._show_function_editor(self.profile, self.profile.segments[4])
+        self.app._show_function_editor(self.profile, self.profile.segments[8])
         yield from close(window.get_visible_dialog())
         yield from settled()
         assert abs(scroll.get_value() - before) < 5, f"closing an editor scrolls from {before} to {scroll.get_value()}"
         focus = window.get_focus()
-        assert getattr(focus, "item", None) is self.profile.segments[4], f"closing an editor leaves the focus on {focus}"
+        assert getattr(focus, "item", None) is self.profile.segments[8], f"closing an editor leaves the focus on {focus}"
 
     def adding_a_function_keeps_the_focus(self):
         group = Segment(title="Tools", items=[Segment(title="Pen")])
@@ -445,6 +496,30 @@ class Checks:
         self.app._update_spacemouse_status({"spacemouse": False, "touchpad": "", "mouse": True})
         assert "Ignored" not in row.get_subtitle(), row.get_subtitle()
         settings.enabled = False
+        yield
+
+    def the_spacemouse_page_follows_the_device(self):
+        app = self.app
+        asked, app._call_driver = [], lambda method, *_rest: asked.append(method)
+        state = {"spacemouse": True, "spacemouse_device": "3Dconnexion SpaceMouse Pro"}
+        app._on_spacemouse_driver_state(json.dumps(state))
+        app._on_spacemouse_driver_state(json.dumps(state))
+        del app._call_driver
+        assert asked == ["GetStatus"], f"a new device asks for {asked}"
+        app._update_spacemouse_status(state)
+        yield
+        menu = app._sm_rows[4]
+        assert (menu.get_title(), menu.get_subtitle()) == ("Menu", "Dial"), f"{menu.get_title()}: {menu.get_subtitle()}"
+        profiles = list(app.config.profiles)
+        app._add_application("Blender", "org.blender.Blender.desktop")
+        question = app._window.get_visible_dialog()
+        yield from opened(question)
+        question.emit("response", "basic")
+        added = app.config.profiles.pop()
+        assert profiles == app.config.profiles and added.spacemouse_buttons["0"].label == "Edit mode / Mode pie", (
+            added.spacemouse_buttons)
+        app._sm_device = ""
+        app._refresh_all()
         yield
 
     # --- profiles, calibration, layout ------------------------------------------------------------

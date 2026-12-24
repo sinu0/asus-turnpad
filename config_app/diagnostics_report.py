@@ -83,6 +83,10 @@ HIDDEN_VALUES = tuple((re.compile(pattern), shown) for pattern, shown in (
     (r"^Control command .* failed", "Control command <hidden> failed"),
     # The driver's dictionaries are keyed by titles and applications.
     (r"(?m)^KeyError: .*", "KeyError: <hidden>"),
+    (r"(?s)^'.*'$", "<hidden>"),  # the same as config_error
+    # Why config.json is unusable: the place (profile › function › …) and the value.
+    (r"(?s)(unreadable value: ).*(?= is not a valid| where an object belongs)", r"\1<hidden>"),
+    (r"(?s)(unreadable value: ).* › ", r"\1<hidden> › "),
     # systemd names programs that outlive the driver.
     (r"\b(process \d+) \(.*\)", r"\1 (<hidden>)"),
 ))
@@ -96,6 +100,12 @@ OWN_OUTPUT = re.compile(
     r"""Traceback \(most|Exception (?:in thread|ignored)|Fatal Python error|\S*python[\d.]*: |  File "|"""
     r"""\(\S+:\d+\): \S+-(?:WARNING|CRITICAL|ERROR)"""
 )
+
+
+def without_hidden(message):
+    for pattern, shown in HIDDEN_VALUES:
+        message = pattern.sub(shown, message)
+    return message
 
 
 def _starts_own_output(line):
@@ -178,8 +188,7 @@ def log_lines(journal):
         if not _shown(entry, level, message):
             left_out += 1
             continue
-        for pattern, shown in HIDDEN_VALUES:
-            message = pattern.sub(shown, message)
+        message = without_hidden(message)
         when = datetime.fromtimestamp(int(entry.get("__REALTIME_TIMESTAMP") or 0) / 1e6).strftime("%m-%d %H:%M:%S")
         shown_lines += f"{when} {level} {message}".splitlines()
     shown_lines = shown_lines[-LOG_LINES:] or [UNKNOWN]
@@ -305,7 +314,7 @@ def settings_lines(config_text):
     try:
         config = config_from_text(config_text)
     except ConfigError as error:
-        return [f"Mode in the settings: {UNKNOWN} (config.json: {error})"]
+        return [f"Mode in the settings: {UNKNOWN} (config.json: {without_hidden(str(error))})"]
     mode = MODE_NAMES[hw.current_main_mode(config)] + (" + SpaceMouse mode" if config.spacemouse.enabled else "")
     geometry = ", ".join(f"{key} {value}" for key, value in asdict(config.geometry).items())
     return [f"Mode in the settings: {mode}", f"Geometry in the settings: {geometry} (layout {config.device_name or UNKNOWN})"]
@@ -391,7 +400,7 @@ def build_report(
         ]),
         ("Services", lambda: service_lines(run) + [f"On-screen dial: {session.dial_state(run, environ)}"]),
         ("Driver", lambda: settings_lines(config_text) + (
-            [f"{key}: {status[key]}" for key in STATUS_KEYS if key in status] or ["GetStatus: no answer"])),
+            [f"{key}: {without_hidden(str(status[key]))}" for key in STATUS_KEYS if key in status] or ["GetStatus: no answer"])),
         ("Hardware", lambda: [f"{finding.title}: {finding.detail}" for finding in hw.findings(found)]),
         ("Pointer devices", lambda: pointer_lines(devices_text)),
         ("hidraw", lambda: hidraw_lines(hidraw)),

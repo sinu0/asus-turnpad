@@ -20,7 +20,8 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import spacenav_client as proto  # noqa: E402
 from config.presets import brightness, mute, tracks, vertical_scroll, volume, zoom_wheel  # noqa: E402
 from config.schema import (  # noqa: E402
-    DialPadConfig, Profile, Segment, SpaceMouseAction, SpaceMouseButton, SpaceMouseConfig, spacemouse_binds,
+    DialPadConfig, Profile, Segment, SpaceMouseAction, SpaceMouseButton, SpaceMouseConfig, default_spacemouse_buttons,
+    spacemouse_binds,
 )
 from driver import (  # noqa: E402
     actions, dial, loops, profile, sources, spacemouse, updates, virtual_device, window,
@@ -683,10 +684,11 @@ class LoopTest(SpaceMouseTestCase):
 class CombinedLoopTest(SpaceMouseTestCase):
     """The mouse and the SpaceMouse in one select loop."""
 
-    def test_both_sources_drive_the_same_dial(self):
+    def test_both_sources_drive_the_dial_the_mouse_opened(self):
         server = self.start_server()
         config = self.config(server)
         config.mouse.enabled = True
+        config.mouse.toggle_key = "BTN_SIDE"
         self.load(config)
         mouse = FakeMouse(self.loop.calls)
         set_state(mouse_mode=True, mouse_device=mouse, mouse_file=FakeFile())
@@ -695,14 +697,16 @@ class CombinedLoopTest(SpaceMouseTestCase):
             mouse.pending.append(InputEvent(EV_REL.REL_WHEEL, value))
 
         self.run_steps(
-            lambda: self.deliver(server, button(0, True)),     # the SpaceMouse's Menu button
+            lambda: mouse.pending.extend(InputEvent(EV_KEY.BTN_SIDE, value) for value in (1, 0)),
+            lambda: None,
             lambda: self.deliver(server, axis(5, 300)),         # sector 1
             lambda: None,
             lambda: self.assertEqual(state.title, "Volume"),
             lambda: wheel(-1),                                  # the mouse wheel: next sector
             lambda: None,
             lambda: self.assertEqual(state.title, "Media"),
-            lambda: self.deliver(server, button(0, False)),    # release: select
+            lambda: self.deliver(server, axis(1, -300)),        # push the cap: select
+            lambda: self.deliver(server, axis(1, 0)),
             lambda: None,
             lambda: self.assertTrue(state.center_activated),
             lambda: mouse.pending.append(InputEvent(EV_KEY.BTN_RIGHT, 1)),  # the mouse's right button: back
@@ -712,6 +716,38 @@ class CombinedLoopTest(SpaceMouseTestCase):
         self.assertEqual([source.name for source in state.input_sources], ["mouse", "spacemouse"])
         self.assertIn("grab", self.loop.calls)  # the dial is on: the mouse is grabbed
         self.assertEqual(server.sensitivity, 0.0)
+
+    def test_the_mouse_stays_a_mouse_while_the_spacemouse_has_the_dial(self):
+        server = self.start_server()
+        config = self.config(server)
+        config.mouse.enabled = True
+        config.mouse.toggle_key = "BTN_SIDE"
+        self.load(config)
+        mouse = FakeMouse(self.loop.calls)
+        set_state(mouse_mode=True, mouse_device=mouse, mouse_file=FakeFile())
+
+        def click(key):
+            mouse.pending.extend(InputEvent(key, value) for value in (1, 0))
+
+        self.run_steps(
+            lambda: self.deliver(server, button(0, True) + button(0, False)),  # Menu, tapped: the dial stays on
+            lambda: self.deliver(server, axis(5, 300)),                        # sector 1
+            lambda: None,
+            lambda: self.assertEqual((state.dialpad, state.title), (True, "Volume")),
+            lambda: mouse.pending.append(InputEvent(EV_REL.REL_WHEEL, -1)),
+            lambda: click(EV_KEY.BTN_LEFT),
+            lambda: None,
+            lambda: self.assertEqual((state.title, state.center_activated), ("Volume", False)),
+            lambda: self.assertNotIn("grab", self.loop.calls),
+            lambda: click(EV_KEY.BTN_SIDE),                                    # its key still switches the dial off
+            lambda: None,
+            lambda: self.assertFalse(state.dialpad),
+            lambda: click(EV_KEY.BTN_SIDE),                                    # and on: now it is the mouse's
+            lambda: None,
+            lambda: None,
+        )
+        self.assertTrue(state.dialpad)
+        self.assertIn("grab", self.loop.calls)
 
     def test_the_mouse_alone_still_works_while_spacenavd_is_missing_and_reconnects_later(self):
         server = self.start_server()
@@ -1133,6 +1169,29 @@ class HoldKeysLoopTest(SpaceMouseTestCase):
             lambda: None,
             lambda: self.assertIn(0, server.button_map),
         )
+
+    def test_the_defaults_and_the_hidden_buttons_follow_the_device(self):
+        server = self.start(hide_buttons=True)
+
+        def swap():
+            server.device_name = "3Dconnexion SpaceMouse Pro"
+            self.deliver(server, proto.pack_event(proto.UEV_DEV, proto.DEV_ADDED, 0))
+
+        def hidden():
+            return {number for number, mapped in server.button_map.items() if mapped == 63}
+
+        self.run_steps(
+            *self.pump(2),
+            lambda: self.assertEqual(hidden(), {int(number) for number in default_spacemouse_buttons()}),
+            swap,
+            *self.pump(3),
+            # Keys 1-4, Menu, Lock, Esc, Alt, Shift and Ctrl of a SpaceMouse Pro; not its view keys.
+            lambda: self.assertEqual(hidden(), {0, 1, 2, 3, 4, 10, 11, 12, 13, 14}),
+            lambda: self.deliver(server, button(4, True), button(4, False)),
+            lambda: None,
+        )
+        self.assertTrue(state.dialpad)  # its Menu button opens the dial
+        self.assertFalse(state.center_activated)
 
 
 class SecondReviewTest(SpaceMouseTestCase):

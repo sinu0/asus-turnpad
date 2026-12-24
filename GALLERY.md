@@ -1,6 +1,6 @@
 # Gallery
 
-All pictures are painted from the code by `python3 tools/update_previews.py` (see the [README](README.md#screenshots)).
+The pictures are made from the code by `python3 tools/update_previews.py`: it paints the dial with the extension's own drawing code and opens the settings app on a demo configuration.
 
 ## On-screen dial
 

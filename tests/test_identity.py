@@ -45,6 +45,12 @@ class IdentityTest(unittest.TestCase):
         self.assertEqual(shell_value("OVERLAY_SERVICE"), identity.OVERLAY_SERVICE)
         self.assertEqual(shell_value("SCREEN_SERVICE"), identity.SCREEN_SERVICE)
 
+    def test_the_packages_describe_the_same_application(self):
+        self.assertIn(identity.APP_SUMMARY, read("packaging/deb/debian/control"))
+        for path in ("packaging/arch/PKGBUILD", "packaging/rpm/asus-turnpad.spec"):
+            with self.subTest(path=path):
+                self.assertIn(identity.APP_SUMMARY, read(path))
+
     def test_app_link_socket_twin_in_the_blender_add_on(self):
         text = read("integrations/blender/turnpad/protocol.py")
         self.assertIn(f'SOCKET_NAME = "{identity.APP_LINK_SOCKET_NAME}"', text)

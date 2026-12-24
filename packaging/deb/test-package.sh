@@ -51,6 +51,7 @@ for path in \
     "/usr/share/gnome-shell/extensions/$UUID/metadata.json" \
     "/usr/share/gnome-shell/extensions/$UUID/extension.js" \
     /usr/share/applications/io.github.sinu0.AsusTurnpad.desktop \
+    /usr/share/metainfo/io.github.sinu0.AsusTurnpad.metainfo.xml "$APP/integrations/blender/turnpad/LICENSE" \
     /usr/share/icons/hicolor/scalable/apps/io.github.sinu0.AsusTurnpad.svg \
     /usr/lib/systemd/user/asus-turnpad.service \
     /usr/lib/systemd/user/asus-turnpad-overlay.service \
@@ -114,7 +115,8 @@ else
 fi
 
 echo "== remove"
-apt-get remove -y -qq asus-turnpad >/dev/null
+apt-get remove -y asus-turnpad > /tmp/remove.log
+grep -q "sudo gpasswd -d" /tmp/remove.log || { cat /tmp/remove.log; echo "removing does not say how to leave the groups"; exit 1; }
 test ! -e "$APP" && test ! -e "/usr/share/gnome-shell/extensions/$UUID" && test ! -e /usr/bin/asus-turnpad-setup
 test ! -e /usr/lib/udev/rules.d/70-asus-turnpad.rules
 apt-get purge -y -qq asus-turnpad >/dev/null

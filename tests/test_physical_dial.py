@@ -129,7 +129,7 @@ class ListenerTest(DriverTestCase):
                 REPORT_SIZE=physical_dial.REPORT_SIZE, find_hidraw=find),
             os=SimpleNamespace(open=open_node, read=read, close=closed.append, O_RDONLY=0, O_NONBLOCK=0),
             select=SimpleNamespace(select=select), time=lambda: clock[0],
-            log=SimpleNamespace(info=lambda *_args: None, error=note),
+            log=SimpleNamespace(info=lambda *_args: None, debug=lambda *_args: None, error=note),
             physical_dial_event=lambda *args: done.append(args),
             physical_dial_rested=lambda: done.append("rested"),
         )

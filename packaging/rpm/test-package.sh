@@ -4,11 +4,12 @@
 # removes it again. Runs as root in a clean Fedora container (CI does this
 # on every push):
 #
-#   podman run --rm -v "$PWD:/src:ro" fedora:latest bash /src/packaging/rpm/test-package.sh /src
+#   podman run --rm -v "$PWD:/src:ro" fedora:45 bash /src/packaging/rpm/test-package.sh /src
 #
 # The package is built from the commit checked out in the clone (HEAD), not
 # from uncommitted changes. A second argument names a finished .rpm to test
-# instead (.github/workflows/release.yml).
+# instead (.github/workflows/release.yml); it has to be of the same Fedora,
+# whose Python its bytecode is for.
 
 set -euo pipefail
 
@@ -48,6 +49,7 @@ for path in \
     "/usr/share/gnome-shell/extensions/$UUID/metadata.json" \
     "/usr/share/gnome-shell/extensions/$UUID/extension.js" \
     /usr/share/applications/io.github.sinu0.AsusTurnpad.desktop \
+    /usr/share/metainfo/io.github.sinu0.AsusTurnpad.metainfo.xml "$APP/integrations/blender/turnpad/LICENSE" \
     /usr/share/icons/hicolor/scalable/apps/io.github.sinu0.AsusTurnpad.svg \
     /usr/lib/systemd/user/asus-turnpad.service \
     /usr/lib/systemd/user/asus-turnpad-overlay.service \
@@ -57,7 +59,7 @@ for path in \
     /usr/lib/modules-load.d/asus-turnpad.conf \
     /usr/lib/sysusers.d/asus-turnpad.conf \
     /usr/bin/asus-turnpad /usr/bin/asus-turnpad-setup \
-    /usr/share/licenses/asus-turnpad/LICENSE.md; do
+    /usr/share/licenses/asus-turnpad/LICENSE.md /usr/share/licenses/asus-turnpad/LICENSE; do
     test -e "$path" || { echo "missing: $path"; exit 1; }
 done
 grep -q "Exec=/usr/bin/python3 $APP/config_app/main.py" /usr/share/applications/io.github.sinu0.AsusTurnpad.desktop
@@ -105,6 +107,7 @@ grep -qE "asus-turnpad-overlay.service|On-screen dial enabled" /tmp/setup-sway.l
 
 echo "== remove"
 dnf -y remove asus-turnpad > /tmp/remove.log 2>&1 || { tail -40 /tmp/remove.log; exit 1; }
+grep -q "sudo gpasswd -d" /tmp/remove.log || { tail -40 /tmp/remove.log; echo "removing does not say how to leave the groups"; exit 1; }
 test ! -e "$APP" && test ! -e "/usr/share/gnome-shell/extensions/$UUID" && test ! -e /usr/bin/asus-turnpad-setup
 test ! -e /usr/lib/udev/rules.d/70-asus-turnpad.rules
 if rpm -q asus-turnpad >/dev/null; then echo "still installed"; exit 1; fi

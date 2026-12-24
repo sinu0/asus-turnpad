@@ -184,10 +184,11 @@ def effective_screen(config: DialPadConfig, profile: Profile | None = None) -> E
     return EffectiveScreen(accent=str(rule.get("accent") or ""), **values)
 
 
-def effective_buttons(config: DialPadConfig, profile: Profile) -> dict[str, SpaceMouseButton]:
-    """The map in force: the global one with the profile's buttons over it (a
-    label-only entry only names the binding below it)."""
-    return merge_spacemouse_buttons(spacemouse_buttons_for(config), profile.spacemouse_buttons or {})
+def effective_buttons(config: DialPadConfig, profile: Profile, device: str = "") -> dict[str, SpaceMouseButton]:
+    """The map in force: the global one (or the defaults of the ``device`` the driver
+    names) with the profile's buttons over it (a label-only entry only names the
+    binding below it)."""
+    return merge_spacemouse_buttons(spacemouse_buttons_for(config, device), profile.spacemouse_buttons or {})
 
 
 def layer_map(config: DialPadConfig, profile: Profile, layer: str) -> dict[str, SpaceMouseButton]:
@@ -461,12 +462,12 @@ def _face(button: SpaceMouseButton | None, config, profile, use_hold=False, **ex
 
 
 def key_entries(config: DialPadConfig, profile: Profile, model: Model = SPACEPILOT_PRO, *, layer: str = "",
-                commands: dict | None = None, motion: dict | None = None) -> list[KeyEntry]:
+                commands: dict | None = None, motion: dict | None = None, device: str = "") -> list[KeyEntry]:
     """Every physical key of the model with the faces it has in ``profile``.
 
     With a ``layer`` the faces are those of the base map with the layer's map
     laid over it; faces the layer does not bind are ``inherited``."""
-    buttons = effective_buttons(config, profile)
+    buttons = effective_buttons(config, profile, device)
     own = None
     if layer:
         over = layer_map(config, profile, layer)
@@ -562,7 +563,8 @@ def resolve(config: DialPadConfig, driver: dict | None = None, commands: dict | 
     layer = str(driver.get("layer") or "")
     return Resolved(
         base, profile, context, effective_screen(config, profile), layer,
-        key_entries(config, profile, model, layer=layer, commands=commands, motion=motion_state(driver)),
+        key_entries(config, profile, model, layer=layer, commands=commands, motion=motion_state(driver),
+                    device=str(driver.get("spacemouse_device") or "")),
     )
 
 
@@ -573,5 +575,5 @@ def resolution_key(config: DialPadConfig, driver: dict | None, commands_version:
     return (
         find_profile(config, str(driver.get("profile") or "")).name, str(driver.get("context") or ""),
         str(driver.get("layer") or ""), tuple(sorted(motion.items())) if motion else (),
-        str(driver.get("app") or ""), commands_version,
+        str(driver.get("app") or ""), commands_version, str(driver.get("spacemouse_device") or ""),
     )

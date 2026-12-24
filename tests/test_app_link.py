@@ -199,6 +199,15 @@ class HelloAndCatalogTest(ServerCase):
         self.assertEqual(self.link.clients()[0]["name"], "Blender")
         self.assertIn("hello", self.changes)
 
+    def test_the_version_of_the_addon_is_passed_on(self):
+        client = self.client(hello=False)
+        client.send({"hello": {"app": "krita", "name": "Krita", "addon": "1.0.2"}})
+        self.assertTrue(wait_for(lambda: bool(self.link.clients())))
+        self.assertEqual(self.link.commands("krita")["addon"], "1.0.2")
+        self.client(app="kicad", name="KiCad")
+        self.assertTrue(wait_for(lambda: len(self.link.clients()) == 2))
+        self.assertEqual(self.link.commands("kicad")["addon"], "")  # one that does not tell it
+
     def test_nothing_counts_before_hello(self):
         client = self.client(hello=False)
         client.send({"commands": [entry("view.frame_selected")]})

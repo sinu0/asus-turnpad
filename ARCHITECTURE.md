@@ -56,7 +56,7 @@ Programs that only follow or steer the driver (the screen service, a script) use
 
 ## Adding a desktop environment
 
-Turnpad supports GNOME (Shell extension) and the Wayland compositors with layer-shell: KDE Plasma 6, Hyprland, sway, niri and COSMIC (`overlay/layer_shell.py`; sway and COSMIC are tested in CI, KWin by hand (it needs a GPU render node), the others are not). A new desktop starts with a [desktop support request](https://github.com/sinu0/asus-turnpad/issues/new?template=desktop-support.yml), ideally from someone who can test on it.
+Turnpad supports GNOME (Shell extension) and the Wayland compositors with layer-shell: KDE Plasma 6, Hyprland, sway, niri and COSMIC (`overlay/layer_shell.py`; what is tested is in [INSTALL.md](INSTALL.md#the-on-screen-dial-on-your-desktop)). A new desktop starts with a [desktop support request](https://github.com/sinu0/asus-turnpad/issues/new?template=desktop-support.yml), ideally from someone who can test on it.
 
 Three integration points, all optional. A fourth is small: `switches_for()` in `desktop/touchpad_events.py` chooses how the desktop switches a touchpad off. The driver already works everywhere evdev and uinput do.
 

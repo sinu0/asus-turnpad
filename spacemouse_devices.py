@@ -3,9 +3,10 @@ indexes spacenavd reports, and the screen of the SpacePilot Pro. Pure data
 and sysfs reading, no hardware imports, so the settings app, the driver and
 the screen service share one table.
 
-Raw button index = evdev code - 256. Some keys are "dual-function": the device
-itself tells a short press (its own index, press and release both at the
-release) from a long one (about 1 s, another index, down while held).
+Raw button index = evdev code - 256, except on the SpaceMouse Pro and Enterprise,
+which spacenavd numbers itself. Some keys are "dual-function": the device itself
+tells a short press (its own index, press and release both at the release) from a
+long one (about 1 s, another index, down while held).
 """
 
 from __future__ import annotations
@@ -127,7 +128,60 @@ SPACEPILOT_PRO = Model(
     ),
 )
 
-MODELS = (SPACEPILOT_PRO,)
+# These two follow spacenavd's source (dev.c 1.1 to 1.4, bnhack_smpro() and
+# bnhack_sment()) and were not tried on a device. It drops their long presses.
+SPACEMOUSE_PRO = Model(
+    id="spacemouse-pro",
+    name="SpaceMouse Pro",
+    usb_ids=((0x046D, 0xC62B), (0x256F, 0xC631), (0x256F, 0xC632), (0x256F, 0xC638)),
+    names=("spacemouse pro",),
+    button_count=15,
+    keys=(
+        Key("esc", "Esc", "Escape", 11, group="modifier"),
+        Key("shift", "Shift", "Shift", 13, group="modifier"),
+        Key("ctrl", "Ctrl", "Ctrl", 14, group="modifier"),
+        Key("alt", "Alt", "Alt", 12, group="modifier"),
+        *(Key(f"{number}", f"{number}", f"Function key {number}", number - 1, group="function") for number in range(1, 5)),
+        Key("menu", "Menu", "Menu", 4),
+        Key("fit", "Fit", "Fit", 5, group="view"),
+        Key("t", "T", "Top view", 6, group="view"),
+        Key("r", "R", "Right view", 7, group="view"),
+        Key("f", "F", "Front view", 8, group="view"),
+        Key("roll", "Roll", "Roll", 9, group="view"),
+        Key("rotation", "Lock", "Rotation lock", 10, group="motion"),
+    ),
+)
+SPACEMOUSE_ENTERPRISE = Model(
+    id="spacemouse-enterprise",
+    name="SpaceMouse Enterprise",
+    usb_ids=((0x256F, 0xC633),),
+    names=("spacemouse enterprise",),
+    button_count=31,
+    keys=(
+        Key("esc", "Esc", "Escape", 18, group="modifier"),
+        Key("shift", "Shift", "Shift", 20, group="modifier"),
+        Key("ctrl", "Ctrl", "Ctrl", 21, group="modifier"),
+        Key("alt", "Alt", "Alt", 19, group="modifier"),
+        *(Key(f"{number}", f"{number}", f"Function key {number}", number - 1, group="function") for number in range(1, 13)),
+        Key("menu", "Menu", "Menu", 12),
+        Key("enter", "Enter", "Enter", 23),
+        Key("delete", "Delete", "Delete", 24),
+        Key("tab", "Tab", "Tab", 25),
+        Key("space", "Space", "Space", 26),
+        Key("fit", "Fit", "Fit", 13, group="view"),
+        Key("t", "T", "Top view", 14, group="view"),
+        Key("r", "R", "Right view", 15, group="view"),
+        Key("f", "F", "Front view", 16, group="view"),
+        Key("roll", "Roll", "Roll", 17, group="view"),
+        Key("iso", "ISO", "ISO view", 30, group="view"),
+        Key("v1", "V1", "Saved view 1", 27, group="view"),
+        Key("v2", "V2", "Saved view 2", 28, group="view"),
+        Key("v3", "V3", "Saved view 3", 29, group="view"),
+        Key("rotation", "Lock", "Rotation lock", 22, group="motion"),
+    ),
+)
+
+MODELS = (SPACEPILOT_PRO, SPACEMOUSE_PRO, SPACEMOUSE_ENTERPRISE)
 
 
 def model_for_name(device_name: str) -> Model | None:
@@ -165,6 +219,26 @@ def key_for_index(model: Model, index: int) -> tuple[Key, bool] | None:
         if key.long_index is not None and key.long_index == index:
             return key, True
     return None
+
+
+def index_on(model: Model, index: int) -> tuple[int, bool] | None:
+    """Where ``model`` has the SpacePilot Pro's button ``index``: (its raw index, held).
+    ``held``: a long press the device does not report, so the key has to be held.
+    None when it has no such key."""
+    found = key_for_index(SPACEPILOT_PRO, index)
+    if found is None:
+        return None
+    key, is_long = found
+    keys = {item.id: item for item in model.keys}
+    if is_long and key.group == "function" and (stand_in := keys.get(str(int(key.id) + 5))):
+        # Keys 6 to 10 of an Enterprise stand for the long presses of 1 to 5.
+        return stand_in.index, False
+    same = keys.get(key.id)
+    if same is None:
+        return None
+    if is_long and same.long_index is not None:
+        return same.long_index, False
+    return same.index, is_long
 
 
 def index_label(model: Model | None, index: int) -> str:
@@ -224,13 +298,17 @@ SPACEMOUSE_LOGITECH_PRODUCTS = frozenset({
     0xC603, 0xC605, 0xC606, 0xC621, 0xC623, 0xC625, 0xC626, 0xC627, 0xC628, 0xC629,
     0xC62B, 0xC62E, 0xC62F, 0xC631, 0xC632, 0xC633, 0xC635, 0xC636, 0xC640, 0xC652,
 })
+# 3Dconnexion's mice (CadMouse), keyboards and numpads, as spacenavd leaves them out.
+NO_SPACEMOUSE_3DX_PRODUCTS = frozenset({
+    0xC62C, 0xC641, 0xC650, 0xC651, 0xC654, 0xC655, 0xC656, 0xC657, 0xC658, 0xC664, 0xC665, 0xC668,
+})
 
 
 def is_spacemouse_usb(vendor: int, product: int) -> bool:
     """Whether a USB id is a 3Dconnexion SpaceMouse (a model this program knows
-    or any product of vendor 256f)."""
+    or any product of vendor 256f that is not a mouse, keyboard or numpad)."""
     return (
-        vendor == SPACEMOUSE_VENDOR_3DX
+        (vendor == SPACEMOUSE_VENDOR_3DX and product not in NO_SPACEMOUSE_3DX_PRODUCTS)
         or (vendor == SPACEMOUSE_VENDOR_LOGITECH and product in SPACEMOUSE_LOGITECH_PRODUCTS)
         or model_for_usb(vendor, product) is not None
     )

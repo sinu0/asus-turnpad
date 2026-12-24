@@ -9,6 +9,7 @@ of the Driver page build on it. Also here: the app-only preferences file.
 """
 
 import copy
+import dataclasses
 import json
 import os
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ from pathlib import Path
 
 import physical_dial
 from config.labels import EVDEV_CODE_NAMES, format_keys
-from config.schema import CONFIG_DIR
+from config.schema import CONFIG_DIR, MouseConfig
 from keyboards import LONG_BITS, has_bit, own_device, parse_input_devices
 from layout_detect import TABLE, choose_layout, is_touchpad, touchpad_ids
 from mouse_dial import REL_WHEEL, REL_X, REL_Y, find_mouse, same_device
@@ -214,6 +215,25 @@ def key_available(devices_text, device, key_name):
     return mouse is not None and mouse.key is not None
 
 
+# What Mouse-only mode takes when nobody has chosen a key: the thumb buttons first.
+SPARE_BUTTONS = ("BTN_SIDE", "BTN_EXTRA", "BTN_FORWARD", "BTN_BACK", "BTN_TASK")
+
+
+def lacks_key(devices_text, mouse):
+    """Whether the mouse of ``mouse`` (a MouseConfig) is connected but does not send its toggle key."""
+    return bool(mouse_nodes(list_mice(devices_text), mouse.device)) and (
+        key_available(devices_text, mouse.device, mouse.toggle_key) is False)
+
+
+def key_to_start_with(devices_text, mouse, first_time=False):
+    """The toggle key when Mouse-only mode is switched on: the one that is set, but a button
+    this mouse has instead of a default it lacks. The ``first_time`` always instead of
+    the default: many mice claim to have F13 and send it only when they are set up to."""
+    if mouse.toggle_key != MouseConfig.toggle_key or not (first_time or lacks_key(devices_text, mouse)):
+        return mouse.toggle_key
+    return next((name for name in SPARE_BUTTONS if key_available(devices_text, mouse.device, name)), mouse.toggle_key)
+
+
 # --- Devices -----------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -222,10 +242,12 @@ class Detected:
 
     product: str = ""
     vendor: str = ""
-    # The touchpad the driver takes for a DialPad ("" = none), the layout the
-    # table lists for this laptop ("" = unlisted).
+    # The touchpad with a printed ring ("" = none), the layout the table lists
+    # for this laptop ("" = unlisted), and the touchpad of an unlisted ASUS
+    # laptop, where only its user can see whether a ring is printed.
     dialpad: str = ""
     layout: str = ""
+    unsure: str = ""
     # The hidraw node of the physical ASUS Dial, the StudioBook's knob ("" = none).
     knob: str = ""
     touchpads: tuple = ()
@@ -293,6 +315,7 @@ def detect(
     table_rows=None,
     layouts=None,
     status=None,
+    ring=None,
     word_bits=LONG_BITS,
 ):
     """Find the dial's hardware. Every source can be given (``devices_text`` =
@@ -300,8 +323,10 @@ def detect(
     ``environ``/``spnavrc_text`` for the spacenavd socket, ``socket_exists``,
     ``table_rows`` = laptop_touchpad_dialpad_layouts.csv as dicts, ``layouts``
     = the layout names that exist); the default is this computer.
-    ``status`` is the driver's GetStatus(): a touchpad it runs in DialPad mode
-    is a DialPad whatever the name table says.
+    ``ring`` is what the user said about a laptop the table does not list
+    (``ring_answer()``): only then the touchpad that ``status``, the driver's
+    GetStatus(), names in DialPad mode counts as a DialPad. The driver starts in
+    that mode by itself and goes by the touchpad's name.
     """
     if devices_text is None:
         devices_text = input_devices_text()
@@ -318,12 +343,12 @@ def detect(
     devices = parse_input_devices(devices_text)
     layout = choose_layout(table_rows, product, touchpad_ids(devices_text), layouts) or ""
     candidate = dialpad_touchpad(devices)
-    dialpad = ""
-    if candidate and (layout or "asus" in vendor.lower()):
-        dialpad = candidate
+    dialpad = candidate if layout else ""
+    unlisted = candidate if not layout and "asus" in vendor.lower() else ""
     status = status or {}
-    if status.get("touchpad") and not status.get("emulation") and not status.get("mouse"):
-        dialpad = dialpad or str(status["touchpad"])
+    if ring and not dialpad:
+        running = status.get("touchpad") and not status.get("emulation") and not status.get("mouse")
+        dialpad = unlisted or (str(status["touchpad"]) if running else "")
 
     touchpads = []
     for device in devices:
@@ -345,6 +370,7 @@ def detect(
         vendor=vendor,
         dialpad=dialpad,
         layout=layout,
+        unsure=unlisted if ring is None else "",
         knob=physical_dial.find_hidraw(hidraw_root, product) or "",
         touchpads=tuple(touchpads),
         mice=tuple(list_mice(devices_text, word_bits)),
@@ -352,6 +378,22 @@ def detect(
         spacemice=tuple(spacemice_present(usb_root)),
         screens=tuple(screen.model.name for screen in screens_present(usb_root)),
     )
+
+
+def ring_answer(config, app_settings):
+    """What the user said about a printed ring on a laptop the table does not list,
+    by the mode the setup ended with; None while nobody was asked or answered."""
+    if not config.setup_done or app_settings.get("ring_unanswered"):
+        return None
+    return current_main_mode(config) == MODE_DIALPAD
+
+
+def with_ring(found, printed):
+    """``found`` once the user has said whether a ring is printed on the touchpad."""
+    if not printed:
+        return dataclasses.replace(found, unsure="")
+    others = tuple(name for name in found.touchpads if name != found.unsure)
+    return dataclasses.replace(found, dialpad=found.unsure, touchpads=others, unsure="")
 
 
 def findings(found):
@@ -362,6 +404,8 @@ def findings(found):
     elif found.dialpad:
         detail = found.dialpad + (f" · layout {found.layout}" if found.layout else " · not in the list of known laptops: measure it with Calibration")
         result.append(Finding("dialpad", "DialPad", detail, True))
+    elif found.unsure:
+        result.append(Finding("dialpad", "DialPad", "Not known for this laptop: the next step asks what is printed on the touchpad", False))
     else:
         result.append(Finding("dialpad", "DialPad", "No touchpad with a printed dial found", False))
     if found.touchpads:
@@ -448,7 +492,7 @@ def dial_modes(config, found):
     if not config.spacemouse.enabled or main in (MODE_TOUCHPAD, MODE_KNOB):
         return [main]
     if main == MODE_DIALPAD:
-        return [MODE_DIALPAD] if found.dialpad else [MODE_SPACEMOUSE]
+        return [MODE_DIALPAD] if found.dialpad or found.unsure else [MODE_SPACEMOUSE]
     return [main, MODE_SPACEMOUSE]
 
 
@@ -511,7 +555,8 @@ TWO_OPENERS_HINT = "Both a mouse key and the SpaceMouse open the dial — switch
 # --- App-only preferences -------------------------------------------------------------------------
 
 APP_SETTINGS_FILE = CONFIG_DIR / "app.json"
-APP_SETTINGS_DEFAULTS = {"show_all_pages": False}
+# ring_unanswered: the assistant was closed before the question about the printed ring.
+APP_SETTINGS_DEFAULTS = {"show_all_pages": False, "ring_unanswered": False}
 
 
 def load_app_settings(path=None):

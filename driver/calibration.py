@@ -67,7 +67,8 @@ def calibration_frame(touch_x, touch_y, finger_down, prev_finger_down):
     if finger_down and touch_x is not None and touch_y is not None:
         if state.calibration.add_point(touch_x, touch_y) and time() - state.calibration_last_emit > 0.05:
             emit_calibration_state(point=(touch_x, touch_y))
-    elif prev_finger_down and not finger_down:
+    # Without a point it is the touch that was there when the calibration began.
+    elif prev_finger_down and not finger_down and state.calibration.points:
         state.calibration.finish_stroke()
         if state.calibration.done:
             stop_calibration()

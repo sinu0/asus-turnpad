@@ -5,9 +5,13 @@ import unittest
 from spacemouse_devices import (
     GROUPS,
     MODELS,
+    SPACEMOUSE_ENTERPRISE,
+    SPACEMOUSE_PRO,
     SPACEPILOT_PRO,
     generic_model,
     index_label,
+    index_on,
+    is_spacemouse_usb,
     key_for_index,
     model_for_name,
     model_for_usb,
@@ -39,9 +43,36 @@ class ModelTableTests(unittest.TestCase):
         self.assertEqual(indexes, set(range(31)))
         self.assertEqual(len(SPACEPILOT_PRO.keys), 21)
 
+    def test_the_numbers_of_the_pro_and_the_enterprise_are_spacenavds(self):
+        # evdev code -> number, from bnhack_smpro() and bnhack_sment() of spacenavd's dev.c.
+        pro = {
+            0x10C: 0, 0x10D: 1, 0x10E: 2, 0x10F: 3, 0x100: 4, 0x101: 5, 0x102: 6, 0x104: 7, 0x105: 8, 0x108: 9,
+            0x11A: 10, 0x116: 11, 0x117: 12, 0x118: 13, 0x119: 14,
+        }
+        for code, number in pro.items():
+            # The same key has the same evdev code on a SpacePilot Pro, whose number is code - 256.
+            self.assertEqual(index_on(SPACEMOUSE_PRO, code - 256), (number, False), hex(code))
+        self.assertEqual({key.index for key in SPACEMOUSE_PRO.keys}, set(range(15)))
+        self.assertEqual({key.index for key in SPACEMOUSE_ENTERPRISE.keys}, set(range(31)))
+        enterprise = {
+            0x10C: 0, 0x110: 4, 0x111: 5, 0x115: 9, 0x100: 12, 0x101: 13, 0x102: 14, 0x104: 15, 0x105: 16, 0x108: 17,
+            0x116: 18, 0x117: 19, 0x118: 20, 0x119: 21, 0x11A: 22, 0x10A: 30,
+        }
+        for code, number in enterprise.items():
+            self.assertEqual(index_on(SPACEMOUSE_ENTERPRISE, code - 256), (number, False), hex(code))
+
+    def test_a_long_press_the_device_does_not_tell_is_a_held_key(self):
+        self.assertEqual(index_on(SPACEMOUSE_PRO, 17), (0, True))   # function key 1, long
+        self.assertEqual(index_on(SPACEMOUSE_PRO, 6), (6, True))    # Bottom: T, long
+        self.assertIsNone(index_on(SPACEMOUSE_PRO, 16))             # no fifth function key
+        self.assertIsNone(index_on(SPACEMOUSE_PRO, 29))             # no + key
+        for index in range(31):
+            self.assertEqual(index_on(SPACEPILOT_PRO, index), (index, False))
+
     def test_groups_are_known(self):
-        for key in SPACEPILOT_PRO.keys:
-            self.assertIn(key.group, GROUPS)
+        for model in MODELS:
+            for key in model.keys:
+                self.assertIn(key.group, GROUPS)
 
     def test_function_keys_short_12_to_16_long_17_to_21(self):
         for number in range(1, 6):
@@ -59,13 +90,22 @@ class LookupTests(unittest.TestCase):
     def test_name_matching_ignores_case_and_padding(self):
         self.assertIs(model_for_name("3Dconnexion  SpacePilot PRO "), SPACEPILOT_PRO)
         self.assertIs(model_for_name("spacepilot pro"), SPACEPILOT_PRO)
+        self.assertIs(model_for_name("3Dconnexion SpaceMouse Pro Wireless (guess)"), SPACEMOUSE_PRO)
+        self.assertIs(model_for_name("3Dconnexion SpaceMouse Enterprise"), SPACEMOUSE_ENTERPRISE)
+        self.assertIsNone(model_for_name("3Dconnexion SpaceMouse Wireless (guess)"))
         self.assertIsNone(model_for_name("3Dconnexion SpaceNavigator"))
         self.assertIsNone(model_for_name(""))
         self.assertIsNone(model_for_name(None))
 
     def test_usb_ids(self):
         self.assertIs(model_for_usb(0x046D, 0xC629), SPACEPILOT_PRO)
-        self.assertIsNone(model_for_usb(0x046D, 0xC62B))
+        self.assertIs(model_for_usb(0x046D, 0xC62B), SPACEMOUSE_PRO)
+        self.assertIsNone(model_for_usb(0x046D, 0xC626))
+
+    def test_a_cadmouse_a_keyboard_and_a_numpad_are_no_spacemouse(self):
+        for product in (0xC656, 0xC664, 0xC665):
+            self.assertFalse(is_spacemouse_usb(0x256F, product), hex(product))
+        self.assertTrue(is_spacemouse_usb(0x256F, 0xC633))
 
     def test_key_for_index(self):
         key, is_long = key_for_index(SPACEPILOT_PRO, 12)

@@ -8,7 +8,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Turnpad supports **GNOME** (Shell 45–51) and, through gtk4-layer-shell, **KDE Plasma 6, Hyprland, sway, niri and COSMIC**; if the dial does not work there, file a bug report. [ARCHITECTURE.md](https://github.com/sinu0/asus-turnpad/blob/master/ARCHITECTURE.md#adding-a-desktop-environment) explains what another desktop needs.
+        Turnpad supports **GNOME** (Shell 46–51) and, through gtk4-layer-shell, **KDE Plasma 6, Hyprland, sway, niri and COSMIC**; if the dial does not work there, file a bug report. [ARCHITECTURE.md](https://github.com/sinu0/asus-turnpad/blob/master/ARCHITECTURE.md#adding-a-desktop-environment) explains what another desktop needs.
 
   - type: input
     attributes:
@@ -24,7 +24,6 @@ body:
       description: |
         In the Turnpad app: *Driver → Copy diagnostic report*. Or in a terminal: `python3 /usr/share/asus-turnpad/config_app/diagnostics_report.py` (package) or `python3 /opt/asus-turnpad/config_app/diagnostics_report.py` (`install.sh`).
         It leaves out your name, addresses and applications, but please read it before you submit.
-        If your version has neither the button nor the file, paste the output of `journalctl --user -u asus-turnpad -b` instead; it can name your applications.
       render: text
     validations:
       required: true

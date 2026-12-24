@@ -341,7 +341,8 @@ def suggest_profile(window_id):
     """An application with a ready-made pack but no profile got the focus: offer
     the profile once per application (a notification with a button, and the
     DriverState "suggest" for the screens)."""
-    if state.suggester is None or state.gui_config is None:
+    # A configuration with an error may have the profile.
+    if state.suggester is None or state.gui_config is None or state.config_status["error"]:
         return
     suggestion = state.suggester.consider(window_id, profile_exists_for_window(window_id))
     if suggestion is None:

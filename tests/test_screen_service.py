@@ -64,9 +64,12 @@ class SaveTests(TemporaryConfig):
         self.assertEqual(self.file.read_text(), before)
 
     def test_broken_file_is_not_overwritten(self):
-        self.file.write_text("{not json")
-        self.assertFalse(service.save_screen_fields({"brightness": 10}))
-        self.assertEqual(self.file.read_text(), "{not json")
+        for content in (b"{not json", '{"device_name": "Größe"}'.encode("latin-1")):
+            with self.subTest(content=content):
+                self.file.write_bytes(content)
+                self.assertFalse(service.save_screen_fields({"brightness": 10}))
+                self.assertEqual(self.file.read_bytes(), content)
+                self.assertIsNone(service.read_config())
 
     def test_merge_screen_fields(self):
         config = _default_config()

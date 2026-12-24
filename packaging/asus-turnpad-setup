@@ -70,14 +70,17 @@ fi
 SESSION_COMMAND=""
 if ! systemctl --user is-active --quiet graphical-session.target 2>/dev/null; then
     if (( WAYLAND )); then
-        SESSION_COMMAND="systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK && systemctl --user restart asus-turnpad asus-turnpad-overlay"
+        SESSION_COMMAND="systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE && systemctl --user restart asus-turnpad asus-turnpad-overlay"
     elif [[ "${XDG_SESSION_TYPE:-}" == x11 || -n "${DISPLAY:-}" ]]; then
         SESSION_COMMAND="systemctl --user set-environment XDG_SESSION_TYPE=x11 && systemctl --user import-environment DISPLAY XAUTHORITY && systemctl --user restart asus-turnpad"
     fi
 fi
 
-# input: reading the touchpad and keyboard. i2c and uinput: devices the udev
-# rules also open through the session (uaccess); the groups cover the rest.
+# input: reading the touchpad and keyboard. The udev rules open the other
+# devices for the user at the screen (uaccess); only without logind do the
+# groups i2c and uinput. i2c opens every I2C bus of the computer.
+NEEDED=(input)
+[[ -e /run/systemd/seats/seat0 ]] || NEEDED+=(i2c uinput)
 MISSING=()
 RESTART=0
 # The user's service manager starts the driver and keeps the groups it began
@@ -86,13 +89,23 @@ JOINED=$(id -nG "$USER")
 # Not its status: id fails for a group that was removed meanwhile.
 ACTIVE=$(systemd-run --user --pipe --quiet id -nG 2>/dev/null)
 ACTIVE=${ACTIVE:-$(id -nG)}
-for GROUP in input i2c uinput; do
+for GROUP in "${NEEDED[@]}"; do
     [[ " $JOINED " == *" $GROUP "* ]] || MISSING+=("$GROUP")
     [[ " $ACTIVE " == *" $GROUP "* ]] || RESTART=1
 done
 if (( ${#MISSING[@]} )); then
-    echo "Adding $USER to the groups ${MISSING[*]} (sudo)..."
+    echo "Adding $USER to: ${MISSING[*]} (sudo)..."
+    # Fedora's ostree systems (Silverblue, Bazzite) have the group input in
+    # /usr/lib/group, where usermod cannot add a member.
+    grep -q '^input:' /etc/group || getent group input | sudo tee -a /etc/group >/dev/null
     sudo usermod -a -G "$(IFS=,; echo "${MISSING[*]}")" "$USER" || exit 1
+    JOINED=$(id -nG "$USER")
+    for GROUP in "${MISSING[@]}"; do
+        [[ " $JOINED " == *" $GROUP "* ]] && continue
+        echo "$USER is still not in the group $GROUP, so the setup stops: the driver would not work."
+        echo "Add $USER to the line of $GROUP in /etc/group (sudo vigr), then run asus-turnpad-setup again."
+        exit 1
+    done
     echo "With the group input every program you run can read all keyboards, also on Wayland. The driver needs it"
     echo "for the touchpad, Ctrl/Shift/Alt and recording keys. To leave it: sudo gpasswd -d $USER input"
 fi
@@ -103,6 +116,8 @@ else
     echo "WARNING: could not enable $SERVICE"
 fi
 if (( ! RESTART )) && [[ -z "$SESSION_COMMAND" ]]; then
+    # After too many failed starts it would refuse this one.
+    systemctl --user reset-failed "$SERVICE" 2>/dev/null
     systemctl --user restart "$SERVICE" && echo "Driver started."
 fi
 
@@ -134,13 +149,14 @@ elif (( WAYLAND )); then
     elif systemctl --user enable "$OVERLAY_SERVICE"; then
         echo "On-screen dial enabled: it starts with the graphical session."
         if [[ -z "$SESSION_COMMAND" ]]; then
+            systemctl --user reset-failed "$OVERLAY_SERVICE" 2>/dev/null
             systemctl --user restart "$OVERLAY_SERVICE" && echo "On-screen dial started."
         fi
     else
         echo "WARNING: could not enable $OVERLAY_SERVICE"
     fi
 else
-    echo "Not a Wayland session: the driver works, the on-screen dial needs GNOME Shell 45 or newer or a Wayland desktop with layer-shell (KDE Plasma 6, Hyprland, sway, niri, COSMIC)."
+    echo "Not a Wayland session: the driver works, the on-screen dial needs GNOME Shell 46 or newer or a Wayland desktop with layer-shell (KDE Plasma 6, Hyprland, sway, niri, COSMIC)."
     echo "The window for X11 sessions comes only with install.sh and needs PySide6 (Ubuntu 24.04 does not have it)."
 fi
 

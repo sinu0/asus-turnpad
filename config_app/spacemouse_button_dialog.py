@@ -12,7 +12,7 @@ from config_app import spacemouse_extra as sx
 from config_app.editor_dialog import EditorDialog
 from config_app.kept_focus import kept_focus
 from config_app.spacemouse_ui import ActionExtras
-from config_app.widgets import _button_row, _switch_row
+from config_app.widgets import _button_row, _spin_row, _switch_row
 
 
 class SpaceMouseButtonDialog(EditorDialog):
@@ -24,7 +24,7 @@ class SpaceMouseButtonDialog(EditorDialog):
     def __init__(self, app, index):
         model, key_rows = app._spacemouse_key_rows()
         self.key_row = sm.row_for_index(key_rows, index)
-        self.indexes = self.key_row.indexes if self.key_row is not None else (index,)
+        self.indexes: tuple[int, ...] = self.key_row.indexes if self.key_row is not None else (index,)
         self.profile = app._sm_scope
         self.layer = app._sm_layer
         super().__init__(app, self._title(index), 560, 700)
@@ -52,7 +52,8 @@ class SpaceMouseButtonDialog(EditorDialog):
         return f"{title} · layer “{self.layer}”" if self.layer is not None else title
 
     def _state(self, number):
-        current, _source = sx.current_binding(self.app.config, self.profile, self.layer, number)
+        current, _source = sx.current_binding(
+            self.app.config, self.profile, self.layer, number, self.app._spacemouse_device())
         working = {
             "press": copy.deepcopy(current.press) if current else None,
             "hold": copy.deepcopy(current.hold) if current else None,
@@ -68,13 +69,14 @@ class SpaceMouseButtonDialog(EditorDialog):
             press=copy.deepcopy(state["stored"]["press"]), hold=copy.deepcopy(state["stored"]["hold"]),
             label=state["label"],
         )
-        sx.store_binding(self.app.config, self.profile, self.layer, number, button)
+        sx.store_binding(self.app.config, self.profile, self.layer, number, button, self.app._spacemouse_device())
         self.app._spacemouse_changed()
 
     # --- the scope's own binding ------------------------------------------------------------
 
     def _owned(self):
-        return any(sx.owns(self.app.config, self.profile, self.layer, number) for number in self.indexes)
+        device = self.app._spacemouse_device()
+        return any(sx.owns(self.app.config, self.profile, self.layer, number, device) for number in self.indexes)
 
     def _scope_section(self):
         profile, layer = self.profile, self.layer
@@ -109,7 +111,7 @@ class SpaceMouseButtonDialog(EditorDialog):
 
     def _reset(self):
         for number in self.indexes:
-            sm.reset_global_button(self.app.config, number)
+            sm.reset_global_button(self.app.config, number, self.app._spacemouse_device())
         self.app._spacemouse_changed()
         self.dialog.close()
 
@@ -197,9 +199,8 @@ class ActionSection:
         self.function_by_row = Adw.ComboRow(
             title="Choose by", model=Gtk.StringList.new(["Name", "Position in the menu"]))
         self.function_row = Adw.ComboRow(title="Function")
-        self.position_row = Adw.SpinRow.new_with_range(1, 12, 1)
-        self.position_row.set_title("Position in the menu")
-        self.position_row.set_subtitle("1 is the first entry of the dial's menu; a group opens its list")
+        self.position_row = _spin_row(
+            "Position in the menu", "1 is the first entry of the dial's menu; a group opens its list", 1, 1, 12, 1, 0)
         for row in (self.group_row, self.function_by_row, self.function_row, self.position_row):
             self.group.add(row)
         self.group_row.connect("notify::selected", self._group_changed)

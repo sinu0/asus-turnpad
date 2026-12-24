@@ -146,6 +146,16 @@ class MapTests(unittest.TestCase):
         self.assertIn("0", self.config.spacemouse.buttons)
         self.assertEqual(self.config.spacemouse.buttons["3"].press.type, "select")
 
+    def test_the_first_edit_keeps_the_defaults_of_the_device(self):
+        device = "3Dconnexion SpaceMouse Pro"
+        sm.store_global(sm.editable_global(self.config, device), 5, SpaceMouseButton(press=SpaceMouseAction("select")))
+        self.assertEqual(self.config.spacemouse.buttons["4"].press.type, "dial")  # its Menu button
+        self.assertNotIn("17", self.config.spacemouse.buttons)
+        # From now on the map is the user's, and the same on every device.
+        self.assertEqual(sm.global_buttons(self.config, "3Dconnexion SpacePilot PRO"), self.config.spacemouse.buttons)
+        sm.reset_global_button(self.config, 5, device)
+        self.assertNotIn("5", self.config.spacemouse.buttons)
+
     def test_profile_replaces_the_global_button(self):
         button, source = sm.binding(self.config, self.profile, 0)
         self.assertEqual((button.press.type, source), ("dial", "global"))

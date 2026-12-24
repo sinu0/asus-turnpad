@@ -5,6 +5,8 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH, DRIVER_SERVICE
+from config_app.app_part import AppPart
+from config_app.session_status import SETUP_ADVICE
 from layout_detect import detect_layout
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +20,7 @@ systemctl --user restart "$0" && sleep 2 && exec systemctl --user is-active --qu
 """
 
 
-class DriverLink:
+class DriverLink(AppPart):
     """Mixin of the settings app's Application (main.py), which holds the state and saves."""
 
     def _get_session_bus(self):
@@ -135,10 +137,13 @@ class DriverLink:
         self._restart_due = not self._store_config()
         if self._restart_due:
             return
-        failed = f"{DRIVER_SERVICE} did not start: the diagnostic report on the Driver page says more"
+        failed = f"The driver did not start. {SETUP_ADVICE}"
 
         def finished(ok):
-            self._toast("Driver restarted" if ok else failed)
+            if ok or self._driver_watch is None:
+                self._toast("Driver restarted" if ok else failed)
+            else:
+                self._driver_watch.look(self._toast)
             self._refresh_diagnostics()
 
         self._spawn(["sh", "-c", RESTART_SCRIPT, DRIVER_SERVICE], failed, finished)

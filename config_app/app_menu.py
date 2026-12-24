@@ -39,5 +39,7 @@ def _show_about(app):
     Adw.AboutDialog(
         application_name=APP_NAME, application_icon=APP_ID, comments=APP_SUMMARY,
         version=program_version(command_runner()), website=REPOSITORY_URL, issue_url=ISSUES_URL,
-        license_type=Gtk.License.GPL_2_0_ONLY,
+        license_type=Gtk.License.GPL_2_0_ONLY, developer_name="Mariusz Pacek",
+        developers=["Mariusz Pacek", "Lukáš Drahník (the original driver, asus-dialpad-driver)"],
+        copyright="© Mariusz Pacek\n© Lukáš Drahník and the contributors of asus-dialpad-driver",
     ).present(app.get_active_window())

@@ -25,6 +25,7 @@
 ## The dials
 
 - `test_overlay_placement.py` runs the placement of `dial.js` for common monitors and scale factors: the dial stays on screen, top ≤ center ≤ lower ≤ bottom, `pointer` keeps it beside the pointer, a group's list stays on screen beside it.
+- `tests/gnome_shell_in_container.sh /src [OUT]` runs the extension in the real GNOME Shell of the container's distribution, headless and without a GPU: `podman run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/tests/gnome_shell_in_container.sh /src`. `gnome_shell_check.py` sends the dial's states through the driver's D-Bus service and reads the Shell with `org.gnome.Shell.Eval`: menu, icons, list, value, small label, clicks that go through, a new look, lock and unlock, switching the dial and the extension off and on, a driver that dies, no errors in the log. CI runs it on GNOME 46, 48, 49, 50 and the newest. GNOME 47 only by hand: its image (`fedora:41`) gets no updates any more. A new GNOME version goes into `metadata.json` after it passed here.
 - `tests/layer_shell_in_container.sh /src sway OUT [scale]` runs the layer-shell dial on headless sway. `cosmic` instead of `sway` is cosmic-comp nested in headless sway; its keys come through `virtual_keyboard.py`, because wtype's own key codes arrive as other keys in a nested compositor. `kwin` runs by hand with `podman run --device /dev/dri/renderD128`, because KWin 6.8 has no renderer without a DRM render node; its output scale goes through `kwinoutputconfig.json`, not `--scale`.
 
 ## Installing

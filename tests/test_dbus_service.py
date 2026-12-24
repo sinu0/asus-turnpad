@@ -7,7 +7,9 @@ service runs in a child process, like the driver does.
 
 import json
 import os
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -295,6 +297,47 @@ class DBusServiceTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "failed")
+
+    def owner(self):
+        return self.connection.call_sync(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+            GLib.Variant("(s)", (DBUS_NAME,)), None, Gio.DBusCallFlags.NONE, 2000, None,
+        ).unpack()[0]
+
+    def test_a_slow_bus_and_a_lost_connection_are_tried_again(self):
+        impatient = SERVICE.replace("active = []", "import dialpad_dbus\ndialpad_dbus._STARTUP_TIMEOUT_SECONDS = 0.3\n"
+                                    "dialpad_dbus._RETRY_SECONDS = 0.2\nactive = []", 1)
+        # Its shared connection would wait for the bus for ever.
+        impatient = impatient.replace("bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)", "raise OSError")
+        self.daemon.send_signal(signal.SIGSTOP)  # busy at login
+        try:
+            self.child = subprocess.Popen(
+                [sys.executable, "-c", impatient], cwd=ROOT, env=self.env,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            )
+            select.select([self.child.stdout], [], [], 10)
+        finally:
+            self.daemon.send_signal(signal.SIGCONT)
+        self.assertEqual(self.child.stdout.readline().strip(), "failed")
+        self.assertTrue(self.pump(self.owner))
+
+        self.connection.close_sync(None)
+        self.daemon.kill()
+        self.daemon.wait(5)
+        self.daemon.stdout.close()
+        # The next bus at the same address.
+        path = self.address.partition("path=")[2].partition(",")[0]
+        if os.path.exists(path):
+            os.unlink(path)
+        self.daemon = subprocess.Popen(
+            [DBUS_DAEMON, "--session", "--nofork", "--print-address", "--address=unix:path=" + path],
+            stdout=subprocess.PIPE, text=True,
+        )
+        self.connection = Gio.DBusConnection.new_for_address_sync(
+            self.daemon.stdout.readline().strip(),
+            Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None,
+        )
+        self.assertTrue(self.pump(self.owner))
 
 
 if __name__ == "__main__":

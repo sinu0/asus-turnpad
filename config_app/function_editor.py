@@ -42,7 +42,7 @@ class FunctionEditor(EditorDialog):
             self._show_items()
         else:
             self.page.add(self._general_section())
-            self.page.add(self._held_section())
+            self.held = None
             self.trigger_sections = []
             self._show_triggers()
 
@@ -95,7 +95,26 @@ class FunctionEditor(EditorDialog):
         for row in (self._step_row(), *self._value_rows(), shown, look):
             more.add_row(row)
         section.add(more)
+        if self.group is not None:
+            out = Adw.ActionRow(
+                title="Move out of the group", subtitle="Back among the functions of the dial", activatable=True)
+            out.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+            out.connect("activated", lambda _row: self._move_out())
+            section.add(out)
+        # The last row: it chooses what the sections below show, the plain actions
+        # or those while a key of the keyboard is held (Segment.with_modifier).
+        self.held_row = _combo_row(
+            "Actions for", None, ["No key held", *(f"{name} held" for name in MODIFIER_KEYS)], 0, self._choose_held)
+        section.add(self.held_row)
         return section
+
+    def _move_out(self):
+        segment, group, profile = self.segment, self.group, self.profile
+        group.items.remove(segment)
+        segment.title = self.app._unique_title(profile, segment.title)
+        profile.segments.append(segment)
+        self.app._toast(f"Moved “{segment.title}” out of “{group.title}”")
+        self.dialog.close()
 
     def _rename(self, entry):
         segment, text = self.segment, entry.get_text().strip()
@@ -119,6 +138,7 @@ class FunctionEditor(EditorDialog):
         rgba.parse(segment_color(segment, siblings.index(segment) if segment in siblings else 0))
         button.set_rgba(rgba)
         button.connect("notify::rgba", lambda button, _param: self._set("color", _rgba_to_hex(button.get_rgba())))
+        button.update_property([Gtk.AccessibleProperty.LABEL], ["Colour"])
         row.add_suffix(button)
         return row
 
@@ -273,20 +293,6 @@ class FunctionEditor(EditorDialog):
 
     # --- the actions of a function ----------------------------------------------------------
 
-    def _held_section(self):
-        """Chooses which actions the sections below show: the plain ones or
-        those while a keyboard key is held (Segment.with_modifier)."""
-        self.held = None
-        section = Adw.PreferencesGroup(
-            title="Keyboard keys",
-            description="Holding Ctrl, Shift or Alt on the keyboard while turning or tapping can run other "
-            "actions or use another rotation step. The key stays held, so the application sees it too.",
-        )
-        self.held_row = _combo_row(
-            "Actions for", None, ["No key held", *(f"{name} held" for name in MODIFIER_KEYS)], 0, self._choose_held)
-        section.add(self.held_row)
-        return section
-
     def _choose_held(self, index):
         self.held = [None, *MODIFIER_KEYS][index]
         self._show_triggers()
@@ -294,7 +300,8 @@ class FunctionEditor(EditorDialog):
     def _show_held_summary(self):
         names = [name for name, actions in self.segment.with_modifier.items() if not actions.is_empty()]
         self.held_row.set_subtitle(
-            f"Own settings with {' and '.join(names)}" if names else "Only actions without a key")
+            f"Own settings with {' and '.join(names)}" if names
+            else "Can differ while a key is held")
 
     def _actions_changed(self):
         # An Undo may come after the editor was closed.
@@ -313,7 +320,7 @@ class FunctionEditor(EditorDialog):
             if held is not None:
                 self.trigger_sections.insert(0, self._held_step_section(holder))
             elif not segment.turns():
-                self.trigger_sections.insert(0, self._launcher_section())
+                self.trigger_sections.append(self._launcher_section())
             for section in self.trigger_sections:
                 self.page.add(section)
         self._show_held_summary()
@@ -338,7 +345,7 @@ class FunctionEditor(EditorDialog):
             self._show_held_summary()
             self._changed()
 
-        section = Adw.PreferencesGroup()
+        section = Adw.PreferencesGroup(description=f"{self.held} stays held, so the application sees it too.")
         section.add(_spin_row(
             f"Rotation step with {self.held}",
             "Degrees per action; more degrees give finer control, 0 keeps the function's step",

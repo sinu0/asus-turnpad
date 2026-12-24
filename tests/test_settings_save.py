@@ -3,6 +3,7 @@ home), and restarting the driver after a save."""
 
 import errno
 import importlib
+import json
 import os
 import sys
 import tempfile
@@ -23,7 +24,8 @@ try:
 except (ImportError, ValueError):  # pragma: no cover
     app_main = None
 
-from config.schema import _default_config
+from config import schema
+from config.schema import _default_config, _encoder
 
 
 @unittest.skipIf(app_main is None, "needs GTK 4 and Libadwaita")
@@ -61,6 +63,26 @@ class FailedSaveTest(unittest.TestCase):
         self.app._save_config()
         self.assertEqual((len(self.spawned), self.calls), (1, ["ReloadConfig"]))
 
+    def test_closing_asks_before_a_change_is_lost(self):
+        asked = []
+        self.app._window = mock.Mock(**{"get_visible_dialog.return_value": None})
+        self.app._ask_about_failed_save = lambda: asked.append(self.app._save_error)
+        self.assertFalse(self.app._on_close_request(None))
+        self.app._schedule_save()
+        self.assertTrue(self.app._on_close_request(None))
+        self.assertIn(os.strerror(errno.ENOSPC), asked[0])
+        # There is room again: the next attempt saves and closes.
+        self.assertFalse(self.app._on_close_request(None))
+        self.assertEqual((len(asked), self.calls), (1, ["ReloadConfig"]))
+
+    def test_a_restart_that_waits_is_not_lost_either(self):
+        self.app._window = mock.Mock(**{"get_visible_dialog.return_value": None})
+        self.app._ask_about_failed_save = lambda: None
+        self.app._restart_driver_soon()
+        self.assertTrue(self.app._on_close_request(None))
+        self.assertFalse(self.app._on_close_request(None))
+        self.assertEqual((len(self.spawned), self.calls), (1, []))
+
     def test_driver_restarts_after_the_window_has_closed(self):
         # No main loop runs here, as after closing. The PATH has nothing but a
         # stand-in for systemctl.
@@ -97,6 +119,56 @@ class FailedSaveTest(unittest.TestCase):
                 loop.run()
         self.assertEqual(len(self.toasts), 1)
         self.assertIn("did not start", self.toasts[0])
+
+
+@unittest.skipIf(app_main is None, "needs GTK 4 and Libadwaita")
+class StartTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        file = Path(directory.name) / "config.json"
+        for module in (app_main, schema):
+            for name, value in (("CONFIG_FILE", file), ("CONFIG_DIR", file.parent)):
+                if hasattr(module, name):
+                    patcher = mock.patch.object(module, name, value)
+                    patcher.start()
+                    self.addCleanup(patcher.stop)
+        self.data = {**_encoder(_default_config()), "setup_done": True}
+        self.file = file
+        self.app = app_main.Application()
+
+    def start(self):
+        self.file.write_text(json.dumps(self.data))
+        self.app.do_activate()
+
+    def test_an_error_in_the_window_is_shown(self):
+        window, problems = mock.Mock(), []
+
+        def build():
+            self.app._window = window
+            raise UnicodeEncodeError("utf-8", "\ud83d", 0, 1, "surrogates not allowed")
+
+        self.app._build_window, self.app._show_config_problem = build, problems.append
+        with mock.patch("traceback.print_exc") as printed:
+            self.start()
+        self.assertIn("UnicodeEncodeError", problems[0])
+        window.destroy.assert_called_once_with()
+        printed.assert_called_once_with()
+        # As before the start: "Start with defaults" tries again.
+        self.assertEqual((self.app._window, self.app.config), (None, None))
+
+    def test_settings_of_a_newer_version_are_told(self):
+        window = mock.Mock()
+        for name in ("_watch_config_file", "_watch_driver", "_refresh_diagnostics"):
+            setattr(self.app, name, lambda: None)
+        self.app._build_window = lambda: window
+        with mock.patch.object(app_main.Adw, "AlertDialog") as dialog:
+            self.start()
+            dialog.assert_not_called()
+            self.data["version"] = schema.CONFIG_VERSION + 1
+            self.start()
+        self.assertIn("not save", dialog.call_args.kwargs["body"])
+        dialog.return_value.present.assert_called_once_with(window)
 
 
 if __name__ == "__main__":

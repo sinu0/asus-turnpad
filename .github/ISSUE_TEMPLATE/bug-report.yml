@@ -8,7 +8,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please [search the existing issues](https://github.com/sinu0/asus-turnpad/issues) first.
+        Please look at [It does not work](https://github.com/sinu0/asus-turnpad#it-does-not-work) in the README and [search the existing issues](https://github.com/sinu0/asus-turnpad/issues) first. A security problem does not belong here: see [SECURITY.md](https://github.com/sinu0/asus-turnpad/blob/master/SECURITY.md).
 
   - type: textarea
     id: what-happened
@@ -25,7 +25,6 @@ body:
       description: |
         In the Turnpad app: *Driver → Copy diagnostic report*. Or in a terminal: `python3 /usr/share/asus-turnpad/config_app/diagnostics_report.py` (package) or `python3 /opt/asus-turnpad/config_app/diagnostics_report.py` (`install.sh`).
         It leaves out your name, addresses and applications, but please read it before you submit.
-        If your version has neither the button nor the file, paste the output of `journalctl --user -u asus-turnpad -b` instead; it can name your applications.
       render: text
     validations:
       required: true

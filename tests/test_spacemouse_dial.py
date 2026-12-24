@@ -510,6 +510,39 @@ class SpaceMouseConfigTest(unittest.TestCase):
             for button in buttons.values() for action in (button.press, button.hold)
         ))
 
+    def test_the_default_map_follows_the_keys_of_the_device(self):
+        def bound(name):
+            return {
+                int(key): tuple((action.type, action.slot, action.modifier, action.motion) if action else None
+                                for action in (button.press, button.hold))
+                for key, button in default_spacemouse_buttons(name).items()
+            }
+
+        def one(kind, slot=None, modifier=None, motion=None):
+            return (kind, slot, modifier, motion)
+
+        keys = {name: (one("modifier", modifier=name), None) for name in ("Alt", "Shift", "Ctrl")}
+        # Keys 1-4 are 0-3: a press is function 1-4, held 5-8; then Menu, Lock, Esc, Alt, Shift, Ctrl.
+        self.assertEqual(bound("3Dconnexion SpaceMouse Pro"), {
+            **{number: (one("function", number), one("function", 4 + number)) for number in range(4)},
+            4: (one("dial"), None), 10: (one("motion", motion="rotation"), None), 11: (one("back"), None),
+            12: keys["Alt"], 13: keys["Shift"], 14: keys["Ctrl"],
+        })
+        # Keys 1-10 are functions 1-10.
+        self.assertEqual(bound("3Dconnexion SpaceMouse Enterprise"), {
+            **{number: (one("function", number), None) for number in range(10)},
+            12: (one("dial"), None), 22: (one("motion", motion="rotation"), None), 18: (one("back"), None),
+            19: keys["Alt"], 20: keys["Shift"], 21: keys["Ctrl"],
+        })
+        self.assertEqual(bound("3Dconnexion SpaceMouse Compact"), {0: (one("dial"), None)})
+        self.assertEqual(default_spacemouse_buttons("3Dconnexion SpacePilot PRO"), default_spacemouse_buttons())
+
+    def test_buttons_of_the_user_stay_as_they_are_on_every_device(self):
+        config = DialPadConfig()
+        config.spacemouse.buttons = {"5": SpaceMouseButton(press=SpaceMouseAction("dial"))}
+        for name in ("", "3Dconnexion SpaceMouse Pro", "SpaceNavigator"):
+            self.assertEqual(spacemouse_buttons_for(config, name), config.spacemouse.buttons)
+
     def test_imported_shell_steps_of_spacemouse_buttons_are_listed(self):
         shell = SpaceMouseAction("macro", macro=[MacroStep(type=StepType.SHELL, script="rm -rf ~/x")])
         program = SpaceMouseAction("macro", macro=[MacroStep(type=StepType.COMMAND, program="kitty", args=["-e", "top"])])

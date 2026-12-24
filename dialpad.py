@@ -68,9 +68,17 @@ def setup_logging():
 def load_layout(model):
     """Load the DialPad's layout; packages start the driver without knowing the laptop."""
     layouts_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "layouts")
+    state.layout_guessed = False
     if model in (None, "", layout_detect.AUTO):
-        model = layout_detect.detect_layout(layouts_dir)
-        log.info("Layout detected for this laptop: %s", model)
+        model = layout_detect.find_layout(layouts_dir)
+        state.layout_guessed = not model
+        if model:
+            log.info("Layout detected for this laptop: %s", model)
+        else:
+            model = layout_detect.FALLBACK
+            if not (state.emulation or state.touchpad_free or state.physical_dial_path):
+                log.warning("This laptop is not in the table of DialPads, starting with layout %s. If a dial is printed on "
+                            "the touchpad, measure it with Calibration in the settings app; if not, switch on Driver > Touchpad mode", model)
     try:
         model_layout = importlib.import_module('layouts.' + model)
     except Exception:
@@ -104,21 +112,27 @@ def prepare():
     if not state.xdg_session_type:
         log.error("XDG session type is not set. Exiting.")
         sys.exit(1)
-    keymap.connect_display()
 
-    load_layout(sys.argv[1] if len(sys.argv) > 1 else None)
     # Without a config dir -> to ./ because the config watcher needs a folder (nor nothing = "")
     state.config_file_dir = os.path.join((sys.argv[2] if len(sys.argv) > 2 else "") or "./", "")
     os.makedirs(state.config_file_dir, exist_ok=True)
     state.config_file_path = state.config_file_dir + config_file.CONFIG_FILE_NAME
     config_sync.load_gui_shortcuts()
 
-    hardware.find_touchpad(hardware.choose_modes())
+    try:
+        hardware.find_touchpad(hardware.choose_modes())
+    finally:
+        # Before anything else that can end the driver: a run that was killed may have left
+        # the touchpad off. Also without a touchpad, GNOME's setting is for all of them.
+        state.touchpad_switches = switches_for(state.xdg_session_type, state.touchpad_name, f"event{state.touchpad}")
+        pointer_hold.restore_at_start()
+
+    keymap.connect_display()
+    load_layout(sys.argv[1] if len(sys.argv) > 1 else None)
     hardware.open_touchpad_bus()
     hardware.open_touchpad()
     if state.emulation:
         hardware.apply_emulated_geometry()
-    state.touchpad_switches = switches_for(state.xdg_session_type, state.touchpad_name, f"event{state.touchpad}")
 
     # Desktop-specific lookups of the focused window live in desktop/active_window.py.
     state.active_window = ActiveWindow(ActiveWindowContext(
@@ -168,7 +182,6 @@ def run():
     keymap.wait_for_keymap()
     virtual_device.create_virtual_device()
 
-    pointer_hold.restore_at_start()
     # A stopped service must not leave the touchpad switched off or the mouse grabbed.
     signal.signal(signal.SIGTERM, stop_on_sigterm)
 

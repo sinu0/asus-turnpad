@@ -15,6 +15,8 @@ except (ImportError, ValueError):
     Rsvg = None
 
 IMAGE_PIXELS_MAX = SPEC["skins"]["IMAGE_PIXELS_MAX"]
+# The SVG files GNOME Shell paints in the colour of the text, by the end of their name.
+SYMBOLIC = ("-symbolic.svg", "-symbolic-ltr.svg", "-symbolic-rtl.svg")
 
 
 def load_png(path):
@@ -29,10 +31,12 @@ def load_png(path):
 
 
 class _SvgIcon:
-    """Painted as a silhouette in the colour asked for, like a symbolic icon in GNOME Shell."""
+    """A symbolic icon is painted as a silhouette in the colour asked for,
+    any other in its own colours, like in GNOME Shell."""
 
-    def __init__(self, handle):
+    def __init__(self, handle, symbolic):
         self._handle = handle
+        self._symbolic = symbolic
 
     def draw(self, cr, x, y, size, color):
         viewport = Rsvg.Rectangle()
@@ -44,8 +48,12 @@ class _SvgIcon:
             pass  # a damaged file: what it painted so far
         mask = cr.pop_group()
         cr.save()
-        cr.set_source_rgba(*color)
-        cr.mask(mask)
+        if self._symbolic:
+            cr.set_source_rgba(*color)
+            cr.mask(mask)
+        else:
+            cr.set_source(mask)
+            cr.paint()
         cr.restore()
 
 
@@ -62,7 +70,7 @@ class _PngIcon:
         cr.translate(x + (size - width * scale) / 2, y + (size - height * scale) / 2)
         cr.scale(scale, scale)
         cr.set_source_surface(self._image, 0, 0)
-        cr.paint_with_alpha(color[3] if len(color) > 3 else 1)
+        cr.paint()
         cr.restore()
 
 
@@ -74,6 +82,6 @@ def load_icon(path):
     if Rsvg is None or not path.lower().endswith(".svg"):
         return None
     try:
-        return _SvgIcon(Rsvg.Handle.new_from_file(path))
+        return _SvgIcon(Rsvg.Handle.new_from_file(path), path.endswith(SYMBOLIC))
     except Exception:  # GLib.Error, or a file librsvg gives no handle for
         return None

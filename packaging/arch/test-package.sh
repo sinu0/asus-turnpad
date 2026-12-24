@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 
-# Builds the Arch package from a local clone, installs it, checks it and
-# removes it again. Runs as root in a clean archlinux container (CI does
+# Builds both Arch packages from a local clone (asus-turnpad with
+# PKGBUILD.release, asus-turnpad-git with PKGBUILD), installs one after the
+# other, checks the files and removes them again. Runs as root in a clean archlinux container (CI does
 # this on every push):
 #
 #   docker run --rm -v "$PWD:/src:ro" archlinux:latest bash /src/packaging/arch/test-package.sh /src
 #
-# The package is built from the commit checked out in the clone (HEAD), not
-# from GitHub, so uncommitted changes are not part of it.
+# The packages are built from the commit checked out in the clone (HEAD), not
+# from GitHub, so uncommitted changes are not part of them; asus-turnpad has
+# the version its recipe names, whose tag may not exist yet.
 
 set -euo pipefail
 
@@ -21,18 +23,25 @@ pacman -Syu --noconfirm --needed base-devel git >/dev/null
 id builder >/dev/null 2>&1 || useradd -m builder
 echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
 BUILD=$(mktemp -d)
-cp "$SRC"/packaging/arch/{PKGBUILD,asus-turnpad.install} "$BUILD/"
+cp "$SRC"/packaging/arch/{PKGBUILD,PKGBUILD.release,asus-turnpad.install} "$BUILD/"
 COMMIT=$(git -c safe.directory='*' -C "$SRC" rev-parse HEAD)
-sed -i "s|^source=.*|source=(\"\$_pkgname::git+file://$SRC#commit=$COMMIT\")|" "$BUILD/PKGBUILD"
+sed -i "s|^source=.*|source=(\"\$_pkgname::git+file://$SRC#commit=$COMMIT\")|" "$BUILD"/PKGBUILD*
 chown -R builder "$BUILD"
 sudo -u builder git config --global --add safe.directory '*'
 
 echo "== build (makepkg -s installs the dependencies)"
-(cd "$BUILD" && sudo -u builder makepkg -s --noconfirm)
+(cd "$BUILD" && sudo -u builder makepkg -s --noconfirm && sudo -u builder makepkg -p PKGBUILD.release --noconfirm)
 PACKAGE=$(ls "$BUILD"/asus-turnpad-git-*.pkg.tar.zst)
+RELEASE=$(ls "$BUILD"/asus-turnpad-[0-9]*.pkg.tar.zst)
+contents() { bsdtar -tf "$1" | grep -v '^\.' | sort; }
+diff <(contents "$PACKAGE") <(contents "$RELEASE") || { echo "the two packages differ"; exit 1; }
 
-echo "== install"
-pacman -U --noconfirm "$PACKAGE"
+echo "== install asus-turnpad, then asus-turnpad-git in its place"
+pacman -U --noconfirm "$RELEASE"
+if pacman -U --noconfirm "$PACKAGE" >/dev/null 2>&1; then echo "asus-turnpad-git installed beside asus-turnpad"; exit 1; fi
+# What somebody at the terminal answers to "Remove asus-turnpad? [y/N]".
+pacman -U "$PACKAGE" < <(yes)
+if pacman -Qq | grep -x asus-turnpad; then echo "asus-turnpad is still installed"; exit 1; fi
 
 echo "== files"
 for path in \
@@ -41,6 +50,7 @@ for path in \
     "/usr/share/gnome-shell/extensions/$UUID/metadata.json" \
     "/usr/share/gnome-shell/extensions/$UUID/extension.js" \
     /usr/share/applications/io.github.sinu0.AsusTurnpad.desktop \
+    /usr/share/metainfo/io.github.sinu0.AsusTurnpad.metainfo.xml "$APP/integrations/blender/turnpad/LICENSE" \
     /usr/share/icons/hicolor/scalable/apps/io.github.sinu0.AsusTurnpad.svg \
     /usr/lib/systemd/user/asus-turnpad.service \
     /usr/lib/systemd/user/asus-turnpad-overlay.service \

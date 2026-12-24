@@ -9,7 +9,7 @@
 # no touchpad check, no kernel modules, services placed but not started.
 INSTALL_IN_CONTAINER=${INSTALL_IN_CONTAINER:-0}
 
-# The groups that open the driver's devices (install_user_groups.sh).
+# The groups that open the driver's devices; needed_groups tells which of them.
 DRIVER_GROUPS=(input i2c uinput)
 
 usage() {
@@ -74,6 +74,22 @@ session_has_target() {
     systemctl --user is-active --quiet graphical-session.target 2>/dev/null
 }
 
+# needed_groups: those the user has to be in, separated by spaces. Always
+# input: the touchpad and the keyboards. The udev rules give logind's user at
+# the screen the rest (uaccess); only without logind do the groups. i2c opens
+# every I2C bus, also those of the memory modules and the graphics card.
+needed_groups() {
+    if [ ! -e /run/systemd/seats/seat0 ]; then
+        echo "${DRIVER_GROUPS[*]}"
+    elif [ -e "/var/lib/systemd/linger/$USER" ]; then
+        # The driver can start at boot, before anybody is at the screen, and
+        # does not run without /dev/uinput.
+        echo "input uinput"
+    else
+        echo "input"
+    fi
+}
+
 # Whether the user's service manager, which starts the driver, has the
 # driver's groups. It keeps those it began with: up to a new login, with
 # lingering up to a restart of the computer.
@@ -82,7 +98,7 @@ driver_groups_active() {
     # Not its status: id fails for a group without a name, like the removed dialpad.
     active=$(systemd-run --user --pipe --quiet id -nG 2>/dev/null)
     active=${active:-$(id -nG)}
-    for group in "${DRIVER_GROUPS[@]}"; do
+    for group in $(needed_groups); do
         [[ " $active " == *" $group "* ]] || return 1
     done
 }

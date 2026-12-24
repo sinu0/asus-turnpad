@@ -24,6 +24,7 @@ from config.profile_share import profile_json, profiles_from_text  # noqa: E402
 from config.schema import (  # noqa: E402
     SPACEMOUSE_LABEL_MAX,
     DialPadConfig,
+    SpaceMouseButton,
     _decoder,
     _encoder,
     all_functions,
@@ -174,6 +175,19 @@ class SpaceMouseButtonsTest(unittest.TestCase):
         blender = profile_for_app("Blender", "org.blender.Blender.desktop", True)
         self.assertEqual(blender.spacemouse_buttons["12"].label, "Edit mode")
         self.assertEqual(profile_for_app("Calculator", "org.gnome.Calculator.desktop").spacemouse_buttons, {})
+
+    def test_the_buttons_of_a_pack_follow_the_keys_of_the_device(self):
+        def buttons(device):
+            return profile_for_app("FreeCAD", "org.freecad.FreeCAD.desktop", False, device).spacemouse_buttons
+
+        own = pack_for_app("freecad").spacemouse_buttons()
+        self.assertEqual(buttons("3Dconnexion SpacePilot PRO"), own)
+        pro = buttons("3Dconnexion SpaceMouse Pro")
+        self.assertEqual(pro["0"], SpaceMouseButton(own["12"].press, own["17"].press, "Line / Arc"))  # key 1, and held
+        self.assertEqual(pro["6"], SpaceMouseButton(own["2"].press, own["6"].press, "Top / Bottom"))  # T
+        self.assertEqual(len(pro), 9)  # keys 1-4, Fit, T, R, F, Roll: no key 5 and no ISO
+        self.assertEqual(buttons("3Dconnexion SpaceMouse Enterprise")["5"], own["17"])  # key 6
+        self.assertEqual(buttons("SpaceNavigator"), {})
 
     def test_every_call_builds_a_fresh_map(self):
         pack = pack_for_app("blender")

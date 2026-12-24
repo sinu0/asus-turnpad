@@ -1,5 +1,5 @@
 name: ⭐ Layout request
-description: Add your laptop's DialPad layout
+description: Tell us that the DialPad of your laptop works, or add its layout
 title: '[Layout Request] Laptop model'
 labels: ['enhancement', 'dialpad layout']
 assignees:
@@ -8,7 +8,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please measure the dial first: *Turnpad → Calibration → Guided calibration* ([PORTING.md](https://github.com/sinu0/asus-turnpad/blob/master/PORTING.md)). The report below then holds the numbers of the layout.
+        Please measure the dial first: *Turnpad → Calibration → Guided calibration* ([PORTING.md](https://github.com/sinu0/asus-turnpad/blob/master/PORTING.md#an-asus-laptop-with-a-dialpad)). The report below then holds the numbers of the layout.
 
   - type: textarea
     id: report
@@ -17,7 +17,6 @@ body:
       description: |
         In the Turnpad app: *Driver → Copy diagnostic report*. Or in a terminal: `python3 /usr/share/asus-turnpad/config_app/diagnostics_report.py` (package) or `python3 /opt/asus-turnpad/config_app/diagnostics_report.py` (`install.sh`).
         It leaves out your name, addresses and applications, but please read it before you submit.
-        If your version has neither the button nor the file, paste the output of `journalctl --user -u asus-turnpad -b` instead; it can name your applications.
       render: text
     validations:
       required: true
@@ -25,11 +24,11 @@ body:
   - type: textarea
     attributes:
       label: Picture of the DialPad
-      description: A photo of the dial printed on the touchpad. The [Layouts section](https://github.com/sinu0/asus-turnpad#layouts) shows the known ones.
+      description: A photo of the dial printed on the touchpad. The [layouts](https://github.com/sinu0/asus-turnpad/blob/master/PORTING.md#layouts) show the known ones.
     validations:
       required: true
 
   - type: textarea
     attributes:
       label: Additional info
-      description: Do the light and the activation in the corner work? Which other laptops have the same dial?
+      description: Do the light and the activation in the corner work? Did the ring fit without a calibration? Which other laptops have the same dial?

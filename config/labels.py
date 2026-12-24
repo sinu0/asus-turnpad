@@ -6,6 +6,8 @@ labels to the overlay as rotation hints ("Zoom out  ‹  ›  Zoom in").
 
 from __future__ import annotations
 
+import re
+
 from config.dial_spec import SPEC
 from config.schema import MacroStep, StepType
 
@@ -158,6 +160,8 @@ def parse_keys(text: str) -> tuple[list[str], list[str]]:
 
     Returns the evdev names in press order and the words not understood.
     """
+    # The last "+" of "Ctrl++" and "Ctrl +" is the key; the one of "Ctrl+" waits for a key.
+    text = re.sub(r"(?<![^\s+])\+\s*$", "Plus", text)
     keys, unknown = [], []
     for word in text.replace("+", " ").split():
         name = word.upper()

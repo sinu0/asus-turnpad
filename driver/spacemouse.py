@@ -62,7 +62,8 @@ def spacemouse_effective_buttons(layer=""):
     ``layer`` active, that layer's buttons lie over the result in the same way."""
     buttons = {}
     if state.gui_config is not None:
-        buttons.update(spacemouse_buttons_for(state.gui_config))
+        source = spacemouse_source()
+        buttons.update(spacemouse_buttons_for(state.gui_config, source.device_name if source is not None else ""))
     profile_buttons = profile.profile_meta().get("spacemouse_buttons")
     if isinstance(profile_buttons, dict):
         buttons = merge_spacemouse_buttons(buttons, profile_buttons)
@@ -566,6 +567,12 @@ class SpaceMouseSource(sources.InputSource):
         worker.enqueue_action(reconcile_spacemouse_keys, required=True)
 
     def run_buttons(self, actions):
+        was_on = bool(state.dialpad)
+        self.run_button_actions(actions)
+        if state.dialpad and not was_on:
+            self.opened_dial = True
+
+    def run_button_actions(self, actions):
         for item in actions:
             if item.kind == "action":
                 if item.action.type in ("layer", "motion"):
@@ -701,11 +708,13 @@ class SpaceMouseSource(sources.InputSource):
 
     def sync(self, dial_on):
         if not dial_on:
+            self.opened_dial = False
             self.buttons.dial_off()
         # The profile (focus) or the configuration changed: hide what it binds.
         meta = profile.profile_meta()
         buttons_key = (
             state.app_name, id(state.gui_config), id(meta.get("spacemouse_buttons")), id(meta.get("spacemouse_layers")),
+            self.device_name,  # its keys decide the default map
         )
         if buttons_key != self.hidden_for:
             self.hidden_for = buttons_key
@@ -744,6 +753,7 @@ class SpaceMouseSource(sources.InputSource):
         self.physical_down = set()
         self.deferred_buttons = set()
         self.hidden_for = None
+        self.opened_dial = False
         self.push.set_active(False)
         self.center.reset()
 

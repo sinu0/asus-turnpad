@@ -30,11 +30,12 @@ def update_touch_slots(slots, current_slot, event):
     if event.matches(EV_ABS.ABS_MT_SLOT):
         return event.value
     if event.matches(EV_ABS.ABS_MT_TRACKING_ID):
-        if event.value == -1:
-            slots.pop(current_slot, None)
-        else:
-            # A new tracking id is a new finger: start from a clean state.
-            slots[current_slot] = {'tracking_id': event.value}
+        slot = slots.setdefault(current_slot, {})
+        if slot.get('tracking_id') != event.value:
+            # Another finger. The kernel sends only what differs from the last touch
+            # in this slot, so position and tool stay: without them it would start later.
+            slot['tracking_id'] = event.value
+            slot.pop('claimed', None)
         return current_slot
     for code, key in (
         (EV_ABS.ABS_MT_POSITION_X, 'x'),
@@ -62,13 +63,13 @@ def physical_dial_event(steps, gesture, down=False):
     updates.process_pending_driver_updates(gesture_idle=gesture is None and not down)
     if not state.dialpad:
         # The knob is always there, as on Windows: using it switches the dial on.
-        log.info("dial-debug: knob used while the dial was off, switching it on")
+        log.debug("dial-debug: knob used while the dial was off, switching it on")
         dial.activate_dialpad()
         if not state.dialpad:
             return
     if publish.overlay_enabled():
         publish.send_to_socket({"touching": True})
-    log.info("dial-debug: steps=%d gesture=%s before: %s", steps, gesture, physical_dial_state())
+    log.debug("dial-debug: steps=%d gesture=%s before: %s", steps, gesture, physical_dial_state())
     if steps:
         for _ in range(abs(steps)):
             dial.rotate_dial("clockwise" if steps > 0 else "counterclockwise")
@@ -76,13 +77,13 @@ def physical_dial_event(steps, gesture, down=False):
         dial.release_center(0.0, False)
     elif gesture == "hold":
         dial.go_back()
-    log.info("dial-debug: after: %s", physical_dial_state())
+    log.debug("dial-debug: after: %s", physical_dial_state())
 
 
 def physical_dial_rested():
     if publish.overlay_enabled():
         publish.send_to_socket({"touching": False})
-    log.info("dial-debug: knob rests, overlay may hide")
+    log.debug("dial-debug: knob rests, overlay may hide")
 
 
 def listen_physical_dial_events():
@@ -118,7 +119,7 @@ def listen_physical_dial_events():
                     last_problem = str(error)
                     log.error(
                         "Cannot read the ASUS Dial: %s; trying again every %d s. Without permission: "
-                        "run install.sh again (udev rule), then log out and in", error, RETRY_SECONDS,
+                        "run asus-turnpad-setup or install.sh again (udev rule), then restart the computer", error, RETRY_SECONDS,
                     )
                 if fd is not None:
                     os.close(fd)
@@ -128,10 +129,10 @@ def listen_physical_dial_events():
 
             now = time()
             if data is not None:
-                log.info("dial-debug: report %s", data.hex(" "))
+                log.debug("dial-debug: report %s", data.hex(" "))
                 parsed = physical_dial.parse_report(data)
                 if parsed is None:
-                    log.info("dial-debug: not a %d-byte knob report, ignored", physical_dial.REPORT_SIZE)
+                    log.debug("dial-debug: not a %d-byte knob report, ignored", physical_dial.REPORT_SIZE)
                     continue
                 steps, down = parsed
                 gesture = button.update(down, now)
@@ -165,7 +166,9 @@ def on_corner(x, y):
 
 
 def dial_claims(x, y):
-    """May a touch that starts here be the finger the dial follows?"""
+    """May a touch that starts here be the finger the dial follows? Asked once per
+    touch, so one that is down while the dial goes on stays with the pointer; only
+    the corner's own touch goes on as the dial."""
     if state.calibration is not None:
         return True
     if on_corner(x, y):
@@ -193,6 +196,8 @@ def listen_touchpad_events():
     current_slot = 0
     finger_down = False
     dial_touch_id = None
+    # The calibration the touches on the pad belong to.
+    calibrating = None
 
     # Gesture state
     touch_start_time = None
@@ -241,6 +246,13 @@ def listen_touchpad_events():
                     rotation.hysteresis = state.angle_hysteresis
                     circle_radius = state.circle_diameter / 2
                     center_button_radius = state.center_button_diameter / 2
+                    switched = state.calibration is not calibrating
+                    if switched:
+                        # It started or ended: a finger still down belongs to neither side.
+                        calibrating = state.calibration
+                        for slot in slots.values():
+                            if 'claimed' in slot:
+                                slot['claimed'] = False
                     # Frame completed — process gesture logic once per frame
                     picked = select_dial_touch(slots, dial_touch_id, dial_claims)
                     if picked is not None and dial_touch_id is not None and picked[0] != dial_touch_id:
@@ -248,6 +260,10 @@ def listen_touchpad_events():
                         # the dial: finish this touch first, start the next
                         # one on the following frame.
                         picked = None
+                    # Lost without a lift, to a palm or a calibration: nothing is chosen.
+                    # After a calibration's start the first frame of a still finger is its lift.
+                    touch_lost = picked is None and dial_touch_id is not None and (switched or any(
+                        slot.get('tracking_id') == dial_touch_id for slot in slots.values()))
                     if picked is None:
                         dial_touch_id = None
                         touch_x = None
@@ -272,9 +288,10 @@ def listen_touchpad_events():
                     else:
                         settle_counter = 0
 
-                    if state.calibration is not None:
+                    if state.calibration is not None and not touching_sent:
                         # Calibration owns the touchpad: no activation and no
-                        # dial actions while the circles are traced.
+                        # dial actions while the circles are traced. A gesture
+                        # it interrupted ends below first.
                         calibration.calibration_frame(touch_x, touch_y, finger_down, prev_finger_down)
                         prev_finger_down = finger_down
                         continue
@@ -435,7 +452,10 @@ def listen_touchpad_events():
                         if last_pointer_angle is not None:
                             last_pointer_angle = None
                             publish.send_details(pointer=-1)
-                        if center_button_triggered:
+                        if touch_lost:
+                            if dial.menu_is_highlighted():
+                                dial.clear_menu_highlight()
+                        elif center_button_triggered:
                             dial.release_center(duration_held, center_hold_fired)
                         elif dial.menu_is_highlighted():
                             # A tap on an outer menu sector selects it
@@ -458,7 +478,9 @@ def listen_touchpad_events():
                                 publish.send_to_socket({"touching": False})
 
                         if tap_disabled:
-                            pointer_hold.release()
+                            # A calibration that began meanwhile holds it itself.
+                            if state.calibration is None:
+                                pointer_hold.release()
                             tap_disabled = False
 
                         # Configuration and focus changes that came while the

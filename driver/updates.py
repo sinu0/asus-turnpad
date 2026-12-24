@@ -113,6 +113,11 @@ def apply_control(command):
     """Run one parsed Control command (dialpad_dbus.parse_control) on the input
     loop, where the SpaceMouse buttons run their actions."""
     verb, argument = command
+    # Nothing runs behind the lock screen.
+    if state.session_away and verb != "dial-off":
+        return
+    # For the inactivity time: a dial can be used from another program alone.
+    state.last_event_time = time()
     if verb == "toggle":
         dial.toggle_top_right_icon(state.dialpad)
     elif verb == "dial-on":

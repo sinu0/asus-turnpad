@@ -52,11 +52,13 @@ NEW_PID=$(driver_pid)
 [[ $NEW_PID != 0 && $NEW_PID != "$OLD_PID" ]] || { echo "the update did not restart the driver ($OLD_PID, $NEW_PID)"; exit 1; }
 
 echo "== the line for sway, started by hand"
-# A variable the session does not have (Hyprland: SWAYSOCK) must not end it.
-as_tester "env WAYLAND_DISPLAY=wayland-1 systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK"
+# Variables the session does not have (each compositor has only its own) must not end it.
+as_tester "env WAYLAND_DISPLAY=wayland-1 systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE"
 
 echo "== asus-turnpad-setup beside a login without the groups"
 as_tester "asus-turnpad-setup" > /dev/null
+# With logind the udev rules give the rest to the user at the screen.
+[[ $(as_tester "id -nG $TESTER") == "$TESTER input" ]] || { as_tester "id -nG $TESTER"; echo "setup did not join the group input alone"; exit 1; }
 SETUP=$(as_tester "asus-turnpad-setup")
 grep -q "Restart the computer" <<< "$SETUP" && ! grep -q "Driver started" <<< "$SETUP" \
     || { echo "$SETUP"; echo "setup says the driver runs, whose service manager lacks the groups"; exit 1; }

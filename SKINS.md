@@ -1,6 +1,6 @@
 # Skins of the on-screen dial
 
-The GNOME Shell dial comes in five built-in skins:
+The dial comes in five built-in skins:
 
 | Id | Name | Look |
 |---|---|---|
@@ -12,7 +12,7 @@ The GNOME Shell dial comes in five built-in skins:
 
 ![Built-in skins](./preview/overlay-skins.png)
 
-Pick one in **Turnpad → Skins**. With **Match system style** on, the dial uses one skin while GNOME is dark and another while it is light (Frost by default), switching together with the quick-settings style toggle.
+Pick one in **Turnpad → Skins**. With **Match system style** on, the dial uses one skin while the desktop is dark and another while it is light (Frost by default), and switches together with it.
 
 ## Making your own
 
@@ -28,7 +28,7 @@ Click **Customise the selected skin…** (or **New skin…**, or the pencil on a
 
 ![Drawing a square outline](./preview/settings-skin-shape.png)
 
-A finished example with a background picture and a drawn outline is in [`examples/skins/`](examples/skins/): copy `gertie.json` and `gertie.png` to `~/.config/asus-turnpad/skins/`.
+A finished example with a background picture and a drawn outline is in [`examples/skins/`](examples/skins/): *Gertie the Dinosaur* by Winsor McCay (1914, public domain). Copy `gertie.json` and `gertie.png` to `~/.config/asus-turnpad/skins/` and pick it on the *Skins* page.
 
 **Save** writes the skin to `~/.config/asus-turnpad/skins/<id>.json` and selects it.
 
@@ -56,6 +56,10 @@ Drop a JSON file into `~/.config/asus-turnpad/skins/`. The file name without `.j
     }
 }
 ```
+
+## Sharing and backup
+
+A skin is its JSON file and, with a background picture, the PNG next to it: send both. *Driver › Export all settings* leaves skins out, so copy the folder `~/.config/asus-turnpad/skins/` too when you move to another computer. Show yours in the [Discussions](https://github.com/sinu0/asus-turnpad/discussions/categories/show-and-tell).
 
 ## Format
 
@@ -93,4 +97,4 @@ A skin is one JSON object:
 
 Function colours (Volume blue, Zoom champagne…) and the accent colour are set per function and on the Skins page, not by the skin. A broken or partial skin never breaks the dial: unknown values fall back to the base skin, a custom shape without a usable outline is a circle, and a missing picture leaves the plain disc. Shapes and pictures are painted by the same Cairo code in the GNOME extension (`dial.js`) and in the settings app (`overlay/painter.py`), so they look the same wherever the dial is drawn.
 
-The built-in skins are in [`gnome/extension/skins.json`](gnome/extension/skins.json). The painting code is shared by the extension and the README pictures (`gjs -m tools/render_overlay_preview.js`). The legacy PySide overlay used on other desktops does not support skins.
+The built-in skins are in [`gnome/extension/skins.json`](gnome/extension/skins.json). The painting code is shared by the extension and the README pictures (`gjs -m tools/render_overlay_preview.js`). The older dial window of X11 sessions does not support skins.

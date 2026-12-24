@@ -62,6 +62,12 @@ class FaceTests(unittest.TestCase):
     def entries(self, config, profile):
         return {entry.key.id: entry for entry in content.key_entries(config, profile)}
 
+    def test_the_defaults_are_those_of_the_device_the_driver_names(self):
+        config, _blender = make_config()
+        resolved = content.resolve(config, {"spacemouse_device": "3Dconnexion SpaceMouse Pro"})
+        self.assertNotEqual(resolved.entries[0].short, content.resolve(config).entries[0].short)
+        self.assertEqual(content.effective_buttons(config, resolved.profile, "3Dconnexion SpaceMouse Pro")["4"].press.type, "dial")
+
     def test_function_slots_follow_the_menu(self):
         config, blender = make_config()
         entries = self.entries(config, blender)
@@ -229,8 +235,9 @@ class ContextTests(unittest.TestCase):
             content.resolution_key(self.config, {**base, "motion": {"sensitivity": 1.5, "rotation": True, "translation": True}}),
             content.resolution_key(self.config, {**base, "app": "blender"}),
             content.resolution_key(self.config, base, 1),
+            content.resolution_key(self.config, {**base, "spacemouse_device": "3Dconnexion SpaceMouse Pro"}),
         }
-        self.assertEqual(len(keys), 6)
+        self.assertEqual(len(keys), 7)
         # volatile parts of the state do not
         self.assertEqual(content.resolution_key(self.config, base),
                          content.resolution_key(self.config, {**base, "dial": True, "modifiers": ["Ctrl"], "suggest": "x"}))

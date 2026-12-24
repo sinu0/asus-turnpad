@@ -114,6 +114,21 @@ class MainTest(DriverTestCase):
         self.assertEqual(self.run_driver(lambda: dialpad.stop_on_keymap_loss(None, None)), 1)
 
 
+    def test_a_start_that_fails_gives_the_touchpad_back_first(self):
+        def fails(*_args):
+            raise SystemExit(1)
+        for module, step in ((hardware, "find_touchpad"), (keymap, "connect_display"), (hardware, "open_touchpad_bus"),
+                             (virtual_device, "create_virtual_device")):
+            with self.subTest(step=step), mock.patch.object(module, step, fails):
+                self.fresh_state()
+                self.switches.clear()
+                note = pointer_hold.restore_file(SimpleNamespace(name="test"))
+                note.save({"value": "on"})  # a killed run
+                self.assertEqual(self.run_driver(lambda: None), 1)
+                self.assertEqual(self.switches, ["on"])
+                self.assertIsNone(note.load())
+
+
 class SettingsFileTest(DriverTestCase):
     """dialpad_dev is read again when someone else wrote it."""
 
@@ -138,6 +153,17 @@ class SettingsFileTest(DriverTestCase):
         self.assertTrue(self.changed())
         config_file.read_config_file()
         self.assertFalse(self.changed())
+
+
+    def test_values_somebody_wrote_by_hand(self):
+        self.replace(keymap, load_evdev_keys_for_coactivator_modifiers=lambda _keys: None)
+        toggled = []
+        self.replace(dial, toggle_top_right_icon=lambda on: toggled.append(on) or set_state(dialpad=not on))
+        self.path.write_text("[main]\nenabled = true\nactivation_time = soon\ndefault_treshold = 4.5\n")
+        for _change in range(2):
+            config_sync.load_all_config_values()
+        self.assertEqual((state.dialpad, toggled), (True, [False]))
+        self.assertEqual((state.activation_time, state.default_treshold), (1.0, 90))
 
 
 class MonotonicTimeTest(unittest.TestCase):

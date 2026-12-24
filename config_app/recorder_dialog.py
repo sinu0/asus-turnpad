@@ -144,7 +144,7 @@ class MacroRecorderDialog(EditorDialog):
             if self.unnamed:
                 note = "A key was left out: its character cannot be part of a shortcut. " + (note if count else "")
             self.note.set_label(note)
-            specs = [("Record again", None, self._again)]
+            specs: list[tuple] = [("Record again", None, self._again)]
             if count and self.existing:
                 specs += [("Append", None, lambda: self._finish(False)),
                           ("Replace", "suggested-action", lambda: self._finish(True))]

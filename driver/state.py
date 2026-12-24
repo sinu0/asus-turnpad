@@ -33,6 +33,8 @@ class State:
         self.xdg_session_type = None
         # The DialPad's layout, named after the laptop model.
         self.model = None
+        # The table does not list this laptop, so the layout above is the usual one.
+        self.layout_guessed = False
         self.stop_threads = False
         # The service is being stopped (SIGTERM), the driver did not fail.
         self.stopping = False
@@ -67,6 +69,7 @@ class State:
         self.device_id = None
         self.device_addr = None
         self.hidraw_path = None
+        self.hidraw_worked = False
         self.fd_t = None
         self.d_t = None
         self.abs_x = self.abs_y = None
@@ -91,6 +94,8 @@ class State:
         self.mouse_file = None
         # The mouse's keyboard part, when the toggle key comes from there; never grabbed.
         self.mouse_key_device = None
+        # Why the mouse could not be opened, logged once and not at every try.
+        self.mouse_open_error = ""
         self.mouse_grabbed = False
         # The loop grabs, the action thread and cleanup() may release.
         self.mouse_lock = threading.Lock()
@@ -251,6 +256,8 @@ class State:
         self.display_wayland_var = None
         self.keyboard_state = None
         self.keymap_loaded = False
+        # wl_seat -> its wl_keyboard, None while it has no keyboard.
+        self.wayland_keyboards = {}
         # The keymap is compiled from layout names instead of read from the compositor.
         self.keymap_from_names = False
         # GNOME's input sources, as last seen on Wayland.

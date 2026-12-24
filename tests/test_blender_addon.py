@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import types
 import unittest
 from unittest import mock
@@ -46,7 +47,9 @@ class ProtocolTests(unittest.TestCase):
     def test_message_builders(self):
         hello = protocol.hello_message("blender", "Blender", "5.2.0", 7)["hello"]
         self.assertEqual(hello, {"app": "blender", "name": "Blender", "version": "5.2.0",
-                                 "pid": 7, "protocol": 1})
+                                 "pid": 7, "protocol": 1, "addon": protocol.ADDON_VERSION})
+        with open(os.path.join(ROOT, "integrations", "blender", "turnpad", "blender_manifest.toml"), "rb") as manifest:
+            self.assertEqual(tomllib.load(manifest)["version"], protocol.ADDON_VERSION)
         self.assertEqual(protocol.context_message("EDIT_MESH", "Edit Mesh", "Vertex"),
                          {"context": {"mode": "EDIT_MESH", "label": "Edit Mesh", "detail": "Vertex"}})
         self.assertEqual(protocol.result_message(7, True), {"result": {"seq": 7, "ok": True, "error": ""}})

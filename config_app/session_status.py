@@ -1,9 +1,20 @@
 """What the user's session says about Turnpad's parts (GTK-free). ``run`` is
 diagnostics_report.command_runner(): the output of a command, "" when it fails."""
 
+import grp
 import json
+import os
+import pwd
+from pathlib import Path
 
-from config.identity import GNOME_EXTENSION_UUID, OVERLAY_SERVICE, SLUG
+from config.identity import DRIVER_SERVICE, GNOME_EXTENSION_UUID, OVERLAY_SERVICE, PACKAGE_DIR, SLUG
+
+# Packages leave the groups and services of a user to a command; install.sh does it all.
+PACKAGED = str(Path(__file__).resolve().parents[1]) == PACKAGE_DIR
+SETUP_COMMAND = f"{SLUG}-setup" if PACKAGED else "bash install.sh"
+SETUP_ADVICE = (f"Run {SETUP_COMMAND} in a terminal once, then restart the computer." if PACKAGED else
+                f"Run {SETUP_COMMAND} again in the folder you downloaded, then restart the computer.")
+RESTART_ADVICE = "Restart the computer. If that does not help, the diagnostic report on the Driver page says more."
 
 # The PySide window of X11 sessions, installed by install.sh only.
 LEGACY_DIAL_SERVICE = f"{SLUG}-ui.service"
@@ -43,9 +54,28 @@ def _extension_state(run):
     return "The GNOME extension is switched off: switch it on in the Extensions app"
 
 
+def _unit(run, unit):
+    lines = run("systemctl", "--user", "show", "--property=LoadState,ActiveState,UnitFileState", unit).splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def in_input_group():
+    """Whether the user is a member by now; the session may not know it yet."""
+    try:
+        user = pwd.getpwuid(os.getuid())
+        return grp.getgrnam("input").gr_gid in os.getgrouplist(user.pw_name, user.pw_gid)
+    except KeyError:
+        return False
+
+
+def is_set_up(run, in_group):
+    """Whether the one-time setup was done: the user may read the devices and the service
+    is enabled. Without an answer of systemd only the group counts."""
+    return in_group and _unit(run, DRIVER_SERVICE).get("UnitFileState", "enabled").startswith("enabled")
+
+
 def _service_state(run, unit):
-    lines = run("systemctl", "--user", "show", "--property=LoadState,ActiveState", unit).splitlines()
-    values = dict(line.split("=", 1) for line in lines if "=" in line)
+    values = _unit(run, unit)
     if values.get("ActiveState") == "active":
         return "Running"
     if values.get("LoadState") == "not-found":

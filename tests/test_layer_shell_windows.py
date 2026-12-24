@@ -110,6 +110,23 @@ class DriverGoneTest(unittest.TestCase):
         self.assertEqual(actor.opacity, 0)
         self.assertFalse(dial.state["enabled"])
 
+    def test_switched_off_the_dial_fades_with_its_last_picture(self):
+        dial = frontend.DialFrontend()
+        dial.visibility = mock.MagicMock()
+        dial._look_key = frontend.json.dumps(dial._look())
+        dial.layers, dial._update_pill, dial._update_submenu = mock.MagicMock(), mock.MagicMock(), mock.MagicMock()
+
+        def send(enabled):
+            values = (enabled, "", ["Zoom"], [""], 0, 0.0, "", False, False, enabled)
+            dial._on_overlay_state(None, None, None, None, None, SimpleNamespace(unpack=lambda: values))
+
+        send(True)
+        send(False)
+        dial._merge_details('{"pointer": -1}')
+        self.assertEqual(dial.layers.update.call_count, 1)
+        self.assertEqual(dial._update_pill.call_count, 1)
+        self.assertEqual(dial.visibility.update.call_args, mock.call(True, True))
+
 
 if __name__ == "__main__":
     unittest.main()

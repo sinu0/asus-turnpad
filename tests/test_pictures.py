@@ -89,15 +89,19 @@ class PicturesTest(unittest.TestCase):
 
     def test_icons_of_both_dials(self):
         red = png(self.folder / "red.PNG", 64, 64)
-        svg = self.folder / "black.SVG"
-        svg.write_text(SVG)
+        symbolic, coloured = self.folder / "black-symbolic.svg", self.folder / "blue.SVG"
+        symbolic.write_text(SVG)
+        coloured.write_text(SVG.replace("<rect", '<rect fill="#00f"'))
         for module in (gtk_icons, screen_icons):
             with self.subTest(module=module.__name__):
-                # A picture keeps its colours, a drawing takes the dial's.
-                self.assertEqual(self.pixel(lambda cr: module.draw_icon(cr, red, 0, 0, 20, (1, 1, 1, 1))), (0, 0, 255, 255))
+                # A symbolic icon takes the dial's colour, any other keeps
+                # its own and is never see-through, as in GNOME Shell.
+                self.assertEqual(self.pixel(lambda cr: module.draw_icon(cr, red, 0, 0, 20, (1, 1, 1, 0.5))), (0, 0, 255, 255))
                 if pictures.Rsvg is not None:
-                    self.assertEqual(self.pixel(lambda cr: module.draw_icon(cr, str(svg), 0, 0, 20, (0, 1, 0))),
+                    self.assertEqual(self.pixel(lambda cr: module.draw_icon(cr, str(symbolic), 0, 0, 20, (0, 1, 0))),
                                      (0, 255, 0, 255))
+                    self.assertEqual(self.pixel(lambda cr: module.draw_icon(cr, str(coloured), 0, 0, 20, (0, 1, 0, 0.5))),
+                                     (255, 0, 0, 255))
 
     def test_a_wide_picture_keeps_its_shape(self):
         icon = pictures.load_icon(png(self.folder / "wide.png", 40, 4))

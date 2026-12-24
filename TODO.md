@@ -1,5 +1,81 @@
 # TODO
 
+## Before 1.0 (review 2026-12-24)
+
+Must be done before 1.0 is announced:
+
+- [x] Follow only a touch that starts inside the ring; a pointer stroke from outside that ends in it runs a function (`driver/loops.py` `dial_claims`)
+- [x] Choose nothing when the followed touch becomes a palm (`dial_gesture.py` `select_dial_touch`)
+- [x] Put the touchpad back before any start step that can fail (`dialpad.py`, `restore_at_start()`)
+- [x] Preselect a button the mouse has in Mouse-only mode and refuse a toggle key it lacks (default F13)
+- [x] Name `asus-turnpad-setup` in the banner, the toast and the last assistant page when the user is not in the group `input`
+- [x] Offer DialPad mode only where a ring is printed: clean the CSV, ask on unlisted models, take ELAN touchpads only on ASUS laptops (`config_app/hardware.py` `detect()`, `driver/hardware.py` `find_touchpad()`)
+- [x] Give the SpaceMouse Pro and Enterprise their own button numbers, or bind only button 0 on them (`config/schema.py` `default_spacemouse_buttons`, `config/presets.py`)
+- [x] Write into shared profiles whether keys mean characters or positions, refuse newer format numbers, raise `CONFIG_VERSION` to 3
+- [x] Take the version from the tag in `release.yml`, both `build.sh` and the PKGBUILD, so `v1.0.0` can be released
+- [x] Start the extension in CI in a headless GNOME Shell 46, 48 and the newest; only 51 was ever run
+- [x] Shorten README: which laptops and desktops work (tested, experimental, no), install, first minutes, a table of what to do when it does not work
+- [ ] Do the open tests by hand below with the release candidate and write the tested version and date into README and INSTALL
+
+Should be done before 1.0, driver and SpaceMouse:
+
+- [x] Add a layout for the ProArt P16 with touchpad `093A:3014` (upstream PR 55: centre 496, 487, diameter 860)
+- [ ] Try Scroll and Ctrl+wheel zoom in a live Plasma 6 session (upstream PR 61 had to fix it there)
+- [x] Start the D-Bus service again when the session bus was slow or lost (`dialpad_dbus.py` `start_service`)
+- [x] Hide profile and function names of a configuration error in the diagnostic report
+- [x] Refuse the D-Bus command `button:N` while the session is locked (`driver/updates.py`)
+- [x] Do not take a CadMouse, Keyboard Pro or Numpad Pro for a SpaceMouse (`spacemouse_devices.py`)
+- [x] Do not grab the mouse when the SpaceMouse opened the dial (`driver/sources.py`)
+- [x] Refresh the Status row of the SpaceMouse page when the device or spacenavd comes or goes
+
+Should be done before 1.0, settings app:
+
+- [x] Open with a message when a file holds a broken character such as `\ud800`; today no window appears
+- [x] Ask before closing when saving failed, also after *Keep my changes*
+- [x] Read "Ctrl++" as Ctrl and plus (`config/labels.py` `parse_keys`)
+- [x] Scroll to the top when another profile is opened, and show the functions above *Profile behaviour*
+- [x] Undo with Ctrl+Z, keep the toast 10 s and drop old error toasts
+- [x] Remove the Darktable profile from the defaults and let a new Scroll action turn like the ready one
+- [x] Say "hold the corner for 1 second", lead unlisted laptops to Calibration, say "restart the computer" everywhere
+- [x] Name number rows and colour buttons for screen readers
+
+Should be done before 1.0, on-screen dial:
+
+- [x] Paint coloured SVG icons in their colours outside GNOME; recolour only `-symbolic.svg` (`overlay/pictures.py`)
+- [x] Fade the whole dial when it is switched off, not only its icons (`extension.js`, `overlay/frontend.py`)
+- [x] Label X11, Hyprland, niri and GNOME versions nobody ran as experimental
+- [x] Import `HYPRLAND_INSTANCE_SIGNATURE` in the command `asus-turnpad-setup` prints
+
+Should be done before 1.0, installing and project:
+
+- [x] Add the group `input` to `/etc/group` in `asus-turnpad-setup` on Silverblue and Bazzite, as `install.sh` does
+- [x] Give Arch and `install.sh` users the tagged version instead of master
+- [x] Add users to the groups `i2c` and `uinput` only without logind
+- [x] Build and test an .rpm for each supported Fedora, by number
+- [x] Require Libadwaita 1.5 in the .deb and .rpm; say at removal how to leave the group `input`
+- [x] Name GPL-3.0-or-later for the Blender add-on in the packages and ship its text
+- [x] Add SECURITY.md, a privacy sentence and a "not affiliated" note
+- [x] Switch on private vulnerability reporting on GitHub (Settings > Security)
+- [x] Add AppStream metainfo
+- [x] Put how to install and the known limits into the release notes
+- [x] Set the description, topics and the labels `desktop-support` and `dialpad layout` on GitHub
+- [x] Correct the documents: spacenavd 1.1 or newer, GNOME 46 or newer for the app, the .deb outside GNOME on Ubuntu 24.04, skins missing in the export
+- [x] Move upstream's old versions in `CHANGELOG.md` under a heading of their own
+
+Left over from the fixes:
+
+- [ ] Try the button tables of a SpaceMouse Pro, Pro Wireless and Enterprise on the real devices
+- [ ] Get the layout of the ProArt P16 with touchpad `093A:3014` confirmed by a second owner
+- [x] Protect the tags `v*` and the branch `master` on GitHub and switch on immutable releases
+- [ ] Publish `asus-turnpad` and `asus-turnpad-git` in the AUR after the tag
+- [ ] Find a way to read the touchpad's present setting on Hyprland; until then a touch of the dial switches it on again
+- [ ] Test updates of the .rpm, the Arch package and `install.sh` in CI, as for the .deb
+- [ ] Check the settings app at 200 % text size
+- [ ] Decide after the hand tests whether a touch that starts just outside the ring counts too (`dial_claims()`); on a ring that was never measured the dial may seem to ignore a finger
+- [ ] Translate the button numbers of a ready pack when it is used, not when it is added, so it fits a SpaceMouse connected later
+- [ ] Log only the touchpads when none is found, not all input devices (300 lines per start, `driver/hardware.py`)
+- [ ] Try the new touch rules by hand on the PX13: a pointer stroke through the ring, a palm on the ring, sleep and wake with the dial on, `kill -9` of the driver with a finger on the dial
+
 ## Physical ASUS Dial (sinu0/asus-turnpad#5)
 
 - [x] Read the StudioBook knob (ASUS2020 hidraw) as the dial, with `dial-debug` logs
@@ -241,8 +317,11 @@ Left open by the third review:
 - [x] Give LibreOffice Calc its own font size keys
 - [x] Show "Nothing recorded yet" again after the recorder's steps are cleared
 - [x] Tell two equal profiles apart on the SpaceMouse page
-- [ ] Ask about an outside change of `config.json` also while the window closes
-- [ ] Decide: dial on again after unlocking, a typed value command without Enter, Basic as the default pack, access without the group `input`
-- [ ] Decide on a COPR and an apt repository, and on attested releases
+- [x] Ask about an outside change of `config.json` also while the window closes
+- [x] Decide for 1.0: the dial stays off after unlocking, a value command is saved with Enter or the tick, the pack variant is asked with Advanced suggested, the group `input` stays
+- [x] Log `dial-debug` lines only at level DEBUG
+- [x] Check the settings app with mypy
+- [x] Give switches, sliders and selections the bronze of the buttons
+- [ ] Decide on a COPR and an apt repository
 - [x] End every process of a headless test or picture run, also when it is cut short, and keep it out of the desktop's runtime folder
 - [ ] Decide whether the darktable pack gets sliders (exposure, tone, colour), which need shortcuts added to darktable

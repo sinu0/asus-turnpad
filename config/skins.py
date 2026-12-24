@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 from config.dial_spec import SPEC
-from config.schema import CONFIG_DIR
+from config.schema import CONFIG_DIR, without_broken_text
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BUILTIN_SKINS_FILE = PROJECT_ROOT / "gnome" / "extension" / "skins.json"
@@ -81,7 +81,10 @@ def js_number(value) -> float:
     if isinstance(value, bool):
         return float(value)
     if isinstance(value, (int, float)):
-        return float(value)
+        try:
+            return float(value)
+        except OverflowError:  # a number of hundreds of digits
+            return math.inf if value > 0 else -math.inf
     if isinstance(value, str):
         text = value.strip()
         if not text:
@@ -118,8 +121,8 @@ def color_to_hex(color) -> str:
 def _read(path: Path):
     try:
         with open(path) as handle:
-            return json.load(handle)
-    except (OSError, ValueError):
+            return without_broken_text(json.load(handle))
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -221,7 +224,7 @@ def resolve_skin(skins: dict, skin_id: str) -> dict:
         if skin.get("tile") in TILE_SHAPES:
             tile = skin["tile"]
         size = skin.get("tileSize")
-        if isinstance(size, (int, float)) and not isinstance(size, bool) and math.isfinite(size):
+        if isinstance(size, (int, float)) and not isinstance(size, bool) and math.isfinite(js_number(size)):
             tile_size = max(TILE_SIZE_MIN, min(TILE_SIZE_MAX, size))
         outline = resolve_outline(skin.get("outline")) or outline
         if "background" in skin and skin["background"] is None:

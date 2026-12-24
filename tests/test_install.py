@@ -12,6 +12,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
+
+from config import identity
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTENSION = ROOT / "gnome" / "extension"
@@ -242,13 +245,13 @@ class InstallHelpersTest(unittest.TestCase):
                 self.assertEqual(config.read_text().split("=")[1].strip(), expected)
 
     def test_command_for_sessions_without_a_session_manager(self):
-        # swaymsg finds sway through SWAYSOCK.
-        command = (r"systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY%s"
-                   r" && systemctl --user restart asus-turnpad asus-turnpad-overlay")
-        for path, variables in (("INSTALL.md", " SWAYSOCK"), ("install_layer_shell_overlay.sh", " SWAYSOCK"),
-                                ("packaging/asus-turnpad-setup", " SWAYSOCK")):
+        # swaymsg finds sway through SWAYSOCK, hyprctl Hyprland through its signature.
+        command = ("systemctl --user set-environment XDG_SESSION_TYPE=wayland"
+                   " && systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE"
+                   " && systemctl --user restart asus-turnpad asus-turnpad-overlay")
+        for path in ("INSTALL.md", "install_layer_shell_overlay.sh", "packaging/asus-turnpad-setup"):
             with self.subTest(path=path):
-                self.assertRegex((ROOT / path).read_text(), command % variables)
+                self.assertIn(command, (ROOT / path).read_text())
 
     def test_i2c_rules_open_only_touchpad_buses_to_the_session(self):
         for path in ("install_user_groups.sh", "packaging/70-asus-turnpad.rules"):
@@ -264,7 +267,8 @@ class InstallHelpersTest(unittest.TestCase):
         rules.mkdir()
         # sudo only writes the rules here (their folder is redirected);
         # non_sudo_check.sh refuses root (CI containers).
-        self.run_bash('sudo() { [ "$1" != tee ] || "$@"; }; source() { :; }; . ./install_user_groups.sh >/dev/null',
+        self.run_bash('sudo() { [ "$1" != tee ] || "$@"; }; id() { echo "tester input"; }; source() { :; }; '
+                      '. ./install_user_groups.sh >/dev/null',
                       INSTALL_UDEV_DIR_PATH=str(self.units), MODULES_LOAD_FILE_PATH=str(self.units / "modules"),
                       INSTALL_IN_CONTAINER="1", USER="tester")
 
@@ -278,10 +282,53 @@ class InstallHelpersTest(unittest.TestCase):
         packaged = parsed((ROOT / "packaging" / "70-asus-turnpad.rules").read_text())
         self.assertEqual({rule for rule in written if not is_touchpad_hidraw(rule)},
                          {rule for rule in packaged if not is_touchpad_hidraw(rule)})
-        actions = {frozenset(part for part in rule if not part.startswith("KERNELS")) for rule in filter(is_touchpad_hidraw, packaged)}
+        # Of ELAN, which also makes touchscreens, they ask for a touchpad.
+        actions = {frozenset(part for part in rule if not part.startswith(("KERNELS", "PROGRAM"))) for rule in filter(is_touchpad_hidraw, packaged)}
         for rule in filter(is_touchpad_hidraw, written):
             self.assertIn(frozenset(part for part in rule if not part.startswith("KERNELS")), actions)
         self.assertEqual((self.units / "modules").read_text().split(), ["uinput", "i2c-dev"])
+
+    def test_the_hidraw_rule_leaves_out_elan_touchscreens(self):
+        rules = (ROOT / "packaging" / "70-asus-turnpad.rules").read_text()
+        command = re.search(r'KERNELS=="i2c-ELAN\*", PROGRAM=="/bin/sh -c \'(.*?)\'"', rules)[1]
+        for name, status in (("ELAN1406:00 04F3:309D Touchpad", 0), ("ELAN9008:00 04F3:4359 Stylus", 1)):
+            device = self.units / name.split(":")[0]
+            (device / "device" / "input" / "input7").mkdir(parents=True)
+            (device / "device" / "input" / "input7" / "name").write_text(name + "\n")
+            with self.subTest(name=name):
+                self.assertEqual(subprocess.run(["/bin/sh", "-c", command.replace("/sys%p", str(device))], timeout=20).returncode, status)
+
+    def test_groups_the_user_joins(self):
+        # The udev rules open the other devices through logind.
+        script = (ROOT / "install_common.sh").read_text()
+        seat, linger = self.units / "seat0", self.units / "linger"
+        linger.mkdir()
+        (self.units / "common.sh").write_text(script.replace("/run/systemd/seats/seat0", str(seat)).replace("/var/lib/systemd/linger", str(linger)))
+
+        def needed():
+            return self.run_bash(f"source {self.units}/common.sh; needed_groups", USER="tester")
+        self.assertEqual(needed(), "input i2c uinput")
+        seat.touch()
+        self.assertEqual(needed(), "input")
+        (linger / "tester").touch()  # the driver can start before the login
+        self.assertEqual(needed(), "input uinput")
+
+    def test_groups_from_before_stay(self):
+        script = (ROOT / "install_user_groups.sh").read_text()
+        block = script[script.index("GROUPS_TO_JOIN="):script.index("sudo usermod")]
+        for joined, expected in (("tester", "input"), ("tester i2c", "input i2c"), ("tester uinput input i2c", "input i2c uinput")):
+            with self.subTest(joined=joined):
+                self.assertEqual(self.run_bash(f'needed_groups() {{ echo input; }}; JOINED_BEFORE="{joined}"; {block} echo "$GROUPS_TO_JOIN"'), expected)
+
+    def test_an_unknown_package_manager_ends_before_the_groups(self):
+        installer = (ROOT / "install.sh").read_text()
+        block = installer[installer.index("    PACKAGES_FAILED=0\n"):installer.index("    # https://github.com/asus-linux-drivers/asus-numberpad-driver/pull/255")]
+        self.assertLess(installer.index(block), installer.index("source install_user_groups.sh"))
+        for libraries, expected in (("false", "1"), ("true", "went on\n0")):
+            with self.subTest(libraries=libraries):
+                output = self.run_bash(f'(PACKAGE_MANAGER=; PYTHON={libraries}; {block} echo "went on"); echo $?')
+                self.assertEqual(output.split("issues).\n")[1].replace(
+                    "Error: Something went wrong during installing packages\nDo you want to continue anyway? -> n\n", ""), expected)
 
     def test_user_joins_the_group_input_in_etc_group(self):
         expression = re.search(r'sudo sed -i ("s/\^input.*") /etc/group', (ROOT / "install_user_groups.sh").read_text())[1]
@@ -341,6 +388,7 @@ class DistributionPackagesTest(unittest.TestCase):
                     script = Path(directory, clone, "packaging", kind, "build.sh")
                     script.parent.mkdir(parents=True)
                     shutil.copy(ROOT / "packaging" / kind / "build.sh", script)
+                    shutil.copy(ROOT / "packaging" / "version.sh", script.parents[1])
                     with self.subTest(clone=clone, kind=kind):
                         result = run("bash", str(script), "-o", f"{directory}/out")
                         self.assertNotEqual(result.returncode, 0)  # the full one has no package files
@@ -355,6 +403,10 @@ class DistributionPackagesTest(unittest.TestCase):
         for script in ("install_service.sh", "install_screen.sh", "packaging/asus-turnpad-setup", "packaging/arch/build.sh"):
             with self.subTest(script=script):
                 self.assertNotRegex((ROOT / script).read_text(), r"systemctl --user start\b")
+        # A service that failed too often refuses to start again.
+        for script in ("install_service.sh", "packaging/asus-turnpad-setup"):
+            with self.subTest(script=script):
+                self.assertRegex((ROOT / script).read_text(), r'systemctl --user reset-failed ("\S+") 2>/dev/null\n +systemctl --user restart \1')
 
     def test_packages_require_what_the_installer_requires(self):
         packaging = ROOT / "packaging"
@@ -362,12 +414,15 @@ class DistributionPackagesTest(unittest.TestCase):
         control = (packaging / "deb" / "debian" / "control").read_text().split("\nDepends:", 1)[1].split("\nRecommends:", 1)[0]
         # envsubst and curl are for install.sh alone; python3-gi-cairo brings python3-cairo.
         for manager, required, left_out in (
-            ("dnf", re.findall(r"(?m)^Requires: +(\S+)$", (packaging / "rpm" / "asus-turnpad.spec").read_text()), {"gettext-envsubst"}),
+            ("dnf", re.findall(r"(?m)^Requires: +(\S+)", (packaging / "rpm" / "asus-turnpad.spec").read_text()), {"gettext-envsubst"}),
             ("pacman", re.search(r"(?s)\ndepends=\((.*?)\)", (packaging / "arch" / "PKGBUILD").read_text())[1].replace("'", "").split(), {"gettext"}),
             ("apt", control.replace(",", "").split(), {"curl", "gettext-base", "python3-cairo"}),
         ):
             with self.subTest(manager=manager):
                 self.assertEqual(set(groups[(manager, "required")]) - left_out - set(required), set())
+        # The settings app does not start with an older one (Debian 12).
+        self.assertIn("\n gir1.2-adw-1 (>= 1.5),\n", control)
+        self.assertRegex((packaging / "rpm" / "asus-turnpad.spec").read_text(), r"(?m)^Requires: +libadwaita >= 1\.5$")
 
     def test_packages_recommend_the_x11_libraries(self):
         # The driver exits on X11 without them.
@@ -423,9 +478,23 @@ class DistributionPackagesTest(unittest.TestCase):
     def test_release_waits_for_the_tests(self):
         release = (ROOT / ".github" / "workflows" / "release.yml").read_text()
         self.assertIn("\n  tests:\n    uses: ./.github/workflows/tests.yml\n", release)
-        self.assertRegex(release, r"\n  publish:\n    needs: \[collect, tests\]\n")
+        self.assertRegex(release, r"\n  publish:\n    needs: \[collect, tests, attest\]\n")
         # Without a branch filter a tag would start them twice.
         self.assertIn('\n  push:\n    branches: ["**"]\n', (ROOT / ".github" / "workflows" / "tests.yml").read_text())
+
+    def test_a_failing_driver_is_tried_again_and_again(self):
+        # Slower each time; the start limit must not end it.
+        for unit in (*sorted(ROOT.glob("asus-turnpad.*.service")), ROOT / "packaging" / "asus-turnpad.service"):
+            with self.subTest(service=str(unit.relative_to(ROOT))):
+                values = dict(re.findall(r"(?m)^(Restart\w*|StartLimit\w+)=(.*)$", unit.read_text()))
+                self.assertEqual(values["Restart"], "on-failure")  # exit status 0: it stays stopped
+                self.assertEqual((values["RestartSec"], values["RestartMaxDelaySec"]), ("1", "10min"))
+                steps = int(values["RestartSteps"])
+                delays = [min(600 ** (number / steps), 600) for number in range(steps + 5)]  # as systemd.service(5) says
+                starts = [sum(delays[:number]) for number in range(len(delays))]
+                window = int(values["StartLimitIntervalSec"])
+                self.assertLess(max(sum(first <= start < first + window for start in starts) for first in starts),
+                                int(values["StartLimitBurst"]) / 2)
 
     def test_a_crash_at_import_reaches_the_journal(self):
         for unit in (*sorted(ROOT.glob("*.service")), *sorted((ROOT / "packaging").glob("*.service"))):
@@ -571,6 +640,165 @@ class DistributionPackagesTest(unittest.TestCase):
                 self.assertRegex(required, r"gettext|envsubst")
         # install_bundled_layer_shell.sh downloads on apt systems only.
         self.assertIn("curl", groups[("apt", "required")])
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class ReleaseTest(unittest.TestCase):
+    """packaging/version.sh and release.sh in a clone with the tags of asus-dialpad-driver."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.clone = Path(directory.name) / "asus-turnpad"
+        (self.clone / "packaging" / "arch").mkdir(parents=True)
+        self.env = {"PATH": os.environ["PATH"], "HOME": directory.name, "GIT_CONFIG_NOSYSTEM": "1"}
+        self.run_in_clone("git init -q; git config user.name t; git config user.email t@example.org")
+        self.commit("the original driver", "v1.0.0", "v2.7.0")
+        own = self.commit("rename", "v0.r2")
+        for name in ("version.sh", "release.sh", "release-notes.md"):
+            shutil.copy(ROOT / "packaging" / name, self.clone / "packaging")
+        version = self.clone / "packaging" / "version.sh"
+        text = re.sub(r"(?m)^OWN_COMMIT=[0-9a-f]{40}$", f"OWN_COMMIT={own}", version.read_text())
+        self.assertIn(own, text)
+        version.write_text(text)
+        (self.clone / "packaging" / "arch" / "PKGBUILD.release").write_text("pkgver=1.10.0\n")
+        (self.clone / "CHANGELOG.md").write_text("# Changelog\n\n## v1.10.0 (1.1.2027)\n\n- New\n\n## v1.9.0\n\n- Old\n")
+        (self.clone / "README.md").write_text("git clone --branch v1.10.0 https://example.org\n")
+
+    def run_in_clone(self, script):
+        result = subprocess.run(["bash", "-c", script], cwd=self.clone, env=self.env, capture_output=True, text=True, timeout=20)
+        self.errors = result.stderr
+        return result.stdout.strip()
+
+    def commit(self, message, *tags):
+        self.run_in_clone(f"git commit -q --allow-empty -m '{message}'; for tag in {' '.join(tags)}; do git tag $tag; done")
+        return self.run_in_clone("git rev-parse HEAD")
+
+    def versions(self):
+        """Of the .deb and .rpm, and what pkgver() of the Arch package makes of it."""
+        recipe = ROOT / "packaging" / "arch" / "PKGBUILD"
+        return self.run_in_clone("bash packaging/version.sh"), self.run_in_clone(f"source {recipe}; cd ..; pkgver")
+
+    def test_version(self):
+        commit = self.run_in_clone("git rev-parse --short=7 HEAD")
+        self.assertEqual(self.versions(), (f"0.r2.{commit}", f"r2.{commit}"))
+        self.run_in_clone("git tag v1.1.0-rc1")
+        self.assertEqual(self.versions()[0], f"0.r2.{commit}")
+        self.commit("release", "v1.9.0")
+        self.assertEqual(self.versions(), ("1.9.0", "1.9.0"))
+        self.commit("release", "v1.10.0")
+        self.assertEqual(self.versions(), ("1.10.0", "1.10.0"))
+        commit = self.commit("later")[:7]
+        self.assertEqual(self.versions(), (f"1.10.0+1.g{commit}", f"1.10.0.r1.g{commit}"))
+        self.assertEqual(self.run_in_clone("bash packaging/version.sh v1.9.0"), "1.9.0")
+
+    def test_version_without_the_history_of_turnpad(self):
+        self.run_in_clone("sed -i 's/^OWN_COMMIT=.*/OWN_COMMIT=0123456789012345678901234567890123456789/' packaging/version.sh")
+        self.assertRegex(self.versions()[0], r"^0\.r2\.[0-9a-f]{7}$")
+
+    def test_release_check(self):
+        def check(tag):
+            status = self.run_in_clone(f"bash packaging/release.sh check {tag} >/dev/null; echo $?")
+            return status + self.errors
+        self.commit("release", "v1.10.0")
+        self.assertEqual("0", check("v1.10.0"))
+        for tag in ("v1.0.0", "v1.10.1", "1.10.0", "v0.r3"):
+            with self.subTest(tag=tag):
+                self.assertRegex(check(tag), "^1::error::this commit is v1.10.0")
+        (self.clone / "README.md").write_text("git clone --branch v1.9.0 https://example.org\n")
+        self.assertRegex(check("v1.10.0"), "^1::error::README.md")
+        (self.clone / "packaging" / "arch" / "PKGBUILD.release").write_text("pkgver=1.9.0\n")
+        self.assertRegex(check("v1.10.0"), "^1::error::packaging/arch/PKGBUILD.release")
+        self.commit("release", "v1.11.0")
+        self.assertRegex(check("v1.11.0"), "^1::error::the top section of CHANGELOG.md")
+
+    def test_release_check_before_the_first_release_tag(self):
+        (self.clone / "packaging" / "arch" / "PKGBUILD.release").write_text("pkgver=0.r2\n")
+        (self.clone / "CHANGELOG.md").write_text("## v0.r2 (1.1.2027)\n\n- New\n")
+        self.assertIn("v0.r2: the tag", self.run_in_clone("bash packaging/release.sh check v0.r2"))
+
+    def test_release_notes(self):
+        notes = self.run_in_clone("bash packaging/release.sh notes v1.10.0")
+        self.assertRegex(notes, r"^## Install\n(?s:.)*\n## Known limits\n(?s:.)*\n## Changes\n\n- New$")
+        self.assertNotIn("@REF@", notes)
+        links = re.findall(r"\]\(([^)]*)\)", notes)
+        self.assertGreater(len(links), 2)
+        for link in links:
+            with self.subTest(link=link):
+                path = re.fullmatch(r"https://github\.com/sinu0/asus-turnpad/blob/v1\.10\.0/([\w.]+)(#[\w-]+)?", link)
+                self.assertIsNotNone(path, "not an absolute link to the release")
+                self.assertTrue((ROOT / path[1]).exists())
+        (self.clone / "CHANGELOG.md").write_text("## v1.10.0\n\n## v1.9.0\n\n- Old\n")
+        self.assertEqual(self.run_in_clone("bash packaging/release.sh notes v1.10.0"), "")
+
+
+class PackageFilesTest(unittest.TestCase):
+    def test_the_two_arch_recipes_differ_only_in_name_and_source(self):
+        def recipe(name):
+            text = (ROOT / "packaging" / "arch" / name).read_text()
+            text = re.sub(r"(?s)\npkgver\(\) \{.*?\n\}\n", "", text)
+            return [line for line in text.splitlines()
+                    if line and not re.match(r"#|(pkgname|pkgver|provides|conflicts|source)=", line)], text
+        latest, latest_text = recipe("PKGBUILD")
+        release, release_text = recipe("PKGBUILD.release")
+        self.assertEqual(latest, release)
+        self.assertRegex(release_text, r"\npkgname=asus-turnpad\n_pkgname=asus-turnpad\npkgver=[\w.]+\n")
+        self.assertIn('\nconflicts=("$_pkgname-git")\n', release_text)
+        self.assertIn('\nprovides=("$_pkgname")\nconflicts=("$_pkgname")\n', latest_text)
+        self.assertIn('#tag=v$pkgver")\n', release_text)
+
+    def test_the_license_of_the_blender_add_on_goes_with_it(self):
+        add_on = "integrations/blender/turnpad"
+        self.assertIn("SPDX:GPL-3.0-or-later", (ROOT / add_on / "blender_manifest.toml").read_text())
+        self.assertIn("GNU GENERAL PUBLIC LICENSE\n                       Version 3,", (ROOT / add_on / "LICENSE").read_text())
+        for path in ("install.sh", "packaging/install-files.sh", "packaging/rpm/asus-turnpad.spec"):
+            with self.subTest(path=path):
+                self.assertIn(f" {add_on}/LICENSE", (ROOT / path).read_text())
+        self.assertIn(f"\nFiles: {add_on}/*\nCopyright: Mariusz Pacek\nLicense: GPL-3.0-or-later\n",
+                      (ROOT / "packaging" / "deb" / "debian" / "copyright").read_text())
+        self.assertIn("\nlicense=('GPL-2.0-only' 'GPL-3.0-or-later')\n", (ROOT / "packaging" / "arch" / "PKGBUILD").read_text())
+        self.assertRegex((ROOT / "packaging" / "rpm" / "asus-turnpad.spec").read_text(), r"\nLicense: +GPL-2\.0-only AND GPL-3\.0-or-later\n")
+
+    def test_metainfo(self):
+        app_id = identity.APP_ID
+        root = ElementTree.parse(ROOT / "packaging" / f"{app_id}.metainfo.xml").getroot()
+        self.assertEqual((root.findtext("id"), root.findtext("launchable")), (app_id, f"{app_id}.desktop"))
+        self.assertTrue((ROOT / "config_app" / f"{app_id}.desktop").exists())
+        self.assertEqual(root.findtext("summary"), identity.APP_SUMMARY)
+        self.assertIn('"packaging/$APP_ID.metainfo.xml"', (ROOT / "packaging" / "install-files.sh").read_text())
+        pictures = [image.text for image in root.iter("image")]
+        self.assertGreater(len(pictures), 1)
+        for picture in pictures:
+            with self.subTest(picture=picture):
+                self.assertTrue((ROOT / picture.removeprefix("https://raw.githubusercontent.com/sinu0/asus-turnpad/master/")).exists())
+
+    def test_removing_says_how_to_leave_the_groups(self):
+        for path in ("arch/asus-turnpad.install", "deb/debian/prerm", "rpm/asus-turnpad.spec"):
+            with self.subTest(path=path):
+                self.assertIn("sudo gpasswd -d <user> input", (ROOT / "packaging" / path).read_text())
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_no_rights_by_default_and_pinned_actions(self):
+        for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+            text = path.read_text()
+            with self.subTest(path=path.name):
+                self.assertIn("\npermissions:\n  contents: read\n", text)
+                for action in re.findall(r"uses: (\S+)", text):
+                    self.assertRegex(action, r"^\./|@[0-9a-f]{40}$")
+
+    def test_a_release_has_an_rpm_for_every_tested_fedora(self):
+        # Its bytecode is for the Python of one Fedora.
+        tests = (ROOT / ".github" / "workflows" / "tests.yml").read_text()
+        release = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+        fedoras = re.findall(r"fedora:(\d+)", re.search(r"\n  rpm-package:(?s:.*?)image: \[(.*)\]", tests)[1])
+        self.assertGreater(len(fedoras), 1)
+        for fedora in fedoras:
+            with self.subTest(fedora=fedora):
+                self.assertIn(f"- name: rpm-fedora-{fedora}\n            kind: rpm\n            image: fedora:{fedora}\n", release)
+                self.assertIn(f'- {{name: rpm-fedora-{fedora}, kind: rpm, image: "fedora:{fedora}"}}\n', release)
+                self.assertIn(f"*.fc{fedora}.noarch.rpm", release)
+                self.assertIn(f"`fc{fedora}`", (ROOT / "packaging" / "release-notes.md").read_text())
 
 
 if __name__ == "__main__":

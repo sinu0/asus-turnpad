@@ -1,6 +1,46 @@
 # Changelog
 
-## Fork, v0.r468 (24.12.2026)
+## Next release
+
+**Before you update,** copy `~/.config/asus-turnpad` if you may want to go back: once this version has saved your settings, an older Turnpad can show them but no longer save them (`config.json` is now version 3). **After the update,** install the Blender add-on again to get version 1.0.2 (*SpaceMouse* page › *Blender*).
+
+### New
+
+- The buttons of a SpaceMouse Pro, Pro Wireless and Enterprise do what is printed on them, in the ready profiles too: Menu opens the dial, Esc goes back, the function keys choose functions. Nobody has tried this on these devices yet; add the ready functions again, with the SpaceMouse connected, to get their keys. On a SpaceMouse that Turnpad does not know, only the first button does something, it opens the dial, until you set the others
+- On an ASUS laptop that Turnpad does not know, the setup asks whether a ring is printed on the touchpad and leads to the calibration
+- The ProArt P16 with the touchpad `093A:3014` has a layout of its own, measured by one owner
+- Releases have versions like 1.0.0, an .rpm each for Fedora 44 and 45, and on Arch Linux a package of their own, `asus-turnpad` (`bash packaging/arch/build.sh --release`), that replaces `asus-turnpad-git`. You can [check a download](https://github.com/sinu0/asus-turnpad/blob/master/INSTALL.md#check-a-download)
+- Shared profiles say whether their shortcuts name characters or places on the keyboard; an import and the ready functions tell you when that does not fit your setting
+- Settings app: Ctrl+Z does the same as *Undo* in a message, which now stays for 10 seconds; a function can be moved out of a group
+- The *SpaceMouse* page notices at once when a device or spacenavd comes or goes, and says when Blender runs another version of the add-on. A CadMouse or a 3Dconnexion keyboard or numpad is no longer taken for a SpaceMouse
+
+### Changed
+
+- New users join only the group `input`, no longer `i2c` and `uinput`. An update does not take you out of them: [how to leave](https://github.com/sinu0/asus-turnpad/blob/master/INSTALL.md#the-packages). The setup says when it could not add you to a group, and it can now do so on Fedora Silverblue, Kinoite and Bazzite (tried only in a container)
+- A driver that cannot start, for example because the touchpad appears late, keeps trying at growing intervals instead of giving up. When it was never set up, the settings app names the command to run and copies it
+- The dial follows only a finger that starts in the ring or on the corner: a pointer stroke that passes through the ring no longer runs a function, and a resting palm no longer chooses one
+- Only laptops with a printed dial count as DialPad models, and touchpads of other makes are no longer taken for a DialPad; the driver's log says which mode to use
+- Mouse-only mode starts with a side button of your mouse and says when the mouse does not have the chosen key. With SpaceMouse mode on too, the mouse goes on working as a mouse while the SpaceMouse has the dial
+- GNOME 46 or newer is needed; the dial was tested in a headless GNOME Shell of every version from 46 to 51. The .deb and the .rpm refuse a Libadwaita older than 1.5
+- While the screen is locked, commands from other programs and a SpaceMouse's screen do nothing. The dial stays on while only they use it
+- X11: the dial window hides after you let go and when the driver stops, and clicks go through it, so it can no longer be dragged
+- Settings app: switches, sliders and selections are bronze like the buttons instead of the desktop's accent colour. *Dial Controls* shows the functions first, a narrow window shows the name of its page, and screen readers read number rows and colour buttons
+- A new Scroll action scrolls down when you turn clockwise, and new installations start without a darktable profile; it is still in the ready packs
+
+### Fixed
+
+- After a crash the touchpad is switched on again first, even when the driver then cannot start, and on Hyprland also when the first try fails
+- Turnpad no longer crashes GNOME when it starts without a keyboard connected
+- The on-screen dial and the settings app connect also when the session starts slowly, and again after a lost connection
+- One unusable function in the settings file no longer makes the driver forget the mode and the calibration, and a cut emoji or a damaged skin file no longer keeps the settings app from opening
+- Profiles and settings from a newer Turnpad are refused with a clear message, and the settings app says at its start when it cannot save newer settings
+- Settings app: closing the window asks before a change that waits to be saved replaces what another program saved, and before changes that could not be saved are lost
+- Settings app: undoing an import keeps what you changed since, *Use the file* no longer closes a skin you are editing, and `Ctrl++` is understood as Ctrl and the plus key
+- Switching the dial off fades the whole dial, not only its icons, and coloured icons keep their colours outside GNOME too
+- Hyprland started without a session manager: the line that starts Turnpad now also hands over what the dial needs. Take the [new line](https://github.com/sinu0/asus-turnpad/blob/master/INSTALL.md#sway-or-hyprland-without-a-session-manager)
+- The diagnostic report no longer shows names of profiles or functions when the settings file has an error, and the log no longer fills with `dial-debug` lines, except [when you ask for them](https://github.com/sinu0/asus-turnpad/blob/master/PORTING.md#the-physical-asus-dial-proart-studiobook)
+
+## v0.r468 (24.12.2026)
 
 To update, install the new version the same way as before. Then install the Blender add-on again (SpaceMouse page › Blender) to get version 1.0.1, and add the profiles for FreeCAD, Shotcut, Audacity and LibreOffice again to get their corrected keys.
 
@@ -52,7 +92,7 @@ To update, install the new version the same way as before. Then install the Blen
 - `install.sh` installs the window for X11 on Arch again, writes valid udev rules on every computer and gets gtk4-layer-shell for Ubuntu 24.04 again
 - The driver needs much less processor time while idle
 
-## Fork, first release (24.12.2026)
+## v0.r316, first release (24.12.2026)
 
 ### Feature
 
@@ -164,7 +204,11 @@ The fork stops following the original driver here; these fixes were reviewed and
 - Settings of the legacy user interface written without `sudo`
 - NixOS: `x11Support`, environment option, default config, `qttools` and `i2c-tools` in the path
 
-## 2.3.0 (22.6.2026)
+# Before Turnpad: asus-dialpad-driver
+
+These are versions of the [original project](https://github.com/asus-linux-drivers/asus-dialpad-driver) that Turnpad builds on, not of Turnpad.
+
+## asus-dialpad-driver 2.3.0 (22.6.2026)
 
 ### Fixed
 
@@ -183,13 +227,13 @@ The fork stops following the original driver here; these fixes were reviewed and
 - Added elimination of Stylus `9008` (fullname `ELAN9008:00 04F3:4631 Stylus`)
 - Added DSDT probing script
 
-## 2.2.1 (27.4.2026)
+## asus-dialpad-driver 2.2.1 (27.4.2026)
 
 ### Fixed
 
 - Device detection during install process
 
-## 2.2.0 (15.4.2026)
+## asus-dialpad-driver 2.2.0 (15.4.2026)
 
 ### Fixed
 
@@ -207,14 +251,14 @@ The fork stops following the original driver here; these fixes were reviewed and
 - Added support for wlroots-based Wayland compositors niri, sway and Hyprland (credits @junjzhang)
 - Added support for immutable systems BazziteOS, Fedora Silverblue and Kinoite (credits @VictorPrado99)
 
-## 2.1.1 (11.2.2026)
+## asus-dialpad-driver 2.1.1 (11.2.2026)
 
 ### Fixed
 
 - Support for NixOS (credits @SamueleFacenda)
 - Package names for `eopkg` / `yum` (credits @sHAKaJaada)
 
-## 2.1.0 (28.1.2026)
+## asus-dialpad-driver 2.1.0 (28.1.2026)
 
 ### Fixed
 
@@ -227,20 +271,20 @@ The fork stops following the original driver here; these fixes were reviewed and
 - Init `treshold` and possibility to see (only) progress in UI up to `treshold` using `socket_send_progress_above_treshold`
 - Icons may be associated to `value` returned by command as alternation for sending keys
 
-## 2.0.2 (16.1.2026)
+## asus-dialpad-driver 2.0.2 (16.1.2026)
 
 ### Fixed
 
 - Added collecting of device_addresses (`0x38` or `0x15`) for kernel driver development purpose
 
-## 2.0.1 (15.1.2026)
+## asus-dialpad-driver 2.0.1 (15.1.2026)
 
 ### Fixed
 
 - Visual of pressing center button
 - Shift of circle slices about 90 degree
 
-## 2.0.0 (12.1.2026)
+## asus-dialpad-driver 2.0.0 (12.1.2026)
 
 ### Fixed
 
@@ -251,7 +295,7 @@ The fork stops following the original driver here; these fixes were reviewed and
 
 - Init of user interface including single and multi function mode
 
-## 1.3.0 (3.1.2026)
+## asus-dialpad-driver 1.3.0 (3.1.2026)
 
 ### Fixed
 
@@ -270,7 +314,7 @@ The fork stops following the original driver here; these fixes were reviewed and
 - Support for list of keys
 - Example of scrolling
 
-## 1.2.0 (16.12.2025)
+## asus-dialpad-driver 1.2.0 (16.12.2025)
 
 ### Fixed
 
@@ -284,7 +328,7 @@ The fork stops following the original driver here; these fixes were reviewed and
 
 - Updated offline table for auto suggestions from gathered data (GA)
 
-## 1.1.0 (8.10.2025)
+## asus-dialpad-driver 1.1.0 (8.10.2025)
 
 ### Fixed
 
@@ -296,10 +340,10 @@ The fork stops following the original driver here; these fixes were reviewed and
 
 - Added layout Zenbook Pro
 
-## 1.0.0 (16.6.2025)
+## asus-dialpad-driver 1.0.0 (16.6.2025)
 
 First release
 
-## 0.0.1 (23.02.2025)
+## asus-dialpad-driver 0.0.1 (23.02.2025)
 
 Init

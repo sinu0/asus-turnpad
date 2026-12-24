@@ -144,7 +144,13 @@ class PackageSetupTest(ScriptCase):
         # An install.sh install on this computer must not stop the test.
         text = (ROOT / "packaging" / "asus-turnpad-setup").read_text()
         self.script = self.folder / "asus-turnpad-setup"
-        self.script.write_text(text.replace("/opt/asus-turnpad", f"{self.folder}/opt"))
+        # logind runs; the group input is only in /usr/lib/group, as on Fedora Silverblue.
+        self.seat, self.group_file = self.folder / "seat0", self.folder / "group"
+        self.seat.touch()
+        self.group_file.write_text("root:x:0:\n")
+        self.script.write_text(text.replace("/opt/asus-turnpad", f"{self.folder}/opt")
+                               .replace("/run/systemd/seats/seat0", str(self.seat)).replace("/etc/group", str(self.group_file)))
+        self.stand_in("getent", 'echo "input:x:104:"')
 
     def setup(self, *arguments, old_driver=False):
         # Every unit is active or enabled but the original driver's, unless asked for.
@@ -156,7 +162,7 @@ class PackageSetupTest(ScriptCase):
         self.assertEqual(self.called(), [])
 
     def test_starts_the_driver_only_with_its_groups(self):
-        for active, started in (("tester", False), (ALL_GROUPS, True)):
+        for active, started in (("tester", False), ("tester input", True)):
             with self.subTest(active=active):
                 self.calls.unlink(missing_ok=True)
                 self.groups(joined=ALL_GROUPS, active=active)
@@ -165,10 +171,36 @@ class PackageSetupTest(ScriptCase):
                 self.assertEqual("systemctl --user restart asus-turnpad.service" in self.called(), started)
                 self.assertEqual("Restart the computer" in result.stdout, not started)
 
-    def test_explains_the_group_input(self):
+    def joins(self):
+        """The user is in no group; usermod adds them when the group input is in /etc/group."""
         self.groups(joined="tester", active="tester")
-        self.assertIn("sudo gpasswd -d tester input", self.setup().stdout)
+        self.stand_in("sudo", f"""case "$1" in
+            tee) shift; tee "$@" ;;
+            usermod) grep -q "^input:" "{self.group_file}" && echo "echo tester $4" | tr , " " > "{self.programs}/id" ;;
+        esac; true""")
+
+    def test_explains_the_group_input(self):
+        self.joins()
+        result = self.setup()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("sudo gpasswd -d tester input", result.stdout)
+        self.assertIn("sudo usermod -a -G input tester", self.called())
+        self.assertEqual(self.group_file.read_text(), "root:x:0:\ninput:x:104:\n")
+
+    def test_joins_the_other_groups_only_without_logind(self):
+        self.seat.unlink()
+        self.joins()
+        self.assertEqual(self.setup().returncode, 0)
         self.assertIn("sudo usermod -a -G input,i2c,uinput tester", self.called())
+
+    def test_says_when_the_user_did_not_join(self):
+        self.joins()
+        self.stand_in("sudo")  # usermod succeeds without doing it
+        result = self.setup()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("tester is still not in the group input", result.stdout)
+        self.assertNotIn("Done", result.stdout)
+        self.assertNotIn("systemctl --user enable asus-turnpad.service", self.called())
 
     def test_stops_beside_the_original_driver(self):
         result = self.setup(old_driver=True)

@@ -74,11 +74,11 @@ def merge_screen_fields(config, values: dict) -> list[str]:
 def save_screen_fields(values: dict) -> bool:
     """Write only the fields of the ``screen`` section into config.json: the
     file is read again (it may have changed) and the section changed."""
-    from config.schema import ConfigError, load_config, save_screen
+    from config.schema import load_config, save_screen
 
     try:
         config = load_config()
-    except (ConfigError, OSError) as error:
+    except (OSError, ValueError) as error:  # ValueError: also a file that is not UTF-8
         log.warning("not saving the screen settings, config.json is unusable: %s", error)
         return False
     applied = merge_screen_fields(config, values)
@@ -86,7 +86,7 @@ def save_screen_fields(values: dict) -> bool:
         return False
     try:
         save_screen({name: getattr(config.screen, name) for name in applied})
-    except (ConfigError, OSError) as error:
+    except (OSError, ValueError) as error:
         log.warning("could not save the screen settings: %s", error)
         return False
     return True
@@ -94,13 +94,13 @@ def save_screen_fields(values: dict) -> bool:
 
 def read_config():
     """config.json as a configuration; the defaults when there is no file; None when unusable."""
-    from config.schema import CONFIG_FILE, ConfigError, _default_config, config_from_text
+    from config.schema import CONFIG_FILE, _default_config, config_from_text
 
     try:
         return config_from_text(CONFIG_FILE.read_text())
     except FileNotFoundError:
         return _default_config()
-    except (ConfigError, OSError) as error:
+    except (OSError, ValueError) as error:
         log.warning("config.json unusable: %s", error)
         return None
 

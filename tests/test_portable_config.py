@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from config.schema import (  # noqa: E402
+    CONFIG_VERSION,
     MACHINE_SECTIONS,
     PORTABLE_SECTIONS,
     SETTINGS_FORMAT,
@@ -179,6 +180,7 @@ class SettingsTextTest(unittest.TestCase):
             ('{"something": 1}', "not a Turnpad settings file"),
             (json.dumps({SETTINGS_MARKER: SETTINGS_FORMAT + 1}), "newer version"),
             (json.dumps({SETTINGS_MARKER: "one"}), "unknown settings format"),
+            (json.dumps({**_encoder(_default_config()), "version": CONFIG_VERSION + 1}), "newer version"),
         ):
             with self.assertRaises(ConfigError) as caught:
                 settings_from_text(text)

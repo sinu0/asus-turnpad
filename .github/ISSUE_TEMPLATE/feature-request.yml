@@ -12,7 +12,7 @@ body:
   - type: input
     attributes:
       label: New dependencies
-      placeholder: Does this feature requires any new dependencies? If yes what?
+      placeholder: Does it need a new library or program? Which one?
 
   - type: textarea
     attributes:

@@ -8,12 +8,13 @@ from gi.repository import Adw, GLib, Gtk
 from config_app import contexts as cx
 from config_app import spacemouse as sm
 from config_app import spacemouse_extra as sx
+from config_app.app_part import AppPart
 from config_app.kept_focus import kept_focus
 from config_app.spacemouse_button_dialog import SpaceMouseButtonDialog
 from config_app.widgets import _button_row, _clear_children, _combo_row, _spin_row, _switch_row
 
 
-class SpaceMousePage:
+class SpaceMousePage(AppPart):
     """Mixin of the settings app's Application (main.py), which holds the state."""
 
     def _build_spacemouse_page(self):
@@ -110,10 +111,7 @@ class SpaceMousePage:
         elif status.get("spacemouse"):
             device = status.get("spacemouse_device")
             row.set_subtitle(f"Connected · {device}" if device else "Connected to spacenavd, but it names no SpaceMouse. Is one plugged in?")
-            if device and device != self._sm_device:
-                # The key list follows the model of the device.
-                self._sm_device = device
-                self._rebuild_spacemouse_rows()
+            self._sm_device = device or self._sm_device
         elif self.config.spacemouse.enabled and sm.ignored_beside_touchpad(status):
             row.set_subtitle("Ignored: the touchpad is the dial on this computer. Mouse-only mode allows both.")
         elif not sm.socket_exists(self.config.spacemouse.socket):
@@ -125,6 +123,9 @@ class SpaceMousePage:
             row.set_subtitle("Not connected: spacenavd is running but no SpaceMouse answers")
         else:
             row.set_subtitle("Off")
+        if self._spacemouse_device() != self._sm_rows_device:
+            # The key list and the defaults follow the model of the device.
+            self._rebuild_spacemouse_rows()
 
     def _spacemouse_cap_group(self):
         """Which raw axis is tilt, twist and push (advanced)."""
@@ -224,11 +225,16 @@ class SpaceMousePage:
         self._rebuild_spacemouse_rows()
         self._schedule_save()
 
+    def _spacemouse_device(self):
+        """The name of the SpaceMouse whose keys the list, the defaults and the ready packs
+        follow: the one the driver found, else what is plugged in; "" when none is known."""
+        return self._sm_device or next((name for _vendor, _product, name in self._found.spacemice), "")
+
     def _spacemouse_maps(self):
-        return sx.all_maps(self.config)
+        return sx.all_maps(self.config, self._spacemouse_device())
 
     def _spacemouse_model(self, maps):
-        return sm.model_for_device(self._sm_device, sm.button_count(maps))
+        return sm.model_for_device(self._spacemouse_device(), sm.button_count(maps))
 
     def _spacemouse_key_rows(self):
         maps = self._spacemouse_maps()
@@ -237,7 +243,8 @@ class SpaceMousePage:
 
     def _spacemouse_row_text(self, key_row):
         """(subtitle, tooltip, dim) of a key's row under the chosen scope and layer."""
-        return sx.row_info(self.config, self._sm_scope, self._sm_layer, key_row, self._sm_titles())
+        return sx.row_info(
+            self.config, self._sm_scope, self._sm_layer, key_row, self._sm_titles(), self._spacemouse_device())
 
     def _rebuild_spacemouse_rows(self):
         box = self._sm_keys_box
@@ -249,6 +256,7 @@ class SpaceMousePage:
 
     def _fill_spacemouse_rows(self, box):
         self._sm_rows = {}
+        self._sm_rows_device = self._spacemouse_device()
         model, key_rows = self._spacemouse_key_rows()
         groups = {}
         for key_row in key_rows:

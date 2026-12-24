@@ -1,7 +1,7 @@
 # Turnpad as an RPM package (Fedora). Build it from a clone with
 #   bash packaging/rpm/build.sh
 # which makes the source tarball with git archive and sets turnpad_version
-# (0.r<commits>.<hash>, like the Arch package's pkgver).
+# (packaging/version.sh).
 
 %{!?turnpad_version: %global turnpad_version 0}
 %global extension_uuid asus-turnpad@sinu0.github.io
@@ -11,7 +11,8 @@ Name:           asus-turnpad
 Version:        %{turnpad_version}
 Release:        1%{?dist}
 Summary:        Dial for ASUS DialPads, any touchpad, a mouse or a 3Dconnexion SpaceMouse
-License:        GPL-2.0-only
+# GPL-3.0-or-later: the Blender add-on.
+License:        GPL-2.0-only AND GPL-3.0-or-later
 URL:            https://github.com/sinu0/asus-turnpad
 Source0:        %{name}-%{version}.tar.gz
 BuildArch:      noarch
@@ -28,7 +29,7 @@ Requires:       python3-cairo
 Requires:       gobject-introspection
 Requires:       libxkbcommon
 Requires:       gtk4
-Requires:       libadwaita
+Requires:       libadwaita >= 1.5
 # Rsvg-2.0.typelib: the icons of the layer-shell dial and the settings app.
 Requires:       librsvg2
 Requires:       i2c-tools
@@ -52,7 +53,7 @@ Suggests:       gnome-shell
 Turnpad turns the DialPad of ASUS laptops, any other touchpad, a mouse
 with a wheel or a 3Dconnexion SpaceMouse into a dial: a radial menu of
 functions, profiles per application, actions on turning and tapping, and an
-on-screen dial for GNOME Shell 45 or newer and for Wayland compositors with
+on-screen dial for GNOME Shell 46 or newer and for Wayland compositors with
 layer-shell (KDE Plasma 6, Hyprland, sway, niri, COSMIC).
 
 A SpaceMouse needs spacenavd (not installed by this package); the colour
@@ -98,6 +99,7 @@ fi
 %systemd_user_preun %{name}.service %{name}-overlay.service %{name}-screen.service
 if [ "$1" -eq 0 ]; then
     echo "==> Turnpad is stopped for everyone who is logged in; settings in ~/.config/asus-turnpad stay."
+    echo "==> Users stay in the group input, with which every program they run can read all keyboards. If nothing else needs it: sudo gpasswd -d <user> input (the same for i2c and uinput)"
 fi
 
 %postun
@@ -105,7 +107,7 @@ fi
 %systemd_user_postun_with_restart %{name}.service %{name}-overlay.service %{name}-screen.service
 
 %files
-%license LICENSE.md
+%license LICENSE.md integrations/blender/turnpad/LICENSE
 %doc %{_docdir}/%{name}
 %{_datadir}/%{name}
 %dir %{_datadir}/gnome-shell
@@ -113,6 +115,7 @@ fi
 %{_datadir}/gnome-shell/extensions/%{extension_uuid}
 %{_datadir}/applications/%{app_id}.desktop
 %{_datadir}/icons/hicolor/scalable/apps/%{app_id}.svg
+%{_metainfodir}/%{app_id}.metainfo.xml
 %{_userunitdir}/%{name}.service
 %{_userunitdir}/%{name}-overlay.service
 %{_userunitdir}/%{name}-screen.service

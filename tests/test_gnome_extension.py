@@ -116,6 +116,23 @@ extension._hide = () => hidden++;
 names.vanished();
 out.gone = [hidden, extension._state.enabled, extension._state.touching];
 
+// Switched off, the dial fades with its last picture.
+let redrawn = 0;
+extension._layers = { update: () => redrawn++ };
+for (const name of ['_updateIcons', '_updatePill'])
+    extension[name] = () => redrawn++;
+extension._updateSubmenu = () => {};
+extension._lookKey = JSON.stringify(extension._look());
+const send = enabled => extension._onOverlayState(null, null, null, null, null, new GLib.Variant('(bsasasidsbbb)',
+    [enabled, '', ['Volume'], [''], 0, 0, '', false, false, enabled]));
+extension._show = () => {};
+send(true);
+const drawnOn = redrawn;
+hidden = 0;
+send(false);
+extension._mergeDetails('{"pointer": -1}');
+out.switchedOff = [drawnOn, redrawn, hidden];
+
 // Nothing is left running after disable().
 extension._overlay = null;
 const idle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => GLib.SOURCE_CONTINUE);
@@ -209,6 +226,9 @@ class ExtensionTest(unittest.TestCase):
 
     def test_the_dial_hides_when_the_driver_goes(self):
         self.assertEqual(self.glue["gone"], [1, False, False])
+
+    def test_switched_off_the_dial_fades_with_its_last_picture(self):
+        self.assertEqual(self.glue["switchedOff"], [3, 3, 1])
 
     def test_no_idle_source_stays_after_disable(self):
         self.assertFalse(self.glue["idleLeft"])

@@ -5,6 +5,7 @@ import json
 import os
 
 PROTOCOL = 1
+ADDON_VERSION = "1.0.2"     # the version of blender_manifest.toml
 SOCKET_NAME = "asus-turnpad-apps.sock"
 MAX_LINE = 64 * 1024        # bytes per line, the newline included
 MAX_COMMANDS = 500          # catalog size the driver accepts
@@ -34,7 +35,7 @@ def encode(message):
 
 def hello_message(app, name, version, pid):
     return {"hello": {"app": app, "name": name, "version": version,
-                      "pid": int(pid), "protocol": PROTOCOL}}
+                      "pid": int(pid), "protocol": PROTOCOL, "addon": ADDON_VERSION}}
 
 
 def commands_message(entries):

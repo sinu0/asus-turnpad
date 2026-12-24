@@ -5,6 +5,7 @@ if [ "$1" = remove ]; then
     # The services of logged-in users would go on without their files.
     deb-systemd-invoke --user stop asus-turnpad.service asus-turnpad-overlay.service asus-turnpad-screen.service || true
     echo "==> Turnpad is stopped for everyone who is logged in; settings in ~/.config/asus-turnpad stay."
+    echo "==> Users stay in the group input, with which every program they run can read all keyboards. If nothing else needs it: sudo gpasswd -d <user> input (the same for i2c and uinput)"
 fi
 
 #DEBHELPER#

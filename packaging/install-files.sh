@@ -39,7 +39,7 @@ chmod 755 "$APP/config_app/main.py" "$APP/turnpad_command.py"
 install -dm755 "$ROOT/usr/bin"
 ln -sr "$APP/turnpad_command.py" "$ROOT/usr/bin/$SLUG"
 # The Blender add-on (the settings app builds its zip from here).
-install -Dm644 -t "$APP/integrations/blender/turnpad" integrations/blender/turnpad/*.py integrations/blender/turnpad/*.toml
+install -Dm644 -t "$APP/integrations/blender/turnpad" integrations/blender/turnpad/*.py integrations/blender/turnpad/*.toml integrations/blender/turnpad/LICENSE
 install -Dm644 -t "$APP/config_app" config_app/icon.svg config_app/style.css
 # The settings app reads the built-in skins next to itself.
 install -Dm644 -t "$APP/gnome/extension" "${EXTENSION_FILES[@]}"
@@ -55,6 +55,9 @@ install -dm755 "$ROOT/usr/share/applications"
 sed "s|@INSTALL_DIR@|$PACKAGE_DIR|g" "config_app/$APP_ID.desktop" > "$ROOT/usr/share/applications/$APP_ID.desktop"
 chmod 644 "$ROOT/usr/share/applications/$APP_ID.desktop"
 install -Dm644 config_app/icon.svg "$ROOT/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
+# For GNOME Software and KDE Discover, which look for it in /usr/share only
+# (so install.sh, whose launcher is in the home directory, has no use for it).
+install -Dm644 -t "$ROOT/usr/share/metainfo" "packaging/$APP_ID.metainfo.xml"
 
 # System integration: user services, device access, kernel modules, groups.
 install -Dm644 "packaging/$SLUG.service" "$ROOT/usr/lib/systemd/user/$SLUG.service"
@@ -67,4 +70,4 @@ install -Dm644 "packaging/$SLUG.modules-load" "$ROOT/usr/lib/modules-load.d/$SLU
 install -Dm644 "packaging/$SLUG.sysusers" "$ROOT/usr/lib/sysusers.d/$SLUG.conf"
 install -Dm755 "packaging/$SLUG-setup" "$ROOT/usr/bin/$SLUG-setup"
 
-install -Dm644 -t "$ROOT/usr/share/doc/$SLUG" README.md CHANGELOG.md PORTING.md SKINS.md SPACEMOUSE.md
+install -Dm644 -t "$ROOT/usr/share/doc/$SLUG" README.md GUIDE.md INSTALL.md SPACEMOUSE.md PORTING.md SKINS.md CHANGELOG.md SECURITY.md

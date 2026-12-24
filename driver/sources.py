@@ -75,6 +75,8 @@ class InputSource:
     again when it is gone."""
 
     name = ""
+    # The dial is on because of this device, and the mouse stays a mouse meanwhile.
+    opened_dial = False
 
     def __init__(self, center):
         self.center = center
@@ -192,10 +194,14 @@ def open_mouse(nodes):
         for node in names:
             opened.append(open_event_node(node))
     except Exception as error:
-        log.warning("Can not open the mouse /dev/input/%s: %s", node, error)
+        reason = f"/dev/input/{node}: {error}"
+        if reason != state.mouse_open_error:
+            log.warning("Can not open the mouse %s", reason)
+        state.mouse_open_error = reason
         for part in opened:
             part.fd.close()
         return False
+    state.mouse_open_error = ""
     mouse = opened[0]
     with state.mouse_lock:
         state.mouse_file = mouse.fd
@@ -264,6 +270,12 @@ class MouseSource(InputSource):
     def center_held(self):
         return self.mouse.center_held
 
+    @property
+    def drives(self):
+        """Whether the mouse acts as the dial: while it is on, but not when the
+        SpaceMouse opened it (one hand on each: the pointer is still needed)."""
+        return bool(state.dialpad) and not any(source.opened_dial for source in state.input_sources)
+
     def search(self, now):
         if now < self.next_search:
             return
@@ -278,7 +290,7 @@ class MouseSource(InputSource):
             self.reported_missing = False
             if found.key is None:
                 log.warning("The mouse does not send %s: switch the dial with a keyboard shortcut", self.toggle_key.name)
-            self.mouse.set_active(state.dialpad)
+            self.mouse.set_active(self.drives)
         elif not self.reported_missing:
             self.reported_missing = True
             log.warning(
@@ -337,7 +349,7 @@ class MouseSource(InputSource):
             return
         if action.kind == "toggle":
             dial.toggle_top_right_icon(state.dialpad)
-            self.mouse.set_active(state.dialpad)
+            self.mouse.set_active(self.drives)
         elif action.kind == "rotate":
             dial.rotate_dial(action.direction)
         elif action.kind == "back":
@@ -355,7 +367,7 @@ class MouseSource(InputSource):
         mouse = self.mouse
         mouse.hold_time = state.center_hold_time
         # The dial can also be switched over D-Bus or by the inactivity timer.
-        mouse.set_active(state.dialpad)
+        mouse.set_active(self.drives)
 
         moved_x = moved_y = 0
         for event in self.read(readable):
@@ -385,20 +397,21 @@ class MouseSource(InputSource):
                 continue
             for action in actions:
                 self.handle_action(action)
-                mouse.set_active(state.dialpad)
+                mouse.set_active(self.drives)
 
         for action in mouse.tick(now):
             self.handle_action(action)
 
-        if self.motion and state.dialpad and (moved_x or moved_y):
+        if self.motion and self.drives and (moved_x or moved_y):
             self.pointer.move(moved_x, moved_y)
             self.follow_motion()
 
     def sync(self, dial_on):
         # Only with every key and button up: what the desktop saw go down (the
         # toggle key, a drag) it must see go up, and the other way round.
-        if dial_on != state.mouse_grabbed and not self.pressed:
-            set_mouse_grab(dial_on)
+        owns = dial_on and self.drives
+        if owns != state.mouse_grabbed and not self.pressed:
+            set_mouse_grab(owns)
 
     def lost(self, error):
         log.warning("Lost the mouse (%s); looking for it again", error)

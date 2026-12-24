@@ -1,6 +1,7 @@
 # Device access for the Turnpad driver, which runs as the logged-in user.
-# uaccess gives the user of the active session access; the groups are for
-# setups without logind. Sorted before 73-seat-late.rules so uaccess applies.
+# uaccess gives the user of the active session access; the groups i2c and
+# uinput are for setups without logind. Sorted before 73-seat-late.rules so
+# uaccess applies.
 
 # uinput: the virtual keyboard and mouse that send the dial's actions.
 SUBSYSTEM=="misc", KERNEL=="uinput", OPTIONS+="static_node=uinput", TAG+="uaccess", GROUP="uinput", MODE="0660"
@@ -13,12 +14,16 @@ ACTION!="remove", SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", GROUP="i2c", MODE=
 ACTION!="remove", SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", DRIVERS=="i2c_designware|i2c-designware-pci", TAG+="uaccess"
 
 # hidraw of the touchpads the driver recognises (ASCE, ASCF, ASCP, ASUE, ASUF,
-# ASUP, ELAN, see PORTING.md): switching the DialPad and its light. ELAN9008 and
-# ELAN9009 are touchscreens.
-ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS!="i2c-ELAN9008*|i2c-ELAN9009*", KERNELS=="i2c-ASCE*|i2c-ASCF*|i2c-ASCP*|i2c-ASUE*|i2c-ASUF*|i2c-ASUP*|i2c-ELAN*", TAG+="uaccess", GROUP="i2c", MODE="0660"
+# ASUP, ELAN, see PORTING.md): switching the DialPad and its light. ELAN also
+# makes touchscreens, so there the input device has to be named a touchpad. The
+# group input, which the driver needs anyway: it switches the light off when
+# another user's session comes to the front, just when logind takes the device
+# away.
+ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="i2c-ASCE*|i2c-ASCF*|i2c-ASCP*|i2c-ASUE*|i2c-ASUF*|i2c-ASUP*", TAG+="uaccess", GROUP="input", MODE="0660"
+ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="i2c-ELAN*", PROGRAM=="/bin/sh -c 'grep -q Touchpad /sys%p/device/input/input*/name'", TAG+="uaccess", GROUP="input", MODE="0660"
 
 # hidraw of the physical ASUS Dial (ProArt StudioBook knob, ASUS2020): reading it.
-ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="0018:0B05:0220.*", TAG+="uaccess", GROUP="i2c", MODE="0660"
+ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="0018:0B05:0220.*", TAG+="uaccess", GROUP="input", MODE="0660"
 
 # The screen of a 3Dconnexion SpacePilot Pro (046d:c629, USB interface 0, no
 # kernel driver): the logged-in user may open it, and the user's service

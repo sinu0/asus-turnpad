@@ -3,12 +3,13 @@
 from gi.repository import Adw, Gtk
 
 from config_app import hardware as hw
+from config_app.app_part import AppPart
 from config_app.how_to import switch_on_text
 from config_app.widgets import _spin_row, _switch_row
 from dial_gesture import SCROLL_TRIGGER_DEGREES
 
 
-class BehaviourPage:
+class BehaviourPage(AppPart):
     """Mixin of the settings app's Application (main.py), which holds the state."""
 
     def _build_behaviour_page(self):
@@ -28,10 +29,13 @@ class BehaviourPage:
             title="Activation", description=switch_on_text(self.config, self._found),
         )
         if touchpad:
+            def hold_time_changed(value):
+                self._set_config("activation", "activation_time", round(value, 2))
+                activation.set_description(switch_on_text(self.config, self._found))
+
             activation.add(_spin_row(
                 "Hold time", "Seconds the corner must be held",
-                self.config.activation.activation_time, 0.1, 5.0, 0.1, 1,
-                lambda value: self._set_config("activation", "activation_time", round(value, 2)),
+                self.config.activation.activation_time, 0.1, 5.0, 0.1, 1, hold_time_changed,
             ))
             activation.add(self._coactivator_row())
         activation.add(_spin_row(
@@ -43,8 +47,8 @@ class BehaviourPage:
 
     def _coactivator_row(self):
         coactivator = Adw.ActionRow(
-            title="Co-activator keys",
-            subtitle="Hold these too while pressing the corner, so it cannot switch on by accident; none = corner alone",
+            title="Keys to hold with the corner",
+            subtitle="So that the corner alone does not switch the dial on by accident; none: the corner is enough",
         )
         coactivator_box = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
 
@@ -101,7 +105,7 @@ class BehaviourPage:
             lambda value: self._set_config("gesture", "default_threshold", int(value)),
         ))
         gesture.add(_spin_row(
-            "Jitter filter", "Ignore finger movements smaller than this many degrees",
+            "Ignore small movements", "Degrees of shaking that do not count as turning",
             self.config.gesture.hysteresis, 0, 30, 1, 0,
             lambda value: self._set_config("gesture", "hysteresis", int(value)),
         ))

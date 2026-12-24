@@ -1,6 +1,7 @@
 """Applying configurations: config.json, the dialpad_dev file and the default functions."""
 
 import hashlib
+import json
 import logging
 
 from config.identity import SLUG
@@ -36,13 +37,23 @@ def set_config_status(**values):
         state.config_status.update(values)
 
 
+def settings_without_profiles():
+    """What a config.json with an unusable function still says: the mode, the measured
+    ring, the timings. A driver without them would look for a DialPad on a computer
+    that has only a mouse. None when nothing of it can be used."""
+    try:
+        return config_from_text(json.dumps({**json.loads(CONFIG_FILE.read_bytes()), "profiles": []}))
+    except Exception:
+        return None
+
+
 def load_gui_shortcuts():
     try:
         state.gui_config, state.app_shortcuts, revision = read_gui_config()
     except Exception as error:
         log.error("Failed to load config.json, using the default functions: %s", error)
         state.app_shortcuts = default_shortcuts()
-        state.gui_config = None
+        state.gui_config = settings_without_profiles()
         set_config_status(error=str(error))
         return False
 
@@ -95,8 +106,10 @@ def apply_gui_settings():
         hardware.apply_emulated_geometry()
     # The file values of another layout must not move the dial away from this
     # touchpad's ring. A measured ring stays, also when a newer laptop table
-    # names another layout for this laptop.
+    # names another layout for this laptop, and any saved one when the table no
+    # longer lists the laptop: the driver's layout is only a guess then.
     elif (state.gui_config.device_name and state.model and state.gui_config.device_name != state.model
+          and not state.layout_guessed
           and geometry == layout_geometry(state.gui_config.device_name)):
         log.warning(
             "config.json geometry is for layout %s, the driver runs %s; using the layout geometry",
@@ -133,15 +146,15 @@ def apply_gui_settings():
 
 
 def load_all_config_values():
-    # A bad value raises: the lock must not stay taken.
     with state.config_lock:
         config_file.read_config_file()
 
-        state.disable_due_inactivity_time = float(config_file.config_get(config_file.CONFIG_DISABLE_DUE_INACTIVITY_TIME, config_file.CONFIG_DISABLE_DUE_INACTIVITY_TIME_DEFAULT))
-        state.activation_time = float(config_file.config_get(config_file.CONFIG_ACTIVATION_TIME, config_file.CONFIG_ACTIVATION_TIME_DEFAULT))
-        enabled = config_file.config_get(config_file.CONFIG_ENABLED, config_file.CONFIG_ENABLED_DEFAULT)
-        state.slices_minimum_count = int(config_file.config_get(config_file.CONFIG_SLICES_MINIMUM_COUNT, config_file.CONFIG_SLICES_MINIMUM_COUNT_DEFAULT))
-        state.default_treshold = int(config_file.config_get(config_file.CONFIG_DEFAULT_TRESHOLD, config_file.CONFIG_DEFAULT_TRESHOLD_DEFAULT))
+        state.disable_due_inactivity_time = config_file.config_number(config_file.CONFIG_DISABLE_DUE_INACTIVITY_TIME, config_file.CONFIG_DISABLE_DUE_INACTIVITY_TIME_DEFAULT)
+        state.activation_time = config_file.config_number(config_file.CONFIG_ACTIVATION_TIME, config_file.CONFIG_ACTIVATION_TIME_DEFAULT)
+        # Edited by hand it may also be a word such as "true".
+        enabled = state.config.BOOLEAN_STATES.get(str(config_file.config_get(config_file.CONFIG_ENABLED, config_file.CONFIG_ENABLED_DEFAULT)).lower(), False)
+        state.slices_minimum_count = config_file.config_number(config_file.CONFIG_SLICES_MINIMUM_COUNT, config_file.CONFIG_SLICES_MINIMUM_COUNT_DEFAULT, int)
+        state.default_treshold = config_file.config_number(config_file.CONFIG_DEFAULT_TRESHOLD, config_file.CONFIG_DEFAULT_TRESHOLD_DEFAULT, int)
         config_file.config_get(config_file.CONFIG_SUPPRESS_APP_SPECIFICS_SHORTCUTS, config_file.CONFIG_SUPPRESS_APP_SPECIFICS_SHORTCUTS_DEFAULT)
 
         state.coactivator_keys = config_file.config_get(config_file.CONFIG_TOP_RIGHT_ICON_COACTIVATOR_KEY, config_file.CONFIG_TOP_RIGHT_ICON_COACTIVATOR_KEY_DEFAULT).strip().split()
@@ -149,7 +162,7 @@ def load_all_config_values():
         keymap.load_evdev_keys_for_coactivator_modifiers(state.coactivator_keys)
 
         state.socket_enabled = config_file.config_get(config_file.CONFIG_SOCKET_ENABLED, config_file.CONFIG_SOCKET_ENABLED_DEFAULT)
-        state.socket_send_progress_above_treshold = int(config_file.config_get(config_file.CONFIG_SOCKET_SEND_PROGRESS_ABOVE_TRESHOLD, config_file.CONFIG_SOCKET_SEND_PROGRESS_ABOVE_TRESHOLD_DEFAULT))
+        state.socket_send_progress_above_treshold = config_file.config_number(config_file.CONFIG_SOCKET_SEND_PROGRESS_ABOVE_TRESHOLD, config_file.CONFIG_SOCKET_SEND_PROGRESS_ABOVE_TRESHOLD_DEFAULT, int)
 
         state.multi_app_mode_titles = profile.pad_to_minimum(state.multi_app_mode_titles, state.slices_minimum_count)
         state.multi_app_mode_icons = profile.pad_to_minimum(state.multi_app_mode_icons, state.slices_minimum_count)

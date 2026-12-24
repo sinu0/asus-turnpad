@@ -107,16 +107,22 @@ echo "== files"
 for path in "$APP/dialpad.py" "$APP/layout_detect.py" "$APP/config_app/main.py" "$APP/gnome/extension/skins.json" \
     "$HOME_DIR/.config/systemd/user/asus-turnpad.service" "$HOME_DIR/.config/systemd/user/asus-turnpad-screen.service" \
     "$APP/screen/__init__.py" "$APP/spacemouse_devices.py" "$APP/app_link.py" \
-    "$APP/integrations/blender/turnpad/blender_manifest.toml" /usr/local/bin/asus-turnpad \
+    "$APP/integrations/blender/turnpad/blender_manifest.toml" "$APP/integrations/blender/turnpad/LICENSE" /usr/local/bin/asus-turnpad \
     "$HOME_DIR/.local/share/applications/io.github.sinu0.AsusTurnpad.desktop" \
     /etc/udev/rules.d/70-asus-turnpad-i2c-dev.rules /etc/udev/rules.d/70-asus-turnpad-screen.rules /etc/modules-load.d/asus-turnpad.conf; do
     test -e "$path" || { echo "missing: $path"; exit 1; }
 done
+for layout in "$SRC"/layouts/*.py; do
+    test -e "$APP/layouts/$(basename "$layout")" || { echo "missing: $layout"; exit 1; }
+done
 # The layout found for the computer that runs the test, otherwise the driver's choice.
-grep -qE "ExecStart=$PY $APP/dialpad.py (auto|proartp16|asusvivobook16x|zenbookpro14) $HOME_DIR/.config/asus-turnpad/" \
+grep -qE "ExecStart=$PY $APP/dialpad.py [a-z0-9-]+ $HOME_DIR/.config/asus-turnpad/" \
     "$HOME_DIR/.config/systemd/user/asus-turnpad.service" \
     || { grep ExecStart "$HOME_DIR/.config/systemd/user/asus-turnpad.service"; echo "the service does not run $PY"; exit 1; }
-id -nG "$TESTER" | tr ' ' '\n' | grep -x input >/dev/null
+# No logind here, so the groups open the devices the udev rules give to the user at the screen.
+for group in input i2c uinput; do
+    id -nG "$TESTER" | tr ' ' '\n' | grep -x "$group" >/dev/null || { echo "$TESTER not in $group"; exit 1; }
+done
 # The SpacePilot Pro's screen: a unit with no [Install] section, started by the udev rule.
 grep -qx "ExecStart=$PY $APP/screen/service.py" "$HOME_DIR/.config/systemd/user/asus-turnpad-screen.service" \
     || { cat "$HOME_DIR/.config/systemd/user/asus-turnpad-screen.service"; echo "the screen's service is wrong"; exit 1; }

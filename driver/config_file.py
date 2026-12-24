@@ -99,6 +99,16 @@ def config_get(key, key_default):
         return key_default
 
 
+def config_number(key, key_default, number=float):
+    """A setting that somebody may have edited by hand."""
+    value = config_get(key, key_default)
+    try:
+        return number(value)
+    except (TypeError, ValueError):
+        log.warning('%s in %s is not a number: "%s", using %s', key, state.config_file_path, value, number(key_default))
+        return number(key_default)
+
+
 def read_config_file():
     try:
         if not state.config.has_section(CONFIG_SECTION):

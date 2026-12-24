@@ -12,7 +12,8 @@ install_migrate.sh.
 
 # Shown to people: window titles, launcher, installer messages.
 APP_NAME = "Turnpad"
-APP_SUMMARY = "Touchpad dial for ASUS laptops with a DialPad"
+# Twin: the description in packaging/deb/debian/control.
+APP_SUMMARY = "Dial for ASUS DialPads, any touchpad, a mouse or a 3Dconnexion SpaceMouse"
 REPOSITORY_URL = "https://github.com/sinu0/asus-turnpad"
 ISSUES_URL = f"{REPOSITORY_URL}/issues"
 

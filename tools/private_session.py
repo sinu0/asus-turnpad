@@ -11,15 +11,19 @@ AVAILABLE = all(shutil.which(tool) for tool in ("mutter", "dbus-run-session"))
 SETTINGS = {"GTK_A11Y": "none", "NO_AT_BRIDGE": "1", "GSETTINGS_BACKEND": "memory",
             # A mount in a folder that is about to be deleted.
             "GVFS_DISABLE_FUSE": "1"}
-# Reading ends when the program that started the session is done with it, or is gone.
-# It waits until all are gone, so that nothing writes to a folder that is being deleted.
+# Reading ends when the program that started the session is done with it, or is gone. The guard
+# ends when no process is left, so that nothing writes to a folder that is being deleted.
 GUARD = """read -r _
+wait_until_gone() {
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        kill -s 0 -- "-$1" || exit 0
+        sleep 0.1
+    done
+}
 kill -s TERM -- "-$1"
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    kill -0 -- "-$1" || exit 0
-    sleep 0.1
-done
+wait_until_gone "$1"
 kill -s KILL -- "-$1"
+wait_until_gone "$1"
 """
 
 

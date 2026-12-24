@@ -135,6 +135,7 @@ export default class DialPadExtension extends Extension {
         try { this._disconnectFocus(); } catch (_) {}
         try { this._disconnectDBus(); } catch (_) {}
         try { this._destroyOverlay(); } catch (_) {}
+        clearImageCache();
     }
 
     // --- appearance from config.json -----------------------------------
@@ -699,8 +700,15 @@ export default class DialPadExtension extends Extension {
             if (this._shown)
                 this._show(false);
         }
-        this._layers?.update();
-        this._updatePill();
+        this._redraw();
+    }
+
+    // Switched off, the dial fades with its last picture.
+    _redraw() {
+        if (this._state.enabled) {
+            this._layers?.update();
+            this._updatePill();
+        }
         this._updateSubmenu();
     }
 
@@ -729,11 +737,10 @@ export default class DialPadExtension extends Extension {
         this._state.valueShowOnlyProgress = valueShowOnlyProgress || false;
         this._state.touching = legacyDriver ? enabled : Boolean(touching);
 
-        this._updateIcons();
+        if (enabled)
+            this._updateIcons();
         this._updateVisibility(wasEnabled, wasTouching);
-        this._layers?.update();
-        this._updatePill();
-        this._updateSubmenu();
+        this._redraw();
     }
 
     _onFocusWindow() {
@@ -860,7 +867,7 @@ export default class DialPadExtension extends Extension {
             return;
         this._unredirectBlocked = block;
         const action = block ? 'disable_unredirect' : 'enable_unredirect';
-        if (Meta[`${action}_for_display`])  // GNOME 45-47
+        if (Meta[`${action}_for_display`])  // GNOME 46-47
             Meta[`${action}_for_display`](global.display);
         else
             global.compositor[action]();

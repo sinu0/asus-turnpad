@@ -24,6 +24,7 @@ BUS_NAME = DBUS_NAME
 OBJECT_PATH = DBUS_PATH
 INTERFACE_NAME = DBUS_INTERFACE
 _STARTUP_TIMEOUT_SECONDS = 2.0
+_RETRY_SECONDS = 5.0
 # GLib's idle priority is below that of incoming calls: a program that calls without
 # a pause would hold up the signals.
 SIGNAL_PRIORITY = GLib.PRIORITY_DEFAULT
@@ -237,6 +238,7 @@ class DialPadDBusService:
         self._startup_complete = threading.Event()
         self._stop_requested = False
         self._started = False
+        self._problem = ""
         self._thread: threading.Thread | None = None
         self._main_loop: GLib.MainLoop | None = None
         # Own connection, not the shared Gio.bus_get_sync() one: that one
@@ -282,19 +284,16 @@ class DialPadDBusService:
             return json.dumps(self._details)
 
     def start(self) -> bool:
-        """Start the D-Bus service without making a session bus mandatory."""
+        """Start the D-Bus service without making a session bus mandatory. False when
+        it does not run yet: its thread goes on trying until stop(), and another call
+        tells whether it runs by now."""
         with self._lock:
-            if self._started:
-                return True
-            if self._thread is not None:
-                LOG.warning("DialPad D-Bus service is already starting")
-                return False
-            if self._stop_requested:
-                return False
+            if self._thread is not None or self._stop_requested:
+                return self._started
 
             self._startup_complete = threading.Event()
             thread = threading.Thread(
-                target=self._run_main_loop,
+                target=self._run,
                 name="dialpad-dbus",
                 daemon=True,
             )
@@ -302,8 +301,7 @@ class DialPadDBusService:
 
         thread.start()
         if not self._startup_complete.wait(_STARTUP_TIMEOUT_SECONDS):
-            LOG.error("Timed out starting the DialPad D-Bus service")
-            self.stop()
+            LOG.warning("The session bus does not answer yet; waiting for it")
             return False
 
         with self._lock:
@@ -318,7 +316,8 @@ class DialPadDBusService:
 
         if main_loop is not None:
             try:
-                main_loop.quit()
+                # In the loop itself: a quit() just before run() would be lost.
+                GLib.idle_add(main_loop.quit, priority=SIGNAL_PRIORITY)
             except Exception:
                 LOG.exception("Failed to stop the DialPad D-Bus main loop")
 
@@ -469,6 +468,19 @@ class DialPadDBusService:
 
         GLib.idle_add(emit, priority=SIGNAL_PRIORITY)
 
+    def _run(self) -> None:
+        """Serve until stop(). A bus that is not there yet or went away, or a name
+        still taken, is tried again."""
+        while True:
+            self._run_main_loop()
+            with self._lock:
+                if self._stop_requested:
+                    return
+                self._main_loop = pause = GLib.MainLoop()
+            # A loop and no sleep: the signals of logind and UPower arrive in it.
+            GLib.timeout_add(int(_RETRY_SECONDS * 1000), pause.quit)
+            pause.run()
+
     def _run_main_loop(self) -> None:
         connection: Gio.DBusConnection | None = None
         registration_id = 0
@@ -514,12 +526,18 @@ class DialPadDBusService:
                     self._connection = connection
                     self._main_loop = main_loop
                     self._started = True
+                    if self._problem:
+                        LOG.info("The DialPad D-Bus service runs now")
+                    self._problem = ""
                 self._startup_complete.set()
 
             if should_run:
                 main_loop.run()
-        except Exception:
-            LOG.exception("DialPad D-Bus service is unavailable")
+        except Exception as error:
+            # Once, not at every attempt.
+            if str(error) != self._problem:
+                self._problem = str(error)
+                LOG.exception("DialPad D-Bus service is unavailable, trying again every %d s", _RETRY_SECONDS)
         finally:
             with self._lock:
                 if self._thread is threading.current_thread():
@@ -542,10 +560,7 @@ class DialPadDBusService:
                     except Exception:
                         LOG.exception("Failed to close the DialPad D-Bus connection")
 
-            with self._lock:
-                if self._thread is threading.current_thread():
-                    self._thread = None
-                self._startup_complete.set()
+            self._startup_complete.set()
 
     @staticmethod
     def _on_connection_closed(

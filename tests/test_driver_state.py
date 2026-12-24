@@ -16,7 +16,7 @@ from config.presets import brightness, mute, tracks, vertical_scroll, volume, zo
 from config.schema import DialPadConfig, Profile, Segment  # noqa: E402
 from desktop.active_window import WindowInfo  # noqa: E402
 from driver import (  # noqa: E402
-    actions, config_sync, dial, loops, profile, publish, remote, updates, virtual_device, window,
+    actions, config_sync, dial, loops, pointer_hold, profile, publish, remote, updates, virtual_device, window,
 )
 from driver.state import state  # noqa: E402
 from tests.driver_case import DialCase, set_state  # noqa: E402
@@ -483,6 +483,106 @@ class TouchTest(TouchCase):
         self.touch(*[(950, 50)] * 6, None)
         self.assertEqual(self.toggled, [True])
         self.assertIn({"touching": True}, self.sent)
+
+
+class TouchOwnerTest(TouchCase):
+    """Which touches are the dial's: decided where and when they start."""
+
+    def setUp(self):
+        super().setUp()
+        self.pointer = []
+        self.replace(pointer_hold, hold=lambda: self.pointer.append("off"), release=lambda: self.pointer.append("on"))
+
+    def at_frame(self, number, job):
+        """Run ``job`` when the loop applies updates for the ``number``th time (from 0): once
+        at the start of every frame, once more at the end of a touch."""
+        apply, seen = updates.process_pending_driver_updates, []
+
+        def process(**kwargs):
+            if len(seen) == number:
+                job()
+            seen.append(number)
+            apply(**kwargs)
+        self.replace(updates, process_pending_driver_updates=process)
+
+    def raw(self, *frames):
+        """Frames of (code, value) events."""
+        self.frames += [[*(InputEvent(*event) for event in frame), InputEvent(EV_SYN.SYN_REPORT, 0)] for frame in frames]
+        state.stop_threads = False
+        loops.listen_touchpad_events()
+
+    def test_a_pointer_stroke_into_the_ring_chooses_nothing(self):
+        self.touch((800, 300), (650, 250), (600, 200), None)
+        self.assertEqual((state.title, state.center_activated, self.pointer), (None, False, []))
+        self.assertNotIn({"touching": True}, self.sent)
+        self.touch((600, 200), (605, 205), None)
+        self.assertEqual((state.title, self.pointer), ("Zoom", ["off", "on"]))
+
+    def test_the_same_column_as_the_touch_before_still_starts_outside(self):
+        # The kernel leaves out a value that is the same as in the slot's last touch.
+        self.raw(
+            [(EV_ABS.ABS_MT_TRACKING_ID, 1), (EV_ABS.ABS_MT_POSITION_X, 600), (EV_ABS.ABS_MT_POSITION_Y, 580)],
+            [(EV_ABS.ABS_MT_TRACKING_ID, -1)],
+            [(EV_ABS.ABS_MT_TRACKING_ID, 2)],
+            [(EV_ABS.ABS_MT_POSITION_Y, 200)],
+            [(EV_ABS.ABS_MT_POSITION_X, 601)],
+            [(EV_ABS.ABS_MT_TRACKING_ID, -1)],
+        )
+        self.assertEqual((state.center_activated, self.pointer), (False, []))
+
+    def test_a_palm_chooses_nothing(self):
+        def down(finger, x, y):
+            return [(EV_ABS.ABS_MT_TRACKING_ID, finger), (EV_ABS.ABS_MT_TOOL_TYPE, 0),
+                    (EV_ABS.ABS_MT_POSITION_X, x), (EV_ABS.ABS_MT_POSITION_Y, y)]
+        lift = [(EV_ABS.ABS_MT_TRACKING_ID, -1)]
+        # A finger that is called a palm, and a finger again before it lifts.
+        palm = [[(EV_ABS.ABS_MT_TOOL_TYPE, 2)], [(EV_ABS.ABS_MT_TOOL_TYPE, 0)], lift]
+        self.raw(down(1, 600, 200), *palm)
+        self.assertEqual((state.title, state.center_activated, self.pointer), (None, False, ["off", "on"]))
+        self.assertEqual(self.sent[-1], {"touching": False})
+        # On the centre of a function, where a tap goes back to the menu.
+        self.raw(down(1, 600, 200), lift, down(2, 500, 300), *palm)
+        self.assertEqual((state.title, state.center_activated), ("Zoom", True))
+        self.assertIn({"input": "center", "value": 0, "title": "Zoom"}, self.sent)
+
+    def test_a_finger_that_is_down_when_the_dial_goes_on_stays_a_pointer(self):
+        for emulation in (False, True):
+            set_state(dialpad=False, emulation=emulation)
+            self.at_frame(1, lambda: set_state(dialpad=True))
+            self.touch((600, 200), (605, 205), None)
+            self.assertEqual((state.dialpad, state.title, state.center_activated), (True, None, False))
+            self.assertNotIn({"touching": True}, self.sent)
+
+    def test_the_corners_touch_goes_on_as_the_dial(self):
+        set_state(dialpad=False, activation_time=0.35)
+        self.replace(dial, toggle_top_right_icon=lambda _on: set_state(dialpad=True))
+        self.touch(*[(950, 50)] * 6, (600, 200), None)
+        self.assertEqual((state.title, self.pointer), ("Zoom", ["off", "on"]))
+
+    def test_a_calibration_takes_and_leaves_no_gesture_behind(self):
+        traced = []
+
+        def cancel():
+            traced.extend(state.calibration.points)
+            self.assertEqual(state.calibration.error, "")
+            state.pending_calibration = "cancel"
+        # The touch it interrupts ends in frame 1, so the updates of frame 5 are the seventh.
+        self.at_frame(1, lambda: set_state(pending_calibration="start"))
+        self.at_frame(6, cancel)
+        chosen = []
+        self.at_frame(9, lambda: chosen.append(state.title))
+        self.touch((600, 200), (605, 205), (610, 210), None, (600, 200), (600, 210), (600, 215), None, (600, 200), None)
+        self.assertEqual((traced, chosen), ([(600, 200)], [None]))
+        # The gesture, the calibration that takes over from it and gives the pointer back, the next gesture.
+        self.assertEqual(self.pointer, ["off", "off", "on", "off", "on"])
+        self.assertEqual(state.title, "Zoom")
+
+    def test_a_calibration_under_a_still_finger_chooses_nothing(self):
+        # No frame comes between its start and the lift.
+        self.at_frame(2, lambda: set_state(pending_calibration="start"))
+        self.touch((600, 200), (605, 205), None)
+        self.assertEqual((state.title, state.center_activated), (None, False))
+        self.assertIsNotNone(state.calibration)
 
 
 class PhysicalDialTest(MenuCase):

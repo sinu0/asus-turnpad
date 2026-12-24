@@ -274,31 +274,31 @@ def describe_button(button, use_label=True, titles=None):
     return f"{press} · Hold: {hold}" if button.press else f"Hold: {hold}"
 
 
-def global_buttons(config):
-    """The global map as the driver reads it (the defaults while none has an action;
-    label-only entries, names for the screen, are laid over either)."""
-    return spacemouse_buttons_for(config)
+def global_buttons(config, device=""):
+    """The global map as the driver reads it (the defaults of the ``device`` while none
+    has an action; label-only entries, names for the screen, are laid over either)."""
+    return spacemouse_buttons_for(config, device)
 
 
-def editable_global(config):
-    """The global map for editing: the defaults are stored on the first edit so
-    they stay when one button changes."""
+def editable_global(config, device=""):
+    """The global map for editing: the defaults of the ``device`` are stored on the
+    first edit so they stay when one button changes."""
     stored = config.spacemouse.buttons
     if not any(button.press is not None or button.hold is not None for button in stored.values()):
-        config.spacemouse.buttons = merge_spacemouse_buttons(copy.deepcopy(default_spacemouse_buttons()), stored)
+        config.spacemouse.buttons = merge_spacemouse_buttons(copy.deepcopy(default_spacemouse_buttons(device)), stored)
     return config.spacemouse.buttons
 
 
-def binding(config, profile, index):
+def binding(config, profile, index, device=""):
     """(button, source) the driver runs for ``index`` under ``profile``: source is
     "profile", "global" or None (nothing bound)."""
     key = str(index)
-    button = global_buttons(config).get(key)
+    button = global_buttons(config, device).get(key)
     parent = getattr(profile, "parent", None)
     if parent is not None:
         # A profile's context (contexts.ContextScope): what it leaves alone is the
         # profile's binding, which in turn falls back to All applications.
-        button, _source = binding(config, parent, index)
+        button, _source = binding(config, parent, index, device)
         if key not in profile.spacemouse_buttons:
             return button, ("global" if button is not None else None)
     if profile is not None and key in profile.spacemouse_buttons:
@@ -336,10 +336,10 @@ def store_global(buttons, index, button):
     store(buttons, index, button)
 
 
-def reset_global_button(config, index):
+def reset_global_button(config, index, device=""):
     """Back to the default of one button (nothing when it has none)."""
-    buttons = editable_global(config)
-    default = default_spacemouse_buttons().get(str(index))
+    buttons = editable_global(config, device)
+    default = default_spacemouse_buttons(device).get(str(index))
     store_global(buttons, index, copy.deepcopy(default) if default is not None else SpaceMouseButton())
 
 

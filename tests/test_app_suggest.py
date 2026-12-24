@@ -267,6 +267,12 @@ class DriverSuggestionTest(DriverCase):
         state.gui_config = None
         window.window_was_changed("org.freecad.freecad.desktop")
         self.assertEqual(FakeThreading.started, [])
+        # A file with an error may have the profile.
+        state.gui_config = self.config
+        state.config_status["error"] = "unreadable value"
+        window.window_was_changed("org.kde.krita.desktop")
+        window.window_was_changed("org.freecad.freecad.desktop")
+        self.assertEqual(FakeThreading.started, [])
 
     def test_the_button_starts_the_settings_app_with_the_application(self):
         suggestion = app_suggest.Suggestion("FreeCAD", "org.freecad.FreeCAD.desktop", "freecad")

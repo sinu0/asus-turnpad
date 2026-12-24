@@ -2,13 +2,17 @@ name: Tests
 
 # A release runs these tests itself (release.yml), so a pushed tag starts them
 # only there. The jobs that install packages have long time limits: a slow
-# mirror has taken 20 minutes for what usually takes one.
+# mirror has taken 20 minutes for what usually takes one. Actions are pinned to
+# a commit: a tag of theirs can be moved.
 on:
   push:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
   workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   tests:
@@ -29,7 +33,7 @@ jobs:
             pyside6 qt6-svg python-xlib python-xkbcommon \
             adwaita-icon-theme adwaita-fonts noto-fonts
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Unit tests
         run: python3 -m unittest discover -s tests -v
@@ -47,14 +51,15 @@ jobs:
 
       - name: Keep the rendered pictures
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rendered-pictures
           path: rendered/
           if-no-files-found: ignore
 
-  # Builds the Arch package from this commit, installs it in a clean
-  # container, checks files and imports and removes it again.
+  # Builds the Arch packages (asus-turnpad-git and the release's recipe) from
+  # this commit, installs them in a clean container, checks files and imports
+  # and removes them again.
   arch-package:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -63,7 +68,7 @@ jobs:
       - name: Install git
         run: pacman -Syu --noconfirm --needed git
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -85,7 +90,7 @@ jobs:
       - name: Install git
         run: apt-get update && apt-get install -y git ca-certificates
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -99,7 +104,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -111,17 +116,22 @@ jobs:
           gh release download --repo "$GITHUB_REPOSITORY" --pattern '*.deb' --dir last-release
           sudo bash packaging/deb/test-update.sh "$GITHUB_WORKSPACE" last-release/*.deb
 
-  # The .rpm from this commit, the same way with dnf.
+  # The .rpm from this commit, the same way with dnf. The releases by number,
+  # the same as in release.yml: the release has a file for each.
   rpm-package:
-    name: .rpm on fedora:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["fedora:44", "fedora:45"]
+    name: .rpm on ${{ matrix.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    container: fedora:latest
+    container: ${{ matrix.image }}
     steps:
       - name: Install git
         run: dnf -y -q install git
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -140,7 +150,7 @@ jobs:
     timeout-minutes: 45
     container: ${{ matrix.image }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install, check and uninstall
         run: bash tests/install_in_container.sh "$GITHUB_WORKSPACE"
@@ -154,7 +164,7 @@ jobs:
     timeout-minutes: 45
     container: archlinux:latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: sway, scale 1
         run: bash tests/layer_shell_in_container.sh "$GITHUB_WORKSPACE" sway /tmp/ls/sway-1
@@ -171,10 +181,38 @@ jobs:
 
       - name: Keep the screenshots
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: layer-shell-dial
           path: /tmp/ls/
+          if-no-files-found: ignore
+
+  # The GNOME extension in a real, headless GNOME Shell of each supported
+  # version (tests/gnome_shell_in_container.sh); 47 only by hand, its image
+  # (fedora:41) gets no updates any more.
+  gnome-shell-dial:
+    strategy:
+      fail-fast: false
+      matrix:
+        # GNOME 46, 48, 49, 50 and the newest
+        image: ["ubuntu:24.04", "debian:trixie", "fedora:43", "ubuntu:26.04", "archlinux:latest"]
+    name: GNOME extension on ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show, lock, switch off, stop the driver
+        run: bash tests/gnome_shell_in_container.sh "$GITHUB_WORKSPACE" /tmp/gnome-shell
+
+      # Named by number: artifacts refuse the colon of an image name.
+      - name: Keep the pictures and the log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gnome-shell-dial-${{ strategy.job-index }}
+          path: /tmp/gnome-shell/
           if-no-files-found: ignore
 
   # Static checks (settings: pyproject.toml, .shellcheckrc).
@@ -184,9 +222,9 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install packages
-        run: pacman -Syu --noconfirm --needed git ruff mypy shellcheck
+        run: pacman -Syu --noconfirm --needed git ruff mypy shellcheck appstream
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: ruff
         run: ruff check --output-format github .
@@ -201,6 +239,11 @@ jobs:
           shellcheck *.sh tests/*.sh packaging/*.sh packaging/*/*.sh packaging/asus-turnpad-setup \
             packaging/deb/debian/postinst packaging/deb/debian/prerm packaging/deb/debian/postrm
 
+      # Without the network: the screenshots of a new version are not on GitHub yet.
+      - name: appstreamcli
+        if: success() || failure()
+        run: appstreamcli validate --no-net --explain packaging/*.metainfo.xml
+
   # Every page and dialog of the settings app on the oldest GTK and
   # Libadwaita it supports (4.14, 1.5); the job "tests" has the newest.
   settings-app:
@@ -209,7 +252,7 @@ jobs:
     timeout-minutes: 45
     container: ubuntu:24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Open every page and dialog
         run: bash tests/settings_in_container.sh "$GITHUB_WORKSPACE"

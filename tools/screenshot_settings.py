@@ -10,9 +10,13 @@ are shown. Run directly, the window briefly appears on screen;
 tools/update_previews.py runs it in a headless mutter instead.
 """
 
+import os
 import sys
 import traceback
 from pathlib import Path
+
+# "1.00" in the pictures, whatever the language of this computer; before GTK starts.
+os.environ["LC_ALL"] = "C.UTF-8"
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -205,6 +209,7 @@ def steps(app):
     yield
     app._show_function_library(krita)
     yield
+    yield  # its first drawing can take as long as the animation
     yield from capture(window, "settings-library")
 
     close_dialogs(app)

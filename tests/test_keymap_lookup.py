@@ -86,6 +86,30 @@ class KeymapEventTest(DriverTestCase):
             os.fstat(fd)
 
 
+class SeatTest(DriverTestCase):
+    def test_only_a_seat_with_a_keyboard_is_asked_for_it(self):
+        # GNOME's mutter crashes otherwise. A keyboard that is plugged in again is a new one.
+        class Seat:
+            capability = SimpleNamespace(keyboard=2)
+
+            def __init__(self):
+                self.dispatcher, self.keyboards = {}, []
+
+            def get_keyboard(self):
+                self.keyboards.append(SimpleNamespace(dispatcher={}))
+                return self.keyboards[-1]
+
+        seat = Seat()
+        with mock.patch.object(keymap, "WlSeat", Seat, create=True):
+            keymap.wl_registry_handler(SimpleNamespace(bind=lambda *_args: seat), 1, "wl_seat", 7)
+            counts = []
+            for capabilities in (1, 3, 3, 1, 3):
+                seat.dispatcher["capabilities"](seat, capabilities)
+                counts.append(len(seat.keyboards))
+        self.assertEqual(counts, [0, 1, 1, 1, 2])
+        self.assertIs(seat.keyboards[-1].dispatcher["keymap"], keymap.wl_keyboard_keymap_handler)
+
+
 class KeymapLossTest(DriverTestCase):
     def test_a_lost_display_ends_the_driver_through_its_cleanup(self):
         class Display:

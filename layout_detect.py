@@ -2,8 +2,8 @@
 
 Packages cannot ask which laptop they run on, so their service starts the
 driver with the layout ``auto``. The answer comes from the same table the
-installer uses (``laptop_touchpad_dialpad_layouts.csv``): first the laptop's
-product name, then the touchpad's vendor and product id. Unknown laptops get
+installer uses (``laptop_touchpad_dialpad_layouts.csv``), by the touchpad's
+vendor and product id and the laptop's product name. Unknown laptops get
 ``FALLBACK`` and are measured with the guided calibration.
 """
 
@@ -14,6 +14,8 @@ from pathlib import Path
 AUTO = "auto"
 FALLBACK = "proartp16"
 TABLE = Path(__file__).resolve().parent / "laptop_touchpad_dialpad_layouts.csv"
+LAYOUTS = TABLE.parent / "layouts"
+DMI = Path("/sys/devices/virtual/dmi/id")
 
 
 def choose_layout(rows, product_name, touchpads, available):
@@ -21,8 +23,10 @@ def choose_layout(rows, product_name, touchpads, available):
 
     ``rows`` are dicts with the CSV columns, ``touchpads`` (vendor, product)
     hex pairs of the touchpads present, ``available`` the layout names that
-    exist. Among several matching rows the one reported most often wins.
-    Returns ``None`` when nothing matches.
+    exist. The touchpad decides, because one laptop comes with different ones;
+    where laptops share a touchpad, the row of this laptop. The name alone is
+    for touchpads the table does not know. Among several matching rows the one
+    reported most often wins. Returns ``None`` when nothing matches.
     """
     def best(matching):
         matching = [row for row in matching if row.get("Base layout") in available]
@@ -31,14 +35,10 @@ def choose_layout(rows, product_name, touchpads, available):
         return max(matching, key=lambda row: int(row.get("Event count") or 0))["Base layout"]
 
     product_name = (product_name or "").strip()
-    by_name = best(row for row in rows if product_name and row.get("Laptop", "").strip() == product_name)
-    if by_name:
-        return by_name
     ids = {(vendor.lower(), product.lower()) for vendor, product in touchpads}
-    return best(
-        row for row in rows
-        if (row.get("Vendor ID", "").lower(), row.get("Product ID", "").lower()) in ids
-    )
+    by_name = [row for row in rows if product_name and row.get("Laptop", "").strip() == product_name]
+    by_touchpad = [row for row in rows if (row.get("Vendor ID", "").lower(), row.get("Product ID", "").lower()) in ids]
+    return best(row for row in by_touchpad if row in by_name) or best(by_touchpad) or best(by_name)
 
 
 def is_touchpad(name):
@@ -62,6 +62,19 @@ def touchpad_ids(devices_text):
     return ids
 
 
+def _read(path):
+    try:
+        return Path(path).read_text(errors="ignore")
+    except OSError:
+        return ""
+
+
+def may_have_dialpad():
+    """Whether a touchpad named like ASUS's can have a printed dial here: other
+    makes have touchpads of the same names (ELAN)."""
+    return "asus" in _read(DMI / "sys_vendor").lower() or find_layout(LAYOUTS) is not None
+
+
 def detect_layout(layouts_dir):
     """The layout for this laptop, or FALLBACK."""
     return find_layout(layouts_dir) or FALLBACK
@@ -70,13 +83,6 @@ def detect_layout(layouts_dir):
 def find_layout(layouts_dir):
     """The layout the table lists for this laptop, or ``None``."""
     available = {path.stem for path in Path(layouts_dir).glob("*.py") if not path.stem.startswith("_")}
-
-    def read(path):
-        try:
-            return Path(path).read_text(errors="ignore")
-        except OSError:
-            return ""
-
     try:
         with open(TABLE, newline="") as table:
             rows = list(csv.DictReader(table))
@@ -84,12 +90,12 @@ def find_layout(layouts_dir):
         rows = []
     return choose_layout(
         rows,
-        read("/sys/devices/virtual/dmi/id/product_name"),
-        touchpad_ids(read("/proc/bus/input/devices")),
+        _read(DMI / "product_name"),
+        touchpad_ids(_read("/proc/bus/input/devices")),
         available,
     )
 
 
 if __name__ == "__main__":
     # Used by install_layout_auto_suggestion.sh; prints nothing when unknown.
-    print(find_layout(Path(__file__).resolve().parent / "layouts") or "")
+    print(find_layout(LAYOUTS) or "")

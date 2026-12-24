@@ -6,7 +6,9 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config.presets import profile_for_pack, pack_for_app  # noqa: E402
-from config.profile_share import ProfileTextError, ai_prompt, profile_json, profiles_from_text  # noqa: E402
+from config.profile_share import (  # noqa: E402
+    ProfileTextError, ai_prompt, character_keys, named_by_character, profile_json, profiles_from_text, profiles_json,
+)
 from config.schema import MacroStep, Profile, Segment, StepType, _encoder, shell_commands  # noqa: E402
 
 # An assistant's answer to ai_prompt() for "Files (Nautilus): zoom, back/forward
@@ -109,10 +111,39 @@ class ProfileShareTest(unittest.TestCase):
         text = json.dumps({"dialpad_profiles": 1, "profiles": [_encoder(item) for item in profiles]})
         self.assertEqual([profile.name for profile in profiles_from_text(text)], ["A", "B"])
 
+    def test_says_what_the_letters_of_its_keys_are(self):
+        steps = [MacroStep(StepType.KEYSTROKE, keys=["KEY_LEFTCTRL", "KEY_Z"])]
+        profile = Profile(name="Undo", segments=[Segment(title="Undo", macro_cw=steps)])
+        for by_character in (True, False):
+            for text in (profile_json(profile, by_character), profiles_json([profile, profile], by_character)):
+                self.assertIs(named_by_character(text), by_character)
+                self.assertEqual(profiles_from_text(text)[0].segments[0].macro_cw[0].keys, steps[0].keys)
+        # An assistant's answer and what was shared before the word existed.
+        for text in (ai_prompt(profile), '{"dialpad_profiles": 1, "profiles": []}', "[{}]"):
+            self.assertTrue(named_by_character(text))
+        self.assertFalse(named_by_character('{"version": 2, "profiles": []}'))
+        self.assertEqual(character_keys([profile]), ["KEY_Z"])
+
+    def test_refuses_a_newer_format(self):
+        profiles = json.loads(profile_json(Profile(name="A")))
+        for newer in ({"dialpad_profiles": 2}, {"version": 99}, {"turnpad_settings": 2}):
+            with self.subTest(newer=newer), self.assertRaisesRegex(ProfileTextError, "newer version of Turnpad"):
+                profiles_from_text(json.dumps({**profiles, **newer}))
+
+    def test_reads_what_people_and_assistants_write(self):
+        text = '{"name": "Cut \\ud83d", "segments": [{"title": "Zoom", "threshold": 45, "macro_cw": ' \
+               '[{"type": "keystroke", "keys": ["Ctrl", "+"]}, {"type": "keystroke", "keys": ["+", "Ctrl"]}], ' \
+               '"with_modifier": {"Ctrl": {"threshold": 90}}}]}'
+        (profile,) = profiles_from_text(text)
+        (zoom,) = profile.segments
+        self.assertEqual((profile.name, zoom.treshold, zoom.with_modifier["Ctrl"].treshold), ("Cut ?", 45, 90))
+        self.assertEqual([step.keys for step in zoom.macro_cw], [["KEY_LEFTCTRL", "KEY_EQUAL"]] * 2)
+        self.assertIn('"treshold": 45', profile_json(profile))
+
     def test_explains_what_is_wrong(self):
         cases = {
-            "no json here": "No JSON found",
-            '{"name": "X"}': "no \"segments\"",
+            "no json here": "No profile found",
+            '{"name": "X"}': "its \"segments\" list is missing",
             '{"segments": [{"macro_cw": []}]}': "has no \"title\"",
             '{"segments": [{"title": "T", "macro_cw": [{"type": "press"}]}]}': "unknown step type",
             '{"segments": [{"title": "T", "macro_cw": [{"type": "keystroke", "keys": ["Hyper", "Q"]}]}]}':

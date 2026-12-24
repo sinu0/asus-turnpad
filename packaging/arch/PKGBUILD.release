@@ -1,0 +1,50 @@
+# Maintainer: Mariusz Pacek (sinu0) <https://github.com/sinu0>
+#
+# Builds a release of Turnpad, the tag v$pkgver on GitHub:
+#   bash packaging/arch/build.sh --release    (makepkg -si outside the clone)
+# then, as your user: asus-turnpad-setup
+#
+# Everything but the name, the version and the source is the same as in
+# PKGBUILD (tests/test_install.py). A release sets pkgver: release.sh check.
+
+pkgname=asus-turnpad
+_pkgname=asus-turnpad
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Dial for ASUS DialPads, any touchpad, a mouse or a 3Dconnexion SpaceMouse: radial menu, per-app profiles, on-screen dial for GNOME and layer-shell compositors (based on asus-dialpad-driver)"
+arch=('any')
+url="https://github.com/sinu0/asus-turnpad"
+# GPL-3.0-or-later: the Blender add-on.
+license=('GPL-2.0-only' 'GPL-3.0-or-later')
+depends=(
+    'python'
+    'python-libevdev'
+    'python-gobject'
+    'python-cairo'
+    'gtk4'
+    'libadwaita'
+    'librsvg'
+    'libxkbcommon'
+    'i2c-tools'
+)
+optdepends=(
+    'gnome-shell: on-screen dial (GNOME Shell 46 or newer)'
+    'gtk4-layer-shell: on-screen dial on KDE Plasma 6, Hyprland, sway, niri, COSMIC'
+    'python-pywayland: keyboard layout straight from the Wayland compositor'
+    'python-systemd: logs in the journal'
+    'brightnessctl: shows the brightness in per cent on the dial'
+    'python-pyusb: screen of a 3Dconnexion SpacePilot Pro'
+    'python-xlib: X11 sessions'
+    'python-xcffib: X11 sessions'
+)
+makedepends=('git')
+conflicts=("$_pkgname-git")
+install="$_pkgname.install"
+source=("$_pkgname::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+package() {
+    cd "$_pkgname"
+    # The file list is shared with the .deb and .rpm packages.
+    bash packaging/install-files.sh "$pkgdir"
+}

@@ -21,7 +21,7 @@ Two dials look and behave alike: the GNOME Shell extension (`gnome/extension/`, 
 - `dial.js` holds all painting and imports only cairo, Gio, GLib, Pango and PangoCairo, so it also runs in plain gjs (`tools/render_overlay_preview.js`). `painter.py` needs no widget toolkit and no display; icons come through a callback, `overlay/gtk_icons.py` for GTK.
 - Three layers: background, content, finger dot. Each repaints only when its look changes. `content_key()` also covers the icons, unlike `contentKey()`, because Python paints them into the content.
 - Texts are laid out with Pango in a context of their own (not made from the Cairo context), so missing letters come from other fonts. They grow with the desktop's text size up to `TEXT_SCALE_MAX`, shrink to `TEXT_FIT_MIN` to fit and end in an ellipsis; never cut by character count. A view has `textScale`, the desktop's text scaling factor.
-- Picture files go through `overlay/pictures.py`: `load_png()` refuses more than `IMAGE_PIXELS_MAX` pixels, `load_icon()` recolours an SVG and keeps a PNG's own colours. `screen/` uses it too.
+- Picture files go through `overlay/pictures.py`: `load_png()` refuses more than `IMAGE_PIXELS_MAX` pixels, `load_icon()` paints a symbolic SVG (`-symbolic.svg`) in the dial's colour and any other icon in its own, as GNOME Shell does. `screen/` uses it too.
 - `_Layer` in `overlay/frontend.py` paints with a scaled Cairo context and sets the surface's device scale only afterwards. After a change of the painter also run `tests/layer_shell_in_container.sh` at scale 2.
 
 ## Look and place
@@ -36,7 +36,7 @@ Two dials look and behave alike: the GNOME Shell extension (`gnome/extension/`, 
 
 ## The GNOME extension
 
-`asus-turnpad@sinu0.github.io`, GNOME Shell 45–51. `extension.js` owns actors, D-Bus and config watching, `layers.js` the three layers.
+`asus-turnpad@sinu0.github.io`, GNOME Shell 46–51. `extension.js` owns actors, D-Bus and config watching, `layers.js` the three layers.
 
 - GNOME Shell does not load extension code again on disable and enable: log out and in after a change. `gnome-extensions enable` reports ERROR until the Shell has loaded the extension once.
 - Errors: `gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Extensions.GetExtensionErrors 'asus-turnpad@sinu0.github.io'`

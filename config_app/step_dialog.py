@@ -7,6 +7,7 @@ from gi.repository import Adw, GLib, Gtk
 from config.schema import MacroStep, StepType
 from config_app.editor_dialog import EditorDialog
 from config_app.shortcut_editor import ShortcutEditor
+from config_app.widgets import _spin_row
 
 ACTION_TYPES = (
     ("Keyboard shortcut", StepType.KEYSTROKE),
@@ -66,6 +67,7 @@ class StepDialog(EditorDialog):
         self.page.add(self._command_group())
         self.page.add(self._delay_group())
         self._show_fields()
+        self.type_row.connect("map", lambda row: row.grab_focus())
 
     # --- layout -------------------------------------------------------------------------
 
@@ -99,20 +101,20 @@ class StepDialog(EditorDialog):
     def _amount_group(self, field):
         """Direction and amount of a volume, brightness or scroll action."""
         step = self.step
+        self.field = field
         self.amount_group = group = Adw.PreferencesGroup(title="Direction")
         self.direction_names = Gtk.StringList.new(["Up", "Down"])
         self.direction_row = Adw.ComboRow(title="Direction", model=self.direction_names)
         down = field == "macro_ccw" if step.direction is None else step.direction in ("down", "counterclockwise", "left")
         self.direction_row.set_selected(1 if down else 0)
         group.add(self.direction_row)
-        self.amount_row = Adw.SpinRow.new_with_range(1, 2000, 1)
-        self.amount_row.set_title("Amount")
         usual = SCROLL_NOTCH if step.type is StepType.SCROLL else 1
-        self.amount_row.set_value(step.value if isinstance(step.value, int) and step.value > 0 else usual)
+        self.amount_row = _spin_row(
+            "Amount", None, step.value if isinstance(step.value, int) and step.value > 0 else usual, 1, 2000, 1, 0)
         group.add(self.amount_row)
         self.axis_row = Adw.ComboRow(title="Scroll axis", model=Gtk.StringList.new(["Vertical", "Horizontal"]))
         self.axis_row.set_selected(1 if step.axis == "horizontal" else 0)
-        self.axis_row.connect("notify::selected", lambda *_args: self._show_fields())
+        self.axis_row.connect("notify::selected", lambda *_args: self._axis_changed())
         group.add(self.axis_row)
         self.held_row = Adw.ActionRow(title="Hold while scrolling", subtitle="Ctrl turns scrolling into zoom in most apps")
         self.held_buttons = {}
@@ -139,10 +141,7 @@ class StepDialog(EditorDialog):
 
     def _delay_group(self):
         self.delay_group = Adw.PreferencesGroup(title="Wait")
-        self.delay_row = Adw.SpinRow.new_with_range(0, 10, 0.05)
-        self.delay_row.set_title("Seconds")
-        self.delay_row.set_digits(2)
-        self.delay_row.set_value(self.step.duration or 0.1)
+        self.delay_row = _spin_row("Seconds", None, self.step.duration or 0.1, 0, 10, 0.05, 2)
         self.delay_group.add(self.delay_row)
         return self.delay_group
 
@@ -151,8 +150,17 @@ class StepDialog(EditorDialog):
     def _type_chosen(self):
         previous, self.type = self.type, self.types[self.type_row.get_selected()][1]
         # One row holds scroll units and how often a key is pressed.
-        if (previous is StepType.SCROLL) != (self.type is StepType.SCROLL):
-            self.amount_row.set_value(SCROLL_NOTCH if self.type is StepType.SCROLL else 1)
+        scroll = self.type is StepType.SCROLL
+        if (previous is StepType.SCROLL) != scroll:
+            self.amount_row.set_value(SCROLL_NOTCH if scroll else 1)
+            # Clockwise is louder and brighter, but further down a page (presets.vertical_scroll()).
+            vertical = scroll and self.axis_row.get_selected() == 0
+            self.direction_row.set_selected(int((self.field == "macro_ccw") != vertical))
+        self._show_fields()
+
+    def _axis_changed(self):
+        # Down the page becomes right and up becomes left.
+        self.direction_row.set_selected(1 - self.direction_row.get_selected())
         self._show_fields()
 
     def _show_fields(self):

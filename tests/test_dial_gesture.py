@@ -230,6 +230,23 @@ class DialTouchSelectionTest(unittest.TestCase):
         }
         self.assertIsNone(select_dial_touch(slots, None, self.inside))
 
+    def test_a_touch_that_becomes_a_palm_is_never_the_dials_again(self):
+        from dial_gesture import MT_TOOL_PALM, select_dial_touch
+
+        slots = {0: {"tracking_id": 3, "x": 500, "y": 500, "tool": 0}}
+        self.assertEqual(select_dial_touch(slots, None, self.inside), (3, 500, 500))
+        for tool in (MT_TOOL_PALM, 0):
+            slots[0]["tool"] = tool
+            self.assertIsNone(select_dial_touch(slots, 3, self.inside))
+
+    def test_where_a_touch_starts_decides(self):
+        from dial_gesture import select_dial_touch
+
+        slots = {0: {"tracking_id": 3, "x": 3500, "y": 500}}
+        self.assertIsNone(select_dial_touch(slots, None, self.inside))
+        slots[0]["x"] = 500  # a pointer stroke that comes into the ring
+        self.assertIsNone(select_dial_touch(slots, None, self.inside))
+
     def test_newest_claimed_touch_wins(self):
         from dial_gesture import select_dial_touch
 

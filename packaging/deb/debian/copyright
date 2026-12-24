@@ -8,6 +8,13 @@ License: GPL-2.0-only
  On Debian systems, the complete text of the GNU General Public License
  version 2 can be found in /usr/share/common-licenses/GPL-2.
 
+Files: integrations/blender/turnpad/*
+Copyright: Mariusz Pacek
+License: GPL-3.0-or-later
+ The Blender add-on, a program of its own that talks to the driver through a
+ socket. On Debian systems, the complete text of the GNU General Public
+ License version 3 can be found in /usr/share/common-licenses/GPL-3.
+
 Files: examples/skins/gertie.png
 Copyright: none (public domain)
 License: public-domain

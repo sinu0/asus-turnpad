@@ -8,11 +8,12 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH
 from config.migrate import layout_geometry
+from config_app.app_part import AppPart
 from config_app.hardware import PROJECT_ROOT
 from config_app.widgets import _spin_row
 
 
-class CalibrationPage:
+class CalibrationPage(AppPart):
     """Mixin of the settings app's Application (main.py), which holds the state."""
 
     def _build_calibration_page(self):
@@ -105,7 +106,8 @@ class CalibrationPage:
         reset = Adw.PreferencesGroup()
         reset_row = Adw.ActionRow(
             title="Reset geometry",
-            subtitle="Ring, centre button and corner icon as the driver's layout file defines them",
+            subtitle="Ring, centre button and corner icon as measured on this laptop model" if self._found.layout
+            else "This laptop is not in the list of known ones: back to the values of another model",
         )
         reset_row.add_prefix(Gtk.Image.new_from_icon_name("edit-undo-symbolic"))
         reset_button = Gtk.Button(label="Reset")
@@ -127,6 +129,18 @@ class CalibrationPage:
         if self._calibration_preview is not None:
             self._calibration_preview.queue_draw()
         self._schedule_save()
+
+    def _adopt_layout(self):
+        """Show the ring the driver uses. It does not take the saved one while that is only
+        the default of another layout (driver/config_sync.py), as after an update that
+        lists this laptop with a new layout. The next save keeps it."""
+        config, layouts = self.config, PROJECT_ROOT / "layouts"
+        if not self._found.layout or config.device_name in ("", self._found.layout) \
+                or config.geometry != layout_geometry(config.device_name, layouts):
+            return
+        layout = self._detect_layout()
+        config.geometry = layout_geometry(layout, layouts) or config.geometry
+        config.device_name = layout
 
     def _reset_geometry(self):
         layout = self._detect_layout()
@@ -157,8 +171,9 @@ class CalibrationPage:
             except (GLib.Error, RuntimeError):
                 accepted = False
             if not accepted:
-                self._calibration_row.set_title("Driver not reachable")
-                self._calibration_row.set_subtitle("Calibration needs the running driver (D-Bus)")
+                self._calibration_row.set_title("The driver does not answer")
+                self._calibration_row.set_subtitle(
+                    "Calibration needs it. When it is not running, a message at the top of the window says what to do")
 
         self._calibration_points = []
         self._call_driver("StartCalibration", callback=started)

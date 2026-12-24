@@ -5,6 +5,7 @@ from gi.repository import Adw, GLib, Gtk
 
 from config.labels import describe_step, format_keys
 from config.schema import StepType
+from config_app.app_part import AppPart
 from config_app.function_editor import FunctionEditor
 from config_app.function_library import FunctionLibrary
 from config_app.recorder_dialog import MacroRecorderDialog
@@ -12,7 +13,7 @@ from config_app.step_dialog import StepDialog
 from config_app.widgets import _icon_button
 
 
-class FunctionDialogs:
+class FunctionDialogs(AppPart):
     """Mixin of the settings app's Application (main.py), which holds the state."""
 
     def _show_function_library(self, profile, group=None, on_added=None):

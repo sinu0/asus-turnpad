@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What GNOME Software and KDE Discover show about Turnpad. No list of
+     releases: CHANGELOG.md has it. Checked by the job "lint" (tests.yml). -->
+<component type="desktop-application">
+  <id>io.github.sinu0.AsusTurnpad</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0-only AND GPL-3.0-or-later</project_license>
+  <name>Turnpad</name>
+  <summary>Dial for ASUS DialPads, any touchpad, a mouse or a 3Dconnexion SpaceMouse</summary>
+  <developer id="io.github.sinu0">
+    <name>Mariusz Pacek</name>
+  </developer>
+  <description>
+    <p>
+      Turnpad turns the DialPad of ASUS laptops, any other touchpad, a mouse with a wheel or a 3Dconnexion SpaceMouse
+      into a dial with a menu of functions on the screen.
+    </p>
+    <ul>
+      <li>Turn the dial to change the volume, the brightness, the zoom or the size of a brush, or to undo step by step</li>
+      <li>Every application can have a dial of its own, with ready ones for many programs</li>
+      <li>The dial on the screen works on GNOME, KDE Plasma 6, COSMIC, sway, Hyprland and niri, and has skins</li>
+    </ul>
+    <p>
+      After installing, run asus-turnpad-setup once in a terminal and restart the computer. It adds you to the group
+      input: every program you run can then read all keyboards.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.sinu0.AsusTurnpad.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The dial on the screen</caption>
+      <image>https://raw.githubusercontent.com/sinu0/asus-turnpad/master/preview/overlay-states.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The functions of the dial</caption>
+      <image>https://raw.githubusercontent.com/sinu0/asus-turnpad/master/preview/settings-dial-controls.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Profiles for applications</caption>
+      <image>https://raw.githubusercontent.com/sinu0/asus-turnpad/master/preview/settings-profiles.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Buttons of a SpaceMouse</caption>
+      <image>https://raw.githubusercontent.com/sinu0/asus-turnpad/master/preview/settings-spacemouse.png</image>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/sinu0/asus-turnpad</url>
+  <url type="bugtracker">https://github.com/sinu0/asus-turnpad/issues</url>
+  <url type="help">https://github.com/sinu0/asus-turnpad/blob/master/INSTALL.md</url>
+  <url type="vcs-browser">https://github.com/sinu0/asus-turnpad</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>asus-turnpad</binary>
+  </provides>
+</component>

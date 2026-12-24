@@ -7,10 +7,12 @@ from __future__ import annotations
 import json
 import re
 
+from config.key_characters import CHARACTERS
 from config.labels import EVDEV_CODE_NAMES, parse_keys
 from config.schema import SPACEMOUSE_LAYER_MODES, SPACEMOUSE_LAYERS_MAX, SPACEMOUSE_MOTION_ACTIONS
 from config.schema import APP_COMMAND_MAX, CONTEXT_MODE_MAX, CONTEXT_NAME_MAX, CONTEXTS_MAX, context_title_error
 from config.schema import MACRO_FIELDS, MODIFIER_KEYS, SCREEN_PAGES, SCROLL_AXES, SPACEMOUSE_ACTION_TYPES, MacroStep, Profile, Segment, StepType, _decoder, _encoder, _text
+from config.schema import PROFILES_FORMAT, PROFILES_MARKER, SETTINGS_MARKER, newer_format, without_broken_text
 
 PROFILE_FORMAT = """A Turnpad profile is one JSON object:
 - "name": shown in the settings app.
@@ -68,8 +70,33 @@ def profile_data(profile: Profile) -> dict:
     return _with_key_names(_encoder(profile))
 
 
-def profile_json(profile: Profile) -> str:
-    return json.dumps(profile_data(profile), indent=2)
+def profiles_json(profiles: list[Profile], by_character: bool = True) -> str:
+    """What Export and Copy JSON write. ``by_character``: what a letter in "keys" is, as
+    DialPadConfig.shortcuts_by_character; True for keys that are the same both ways."""
+    return json.dumps({
+        PROFILES_MARKER: PROFILES_FORMAT, "shortcuts_by_character": by_character,
+        "profiles": [profile_data(profile) for profile in profiles],
+    }, indent=2)
+
+
+def profile_json(profile: Profile, by_character: bool = True) -> str:
+    return profiles_json([profile], by_character)
+
+
+def character_keys(profiles: list[Profile]) -> list[str]:
+    """The keys of ``profiles`` that are characters for one user and places for another."""
+    text = profiles_json(profiles)
+    return [name for name in CHARACTERS if f'"{name}"' in text]
+
+
+def named_by_character(text: str) -> bool:
+    """What a letter in "keys" is in a text profiles_from_text() can read. Without a word about
+    it, it is the character, as PROFILE_FORMAT tells assistants and the ready packs have it;
+    only in a whole config.json or export of settings it is the place, as when such a file is loaded."""
+    data = _first_json(text)
+    if not isinstance(data, dict):
+        return True
+    return data.get("shortcuts_by_character", not {"version", SETTINGS_MARKER} & data.keys()) is not False
 
 
 def ai_prompt(profile: Profile) -> str:
@@ -80,7 +107,7 @@ def ai_prompt(profile: Profile) -> str:
         + PROFILE_FORMAT
         + "\n\nUse the application's real default keyboard shortcuts. Reply with only the JSON "
         "object. Start from this profile and change it as I describe:\n\n"
-        + profile_json(profile)
+        + json.dumps(profile_data(profile), indent=2)
         + "\n\nMy idea: "
     )
 
@@ -97,7 +124,7 @@ def _first_json(text: str):
     first = None
     for match in re.finditer(r"[\[{]", text):
         try:
-            value, _end = json.JSONDecoder().raw_decode(text, match.start())
+            value = without_broken_text(json.JSONDecoder().raw_decode(text, match.start())[0])
         except (ValueError, RecursionError):
             continue
         if _looks_like_profiles(value):
@@ -105,14 +132,14 @@ def _first_json(text: str):
         if first is None and isinstance(value, dict):
             first = value
     if first is None:
-        raise ProfileTextError("No JSON found. Copy the assistant's whole answer.")
+        raise ProfileTextError("No profile found here. From an AI assistant, copy the whole answer.")
     return first
 
 
 def _keys(names, where: str) -> list[str]:
     if not isinstance(names, list) or not names:
         raise ProfileTextError(f"{where}: \"keys\" must be a list of key names.")
-    keys, unknown = parse_keys(" ".join(str(name) for name in names))
+    keys, unknown = parse_keys(" ".join("Plus" if name == "+" else str(name) for name in names))
     if unknown:
         raise ProfileTextError(f"{where}: unknown key {', '.join(unknown)}.")
     return keys
@@ -281,7 +308,7 @@ def _profile(data, number: int) -> Profile:
     if not isinstance(data, dict):
         raise ProfileTextError(f"{where} is not a JSON object.")
     if not isinstance(data.get("segments"), list):
-        raise ProfileTextError(f"{where} has no \"segments\" list.")
+        raise ProfileTextError(f"{where} has no functions: its \"segments\" list is missing.")
     data = {**data, "name": _text(data.get("name"), "").strip() or "Imported profile"}
     _check_functions(data["segments"], where)
     _check_spacemouse(data.get("spacemouse_buttons"), where)
@@ -367,6 +394,9 @@ def profiles_from_text(text: str) -> list[Profile]:
     """Read one profile, a list of them or an export file's content."""
     data = _first_json(text or "")
     if isinstance(data, dict) and "profiles" in data and "segments" not in data:
+        newer = newer_format(data)
+        if newer:
+            raise ProfileTextError(newer)
         data = data["profiles"]
     items = data if isinstance(data, list) else [data]
     if not items:

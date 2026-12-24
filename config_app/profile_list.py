@@ -66,6 +66,29 @@ def with_imported(profiles, imported, default=None):
     return with_default(result, default) if default is not None else result
 
 
+def without_change(profiles, before, after):
+    """``profiles`` with the change from ``before`` to ``after`` taken back; what was added
+    or removed since then stays so. The objects count: a copy of a profile is equal to it."""
+    def among(profile, items):
+        return any(item is profile for item in items)
+
+    kept = [profile for profile in before if among(profile, profiles) or not among(profile, after)]
+    return kept + [profile for profile in profiles if not among(profile, before) and not among(profile, after)]
+
+
+def letters_text(theirs, ours):
+    """What to know about the keys of ready or imported profiles, "" when nothing. ``theirs``: a
+    letter in them is that character, else its place on a keyboard; ``ours``: the same here."""
+    if theirs == ours:
+        return ""
+    if theirs:
+        return ("These shortcuts name keys by their character. Here “Letters follow the keyboard layout” "
+                "(Behaviour page) is off, so on your keyboard some of them press other keys: "
+                "switch it on, or correct them afterwards.")
+    return ("These shortcuts name keys by their place on the keyboard they were made with, which was not a US one. "
+            "Some of them may press other keys here: check them afterwards.")
+
+
 def import_text(profiles, imported):
     """What an import adds and replaces, one line per profile."""
     lines = []

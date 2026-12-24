@@ -3,22 +3,25 @@ export and import, and building a profile with an assistant."""
 
 import copy
 import itertools
-import json
 
 from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
-from config.presets import pack_for_app, profile_for_app, variant_summary
-from config.profile_share import ProfileTextError, profile_data, profile_json, profiles_from_text
+from config.presets import pack_for_app, profile_for_app, profile_for_pack, variant_summary
+from config.profile_share import (
+    ProfileTextError, character_keys, named_by_character, profile_json, profiles_from_text, profiles_json,
+)
 from config.profile_share import ai_prompt as profile_ai_prompt
 from config.schema import DARKTABLE_APP_ID, Profile, shell_commands
 from config_app import files
 from config_app import profile_list as pl
+from config_app.app_part import AppPart
 from config_app.commandline import resolve_app
 from config_app.contexts import scope_position
+from config_app.key_names import layout_key
 from config_app.widgets import _clear_children, _icon_button
 
 
-class ProfilesPage:
+class ProfilesPage(AppPart):
     """Mixin of the settings app's Application (main.py), which holds the state."""
 
     def _profile_summary(self, profile):
@@ -141,12 +144,13 @@ class ProfilesPage:
 
     def _replace_profiles(self, profiles, message):
         """Use another list of profiles; the toast offers the one before."""
-        previous = list(self.config.profiles)
-        self.config.profiles[:] = profiles
+        config, previous = self.config, list(self.config.profiles)
+        config.profiles[:] = profiles
         self._changed()
 
         def undo():
-            self.config.profiles[:] = previous
+            # Not self.config: other settings may have been imported since.
+            config.profiles[:] = pl.without_change(config.profiles, previous, profiles)
             self._changed()
 
         self._toast(message, undo=undo)
@@ -310,7 +314,7 @@ class ProfilesPage:
                 return
 
         def add(advanced):
-            profile = profile_for_app(name, app_id, advanced)
+            profile = profile_for_app(name, app_id, advanced, self._spacemouse_device())
             self.config.profiles.append(profile)
             self._select_profile(profile)
             self._schedule_save()
@@ -326,6 +330,7 @@ class ProfilesPage:
 
     def _choose_pack_variant(self, pack, name, chosen):
         """Ask for the basic or the advanced pre-programmed functions."""
+        letters = pl.letters_text(True, self._keys_are_characters([profile_for_pack(pack, True)]))
         dialog = Adw.AlertDialog(
             heading=f"Pre-programmed functions for {name}",
             body=(
@@ -333,6 +338,7 @@ class ProfilesPage:
                 f"Advanced: {variant_summary(pack, True)}, grouped by the stages of the work; "
                 "the dial keeps out of the way of the picture or timeline while you turn."
                 + (f"\n\n{pack.note}." if pack.note else "")
+                + (f"\n\n{letters}" if letters else "")
             ),
         )
         dialog.add_response("cancel", "Cancel")
@@ -349,11 +355,16 @@ class ProfilesPage:
         dialog.connect("response", respond)
         dialog.present(self._window)
 
+    def _keys_are_characters(self, profiles):
+        """Whether KEY_Z in ``profiles`` presses the key that types z here: the user wants it so,
+        or this keyboard has all their keys where a US one has them."""
+        return self.config.shortcuts_by_character or all(layout_key(name) == name for name in character_keys(profiles))
+
     def _export_profiles(self):
         profiles = self.config.profiles
-        data = {"dialpad_profiles": 1, "profiles": [profile_data(profile) for profile in profiles]}
         files.export_text(
-            self, "Export profiles", "turnpad-profiles.json", json.dumps(data, indent=2) + "\n",
+            self, "Export profiles", "turnpad-profiles.json",
+            profiles_json(profiles, self._keys_are_characters(profiles)) + "\n",
             f"Exported {pl.counted(len(profiles), 'profile')}",
         )
 
@@ -364,12 +375,18 @@ class ProfilesPage:
             except ValueError as error:
                 self._toast(f"Import failed: {error}")
             else:
-                self._offer_profiles(profiles)
+                self._offer_profiles(profiles, named_by_character(text))
 
         files.import_text(self, "Import profiles", use)
 
-    def _offer_profiles(self, profiles):
-        """Ask whether to add ``profiles`` and whether a default one becomes the active one."""
+    def _import_text(self, profiles, by_character, known=()):
+        """What ``profiles`` add and replace (of the ``known`` ones), and a word about their keys."""
+        letters = pl.letters_text(by_character, self._keys_are_characters(profiles))
+        return "\n\n".join(filter(None, (pl.import_text(known, profiles), letters)))
+
+    def _offer_profiles(self, profiles, by_character=True):
+        """Ask whether to add ``profiles`` and whether a default one becomes the active one.
+        ``by_character``: what their keys are (profile_share.named_by_character())."""
         responses = {"import": "Import"}
         default = next((profile for profile in profiles if profile.app_id is None and profile.active_segments()), None)
         if default is not None:
@@ -384,7 +401,7 @@ class ProfilesPage:
         self._confirm_profiles(
             profiles, add,
             heading=f"Import {pl.counted(len(profiles), 'profile')}?",
-            body=pl.import_text(self.config.profiles, profiles), responses=responses,
+            body=self._import_text(profiles, by_character, self.config.profiles), responses=responses,
         )
 
     def _confirm_profiles(
@@ -444,7 +461,7 @@ class ProfilesPage:
                    "edit-copy-symbolic",
                    lambda: copy(profile_ai_prompt(profile), "Prompt copied — paste it into your AI assistant"))
         action_row("Copy JSON", "Share this profile or keep a copy", "edit-copy-symbolic",
-                   lambda: copy(profile_json(profile), "Profile copied as JSON"))
+                   lambda: copy(profile_json(profile, self._keys_are_characters([profile])), "Profile copied as JSON"))
         action_row("Paste from AI", "Use a profile from the clipboard: the assistant's answer or copied JSON",
                    "edit-paste-symbolic", lambda: clipboard.read_text_async(
                        None, lambda source, result: self._paste_profiles(profile, source, result)))
@@ -462,8 +479,9 @@ class ProfilesPage:
             alert.add_response("close", "Close")
             alert.present(self._window)
             return
+        by_character = named_by_character(text)
         if len(profiles) > 1:
-            self._offer_profiles(profiles)
+            self._offer_profiles(profiles, by_character)
             return
 
         (pasted,) = profiles
@@ -486,5 +504,6 @@ class ProfilesPage:
                 profiles, f"Using “{pasted.name}” with {pl.counted(len(pasted.segments), 'function')}")
 
         self._confirm_profiles(
-            [pasted], apply, heading="Use the pasted profile?", body=pl.import_text([], [pasted]), responses=responses,
+            [pasted], apply, heading="Use the pasted profile?", body=self._import_text([pasted], by_character),
+            responses=responses,
         )

@@ -16,10 +16,10 @@ This page is the map, the rules a change must not break, and the commands. The d
 | [overlay/README.md](overlay/README.md) | The on-screen dials (GNOME extension and layer-shell), skins, previews |
 | [screen/README.md](screen/README.md) | The screen of a SpacePilot Pro |
 | [integrations/blender/README.md](integrations/blender/README.md) | The Blender add-on |
-| [packaging/README.md](packaging/README.md) | Install scripts, packages, units, udev rules, CI, releases |
+| [packaging/README.md](packaging/README.md) | Install scripts, packages, groups, units, udev rules, CI, versions, releases |
 | [tests/README.md](tests/README.md) | Tests of windows and dials, containers |
 
-For users: `README.md`, `INSTALL.md`, `SPACEMOUSE.md`, `SKINS.md`, `PORTING.md` (guided calibration, other laptops), `GALLERY.md` (all pictures; the README shows only the main ones), `CHANGELOG.md`.
+For users: `README.md` (does it work for me, first minutes, what to do when it does not work), `INSTALL.md`, `GUIDE.md` (modes, functions, profiles, files, logs), `SPACEMOUSE.md`, `SKINS.md`, `PORTING.md` (other laptops and devices, layouts), `GALLERY.md` (all pictures; the README shows only the main ones), `CHANGELOG.md`. For contributors: `CONTRIBUTING.md`, `SECURITY.md`. Tell each fact in one of them and link to it.
 
 ## Map
 
@@ -63,7 +63,7 @@ The modes, as the UI and documents name them:
 
 "DialPad" names the ASUS hardware feature, "Turnpad" the project. A *function* (`Segment`) is one entry of the dial, a *group* a function with a list of its own, a *profile* the dial of one application, a *context* a variant of a profile for a window title or a mode of the application.
 
-**Desktops**: GNOME (Shell extension) and Wayland compositors with layer-shell: KDE Plasma 6, Hyprland, sway, niri, COSMIC. CI tests sway and COSMIC, KWin is tested by hand, Hyprland and niri are untested. X11 sessions keep the older window. Another desktop starts with an issue (`.github/ISSUE_TEMPLATE/desktop-support.yml`); do not add one unasked.
+**Desktops**: GNOME (Shell extension) and Wayland compositors with layer-shell: KDE Plasma 6, Hyprland, sway, niri, COSMIC. CI tests the extension in GNOME Shell 46, 48, 49, 50 and the newest, and the layer-shell dial on sway and COSMIC. GNOME 47 and KWin are tested by hand, Hyprland and niri are untested. X11 sessions keep the older window. Another desktop starts with an issue (`.github/ISSUE_TEMPLATE/desktop-support.yml`); do not add one unasked.
 
 ## Rules
 
@@ -72,7 +72,7 @@ Safety and trust:
 - Services keep `NoNewPrivileges=yes`. The driver needs no root rights.
 - Every import of profiles or settings asks first and lists every command (`config.schema.shell_commands()`). A new place that can hold a command must be in that list.
 - Nothing received over the app link is executed by the driver. Skins stay data only.
-- The driver puts back what it changes for the user, also after a crash: the touchpad's setting (`pointer_hold`), spacenavd's settings (`RestoreFile`), held keys, a grabbed mouse. A touchpad the user switched off stays off.
+- The driver puts back what it changes for the user, also after a crash: the touchpad's setting (`pointer_hold`), spacenavd's settings (`RestoreFile`), held keys, a grabbed mouse. A touchpad the user switched off stays off, except on Hyprland, which does not tell the setting.
 - The report for issues must not show applications, titles or commands: a new log line with one needs a rule in `config_app/diagnostics_report.py`.
 - `physical_dial.find_hidraw()` answers only for a StudioBook: never drop that check.
 
@@ -97,12 +97,15 @@ Twins, change both sides together:
 - `config/profile_share.PROFILE_FORMAT` and the schema.
 - `app_link.py` and `integrations/blender/turnpad/protocol.py`.
 - The udev rules in `install_user_groups.sh` and `packaging/70-asus-turnpad.rules`; the units in the repository root and in `packaging/`.
-- The dependency lists of `install_packages.sh`, the PKGBUILD, `debian/control` and the .rpm spec.
+- The dependency lists of `install_packages.sh`, the PKGBUILD, `debian/control` and the .rpm spec; `PKGBUILD` and `PKGBUILD.release` but for name, version and source.
+- *Known limits* in `README.md` and in `packaging/release-notes.md`.
 
 Installing:
 
+- Users join only the group `input`. Another device is opened by a udev rule with `uaccess`, not by a group.
 - Libraries come from distribution packages only: no venv, no pip, no compiler.
 - The settings app must work with Libadwaita 1.5 and GTK 4.14; a newer widget needs a fallback.
+- A new document for users must be listed in `packaging/install-files.sh`.
 - A new extension file must be listed in `install.sh`, `install_gnome_extension.sh` and `packaging/install-files.sh`. Python files are copied by folder.
 
 ## Commands
@@ -120,6 +123,7 @@ Installing:
 - Run the linters and tests before a push. Before a push that touches the extension, settings app, painters or skins, run `update_previews.py` and commit the changed pictures: CI fails when the overlay pictures are old.
 - Start the settings app or any program that loads or saves a configuration for a test with a `HOME` of its own, never with the user's.
 - GNOME Shell loads changed extension code only after logging out and in.
+- After a change of the extension also run `tests/gnome_shell_in_container.sh`: only this runs it in a real GNOME Shell. A new GNOME version goes into `gnome/extension/metadata.json` after it passed there.
 - After a change of the painters also run `tests/layer_shell_in_container.sh` at scale 2, see [tests/README.md](tests/README.md).
 
 ## The computer it is developed on
@@ -129,6 +133,7 @@ CachyOS (Arch), GNOME Shell 51 on Wayland, Python 3.14, GTK 4.24, Libadwaita 1.1
 ## Writing
 
 - All files use LF line endings. Texts and comments are plain, short English.
-- `CHANGELOG.md` has one unreleased section at the top, in words users understand.
+- `CHANGELOG.md` has one unreleased section at the top, in words users understand. Its links are absolute, because the section becomes the notes of the release.
+- What was tried on real hardware is named in one place, marked `HAND TEST` in `README.md`; the comment `RELEASE` next to it says what else to change there at a release. Never write "tested" for anything else than what was.
 - Open and finished work is in `TODO.md` as task lists (`- [ ]` open, `- [x]` done), so tools can count it. Use checkboxes only for tasks.
 - When a change makes a document wrong, correct it in the same commit.

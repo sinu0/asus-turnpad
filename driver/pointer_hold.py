@@ -115,6 +115,8 @@ def restore_at_start():
             log.info("The last run left the touchpad off, switching it on")
             state.touchpad_before = (switch, saved.get("value", switch.ON))
             release()
+            # At once: this start may fail and end the driver before the action thread runs.
+            confirm_release()
             return
 
 

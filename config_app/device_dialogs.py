@@ -178,11 +178,27 @@ class MousePicker:
 
     def _show_key(self):
         text = hw.describe_key(self.mouse.toggle_key)
-        if hw.mouse_nodes(self.mice, self.mouse.device) and hw.key_available(
-            self.devices_text, self.mouse.device, self.mouse.toggle_key
-        ) is False:
-            text += "\nThe selected mouse does not report this key: choose the key it sends."
+        self.key_row.remove_css_class("error")
+        if self.lacks_key():
+            text += "\nThe mouse does not have this key: press the button you want to use, " + (
+                "or switch the dial with a keyboard shortcut." if self.mouse.device
+                else "or choose the mouse by its name to switch the dial with a keyboard shortcut.")
         self.key_row.set_subtitle(GLib.markup_escape_text(text))
+
+    def lacks_key(self):
+        return hw.lacks_key(self.devices_text, self.mouse)
+
+    def suggest_key(self, first_time=False):
+        """Mouse-only mode is about to be switched on: take a button the mouse has when no key was chosen yet."""
+        self.mouse.toggle_key = hw.key_to_start_with(self.devices_text, self.mouse, first_time)
+        self.entry.set_text(self.mouse.toggle_key)
+        self._show_key()
+
+    def point_at_key(self):
+        """The key keeps the dial from being switched on: show the row that says so."""
+        self.key_row.add_css_class("error")
+        self.capture_button.grab_focus()
+        self.key_row.get_ancestor(Gtk.Viewport).scroll_to(self.key_row, None)
 
     def _on_selected(self, combo, _param):
         if self._updating:
@@ -231,15 +247,19 @@ class SetupAssistant:
 
     ``rescan()`` returns a fresh ``hardware.Detected``; ``finish(main,
     spacemouse, mouse)`` applies the choice (``mouse`` is a MouseConfig);
-    ``dismissed()`` runs when the dialog is closed without applying it."""
+    ``dismissed()`` runs when the dialog is closed without applying it.
+    ``banner()`` makes the banner about a driver that does not run, for the last
+    page, and ``calibrate()`` opens the Calibration page."""
 
-    def __init__(self, config, found, rescan, finish, dismissed, toast):
+    def __init__(self, config, found, rescan, finish, dismissed, toast, banner=None, calibrate=None):
         self.config = config
         self.found = found
         self.rescan = rescan
         self.finish = finish
         self.dismissed = dismissed
         self.toast = toast
+        self.banner = banner
+        self.calibrate = calibrate
         self.done = False
         self._finding_rows = []
         self.mouse = dataclasses.replace(config.mouse)
@@ -281,6 +301,7 @@ class SetupAssistant:
             setter(12)
         for button in buttons:
             bar.append(button)
+        bar.set_visible(bool(buttons))
         view.add_bottom_bar(bar)
         return Adw.NavigationPage(child=view, title=title, tag=tag)
 
@@ -290,6 +311,7 @@ class SetupAssistant:
         self.nav.add(self._summary_page())
         self.dialog.set_child(Adw.ToastOverlay(child=self.nav))
         self.dialog.connect("closed", self._on_closed)
+        self._go.connect("map", lambda button: button.grab_focus())
         self.dialog.present(parent)
 
     def _on_closed(self, _dialog):
@@ -300,10 +322,8 @@ class SetupAssistant:
 
     def _summary_page(self):
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        content.append(_wrapped_label(
-            "Turnpad can drive its dial from a DialPad, any touchpad, a mouse or a SpaceMouse. "
-            "This is what was found on this computer.", "dim-label",
-        ))
+        self._intro = _wrapped_label("", "dim-label")
+        content.append(self._intro)
         self._findings_group = Adw.PreferencesGroup(title="Found")
         rescan = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
         rescan.set_tooltip_text("Look again")
@@ -312,20 +332,29 @@ class SetupAssistant:
         rescan.connect("clicked", lambda _button: self._rescan())
         self._findings_group.set_header_suffix(rescan)
         content.append(self._findings_group)
-        self._fill_findings()
         later = Gtk.Button(label="Not now")
         later.connect("clicked", lambda _button: self.dialog.close())
-        go = Gtk.Button(label="Continue")
-        go.add_css_class("suggested-action")
-        go.connect("clicked", lambda _button: self._show_choice())
-        return self._page("Set up devices", "found", content, [later, go])
+        self._go = Gtk.Button(label="Continue")
+        self._go.add_css_class("suggested-action")
+        self._go.connect("clicked", lambda _button: self._after_findings())
+        self._fill_findings()
+        return self._page("Set up devices", "found", content, [later, self._go])
 
     def _fill_findings(self):
         group = self._findings_group
         for row in self._finding_rows:
             group.remove(row)
         self._finding_rows = []
-        for finding in hw.findings(self.found):
+        findings = hw.findings(self.found)
+        anything = any(finding.found for finding in findings)
+        self._intro.set_label(
+            "Turnpad can drive its dial from a DialPad, any touchpad, a mouse or a SpaceMouse. "
+            "This is what was found on this computer." if anything else
+            "Nothing that can be a dial was found: Turnpad needs a touchpad, a mouse with a wheel or a SpaceMouse. "
+            "Connect one and look again with the round arrow, or do this later: Driver page, Set up…"
+        )
+        self._go.set_visible(anything or bool(self.found.unsure))
+        for finding in findings:
             row = Adw.ActionRow(title=GLib.markup_escape_text(finding.title))
             row.set_subtitle(GLib.markup_escape_text(finding.detail))
             row.set_subtitle_lines(0)
@@ -342,6 +371,44 @@ class SetupAssistant:
         self.found = self.rescan()
         self._suggest()
         self._fill_findings()
+
+    def _after_findings(self):
+        if self.found.unsure and not self.found.knob:
+            self._ask_about_ring()
+        else:
+            self._show_choice()
+
+    def _ask_about_ring(self):
+        """An ASUS laptop the table does not list: only its user can see whether it has a DialPad."""
+        found = self.found
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        content.append(_wrapped_label(
+            f"{found.product or 'This laptop'} is not in the list of laptops Turnpad knows. Please look at its touchpad.",
+            "dim-label",
+        ))
+        group = Adw.PreferencesGroup(title="Is a ring printed on the touchpad?")
+
+        def answer(printed):
+            self.found = hw.with_ring(found, printed)
+            self._suggest()
+            self.main = self.suggestion.main
+            self._show_choice()
+
+        for printed, title, subtitle in (
+            (True, "Yes, there is a ring",
+             "The touchpad is a DialPad: you turn on the printed ring and tap its centre. "
+             "You measure the ring once with Calibration."),
+            (False, "No, there is none",
+             "Also when numbers are printed on it. The whole touchpad can be the dial instead: "
+             "you circle a finger anywhere, and the dial on the screen shows where you are."),
+        ):
+            row = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
+            row.set_subtitle_lines(0)
+            row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+            row.connect("activated", lambda _row, printed=printed: answer(printed))
+            group.add(row)
+        content.append(group)
+        self.nav.push(self._page("Your touchpad", "ring", content, []))
 
     # Step 2: the modes ---------------------------------------------------------------------
 
@@ -395,6 +462,15 @@ class SetupAssistant:
         self.picker = MousePicker(self.mouse, lambda _attribute: self._update(), self.dialog, self.toast)
         for row in self.picker.rows:
             self.mouse_group.add(row)
+        self.shortcut_row = Adw.SwitchRow(
+            title="Use a keyboard shortcut instead",
+            subtitle="For a mouse without a spare button; the Driver page has the command for the shortcut",
+            # Chosen before: the mode is on and the mouse has never had the key.
+            active=self.config.mouse.enabled,
+        )
+        self.mouse_group.add(self.shortcut_row)
+        if not self.config.mouse.enabled:
+            self.picker.suggest_key(first_time=not self.config.setup_done)
         content.append(self.mouse_group)
 
         self.hint_group = Adw.PreferencesGroup()
@@ -425,6 +501,8 @@ class SetupAssistant:
 
     def _update(self):
         self.mouse_group.set_visible(self.main == hw.MODE_MOUSE)
+        # The driver uses a mouse without the key only when it is chosen by name.
+        self.shortcut_row.set_visible(bool(self.mouse.device) and self.picker.lacks_key())
         self.hint_group.set_visible(self.main == hw.MODE_MOUSE and self.spacemouse)
         notes = hw.mode_notes(self.found, self.main, self.spacemouse)
         self.notes.set_label("\n".join(notes))
@@ -433,8 +511,13 @@ class SetupAssistant:
         self.apply_button.set_label("Apply and restart the driver" if restart else "Apply")
 
     def _apply(self):
-        if self.main == hw.MODE_MOUSE and not self.picker.use_typed_key():
-            return
+        if self.main == hw.MODE_MOUSE:
+            if not self.picker.use_typed_key():
+                return
+            by_shortcut = self.shortcut_row.get_visible() and self.shortcut_row.get_active()
+            if self.picker.lacks_key() and not by_shortcut:
+                self.picker.point_at_key()
+                return
         self.done = True
         self.finish(self.main, self.spacemouse, self.mouse)
         self._show_how_to()
@@ -442,10 +525,23 @@ class SetupAssistant:
     # Step 3: how to use it -------------------------------------------------------------------
 
     def _show_how_to(self):
+        content = how_to_content(self.config, self.found)
         close = Gtk.Button(label="Done")
-        close.add_css_class("suggested-action")
         close.connect("clicked", lambda _button: self.dialog.close())
+        buttons = [close]
+        measured = self.found.layout or not self.found.dialpad or self.found.knob
+        if self.calibrate is None or self.main != hw.MODE_DIALPAD or measured:
+            close.add_css_class("suggested-action")
+        else:
+            content.prepend(_wrapped_label(
+                "First measure the ring: this laptop is not in the list of known ones, so the dial does not know where it is."))
+            calibrate = Gtk.Button(label="Calibrate now")
+            calibrate.add_css_class("suggested-action")
+            calibrate.connect("clicked", lambda _button: (self.dialog.close(), self.calibrate()))
+            buttons.append(calibrate)
+        page = self._page("How to use the dial", "how-to", content, buttons)
+        if self.banner is not None:
+            page.get_child().add_top_bar(self.banner())
+        buttons[-1].connect("map", lambda button: button.grab_focus())
         # Nothing to go back to: the choice is made.
-        self.nav.replace([
-            self._page("How to use the dial", "how-to", how_to_content(self.config, self.found), [close]),
-        ])
+        self.nav.replace([page])
