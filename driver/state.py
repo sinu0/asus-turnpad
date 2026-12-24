@@ -172,6 +172,8 @@ class State:
         # The Shell, KWin's script or a desktop backend named the focused application:
         # AT-SPI, which spells the names in its own way, is not asked any more.
         self.focus_known = False
+        # The Shell or KWin's script pushes it: the polled one does not count.
+        self.focus_pushed = False
         # The application AT-SPI named last.
         self.last_app = None
 

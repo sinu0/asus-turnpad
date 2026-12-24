@@ -14,6 +14,7 @@ from . import protocol
 RECONNECT_S = 2.0
 MAX_QUEUE = 256             # outgoing lines kept while the socket is busy
 READ_CHUNK = 65536
+FLATPAK_INFO = "/.flatpak-info"     # there in every Flatpak
 
 
 class AppLinkClient:
@@ -91,7 +92,7 @@ class AppLinkClient:
         try:
             info = os.stat(path)
         except OSError:
-            self.last_error = "Waiting for the Turnpad driver"
+            self.last_error = self._unreachable("Waiting for the Turnpad driver")
             return
         if info.st_uid != os.getuid():
             self.last_error = "The socket belongs to another user, not connecting"
@@ -102,7 +103,7 @@ class AppLinkClient:
             sock.connect(path)
         except OSError as err:
             sock.close()
-            self.last_error = "Cannot reach the Turnpad driver (%s)" % (err.strerror or err)
+            self.last_error = self._unreachable("Cannot reach the Turnpad driver (%s)" % (err.strerror or err))
             return
         self._sock = sock
         self.last_error = ""
@@ -110,6 +111,14 @@ class AppLinkClient:
         self._queue(self._catalog)
         if self._context is not None:
             self._queue(self._context)
+
+    @staticmethod
+    def _unreachable(reason):
+        if os.path.exists(FLATPAK_INFO):
+            # It sees the socket only when allowed to, and only the one that was there
+            # when it started.
+            return "Flatpak: allow it the driver's socket (Turnpad's INSTALL.md), then restart Blender"
+        return reason
 
     def tick(self):
         """One pass: connect if due, write, read, dispatch. Never raises."""

@@ -16,8 +16,8 @@ Entry fields:
             "menu" menu `target` at the pointer (wm.call_menu)
   target    operator "category.name", or the menu class name
   props     operator properties (fixed here, never from the socket)
-  area      area type the command needs: "VIEW_3D", "ANY" (any area, a 3D
-            view preferred) or "NONE" (a data operator; run in a 3D view's
+  area      area type the command needs: "VIEW_3D", "ANY" (any area: the
+            one under the pointer, else a 3D view) or "NONE" (a data operator; run in a 3D view's
             context when a window exists, bare otherwise)
 """
 
@@ -256,7 +256,7 @@ CATALOG = (
     _u("ui.undo", "Undo", "call", "ed.undo", "Ctrl+Z", None, (), "NONE"),
     _u("ui.redo", "Redo", "call", "ed.redo", "Ctrl+Shift+Z", None, (), "NONE"),
     _u("ui.undo_history", "Undo history", "op", "ed.undo_history", "Ctrl+Alt+Z", None, (), "ANY"),
-    _u("ui.save", "Save", "call", "wm.save_mainfile", "Ctrl+S", None, (), "NONE"),
+    _u("ui.save", "Save", "op", "wm.save_mainfile", "Ctrl+S", None, (), "ANY"),
     _u("ui.render", "Render image", "op", "render.render", "F12", {"use_viewport": True}, (), "NONE"),
     _u("ui.render_view", "Show last render", "call", "render.view_show", "F11", None, (), "ANY"),
 )

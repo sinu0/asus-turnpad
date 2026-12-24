@@ -99,10 +99,11 @@ class Suggester:
                 return None
             self._offered.add(key)
             save(self.path, self._offered - self._unsent)
-        # A desktop id goes on as it is, in its own case (the memory key is lower case);
-        # for a binary path or a name the pack's own id.
-        app_id = str(window_id).strip() if key.endswith(".desktop") else pack.app_id
-        return Suggestion(pack=pack.name, app_id=app_id, window_id=key)
+        # As it is, in its own case (the memory key is lower case): a pack covers several
+        # applications, so its own id may be another one. Of a path only the program's
+        # name, unless that alone says nothing (soffice.bin).
+        name = str(window_id).strip().rpartition("/")[2]
+        return Suggestion(pack=pack.name, app_id=name if self._find_pack(name) is pack else pack.app_id, window_id=key)
 
     def unsent(self, suggestion: Suggestion) -> None:
         with self._lock:

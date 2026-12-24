@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -58,10 +59,17 @@ class SuggesterTest(unittest.TestCase):
         # A profile now does not use up the offer for later.
         self.assertIsNotNone(suggester.consider("org.blender.Blender.desktop", False))
 
-    def test_a_binary_path_gets_the_packs_desktop_id(self):
-        suggestion = Suggester(self.path).consider("/usr/bin/blender", False)
-        self.assertEqual((suggestion.pack, suggestion.app_id), ("Blender", pack_for_app("blender").app_id))
-        self.assertEqual(suggestion.window_id, "/usr/bin/blender")
+    def test_the_offer_names_the_focused_application_not_the_packs(self):
+        suggester = Suggester(self.path)
+        for window_id, app_id in (
+            ("Google-chrome", "Google-chrome"), ("mpv", "mpv"), ("org.kde.dolphin", "org.kde.dolphin"),
+            ("/usr/bin/kate", "kate"), ("/usr/bin/blender", "blender"),
+            # Nothing in the program's own name says which application it is.
+            ("/usr/lib/libreoffice/program/soffice.bin", pack_for_app("libreoffice").app_id),
+        ):
+            with self.subTest(window_id=window_id):
+                suggestion = suggester.consider(window_id, False)
+                self.assertEqual((suggestion.app_id, suggestion.window_id), (app_id, window_id.lower()))
 
     def test_what_was_offered_is_remembered_across_runs(self):
         Suggester(self.path).consider("org.blender.Blender.desktop", False)
@@ -172,6 +180,14 @@ class NotificationTest(unittest.TestCase):
         connection.emit("ActionInvoked", 42, "create")
         self.assertEqual(actions, ["create"])
 
+    def test_a_button_pressed_minutes_later_still_works(self):
+        connection = FakeConnection()
+        with mock.patch.object(GLib, "timeout_add_seconds") as timer:
+            _number, actions = self.notify(connection)
+        timer.assert_not_called()  # nothing but the server ends the wait
+        connection.emit("ActionInvoked", 42, "create")
+        self.assertEqual(actions, ["create"])
+
     def test_closing_without_the_button_calls_nothing(self):
         connection = FakeConnection()
         _number, actions = self.notify(connection)
@@ -267,15 +283,15 @@ class DriverSuggestionTest(DriverCase):
             def notify(self, summary, body, actions, on_action, icon=""):
                 sent.append((summary, actions, icon))
                 on_action("create")
-                on_action("other")
+                on_action("default")  # a click on the notification itself
 
         opened = []
         self.replace(window, notifications=type("N", (), {"ActionNotifier": Notifier}))
         self.replace(window, open_add_profile=opened.append)
         suggestion = app_suggest.Suggestion("FreeCAD", "org.freecad.FreeCAD.desktop", "freecad")
         window.send_profile_offer(suggestion)
-        self.assertEqual(sent, [("Ready profile for FreeCAD", [("create", "Create profile")], "io.github.sinu0.AsusTurnpad")])
-        self.assertEqual(opened, [suggestion])
+        self.assertEqual(sent, [("Ready profile for FreeCAD", [("default", "Create profile"), ("create", "Create profile")], "io.github.sinu0.AsusTurnpad")])
+        self.assertEqual(opened, [suggestion, suggestion])
 
     def test_a_missing_notification_service_is_not_fatal(self):
         class Broken:

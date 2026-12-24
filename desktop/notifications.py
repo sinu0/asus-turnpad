@@ -1,8 +1,10 @@
 """Desktop notifications with a button (org.freedesktop.Notifications).
 
 ``ActionNotifier.notify()`` sends a notification with actions and calls
-``on_action(key)`` when the user presses one. The signals arrive in the
-process's default GLib main context, which the driver's D-Bus service runs.
+``on_action(key)`` when the user presses one, however late (GNOME keeps the
+notification in its list); the key "default" is a click on the notification
+itself. The signals arrive in the process's default GLib main context, which
+the driver's D-Bus service runs.
 The connection is a ``Gio.DBusConnection`` (a fake one in tests): ``call_sync``,
 ``signal_subscribe`` and ``signal_unsubscribe``.
 """
@@ -75,6 +77,4 @@ class ActionNotifier:
             finish()
             raise
         state["id"] = reply.unpack()[0]
-        # A server that never reports the end must not keep the subscriptions forever.
-        GLib.timeout_add_seconds(max(5, timeout_ms // 1000) + 30, lambda: (finish(), GLib.SOURCE_REMOVE)[1])
         return state["id"]

@@ -35,7 +35,7 @@ class SettingsLayoutTest(unittest.TestCase):
     def test_nothing_reaches_past_the_window(self):
         # GSettings defaults, not the desktop's fonts and settings.
         environment = {**os.environ, "GTK_A11Y": "none", "NO_AT_BRIDGE": "1", "GSETTINGS_BACKEND": "memory"}
-        with tempfile.TemporaryDirectory(prefix="turnpad-layout-") as directory:
+        with tempfile.TemporaryDirectory(prefix="turnpad-layout-", ignore_cleanup_errors=True) as directory:
             if not os.path.isdir(environment.get("XDG_RUNTIME_DIR", "")):
                 # A container or cron job has none; mutter puts its socket there.
                 environment["XDG_RUNTIME_DIR"] = os.path.join(directory, "run")

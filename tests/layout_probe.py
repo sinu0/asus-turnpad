@@ -597,6 +597,8 @@ def main():
     # A computer with every device, every page shown.
     demo.demo_hardware()
     Adw.init()
+    # Nothing may still be sliding when it is measured.
+    Gtk.Settings.get_default().set_property("gtk-enable-animations", False)
     app = demo.ScreenshotApp()
     app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
     result = []

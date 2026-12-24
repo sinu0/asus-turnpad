@@ -1,3 +1,5 @@
+import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -7,7 +9,7 @@ import unittest
 from unittest import mock
 
 from desktop import active_window
-from desktop.active_window import ActiveWindow, Backend, Context
+from desktop.active_window import ActiveWindow, Backend, Context, WindowInfo
 
 try:
     from gi.repository import GLib
@@ -36,6 +38,9 @@ print("ready", flush=True)
 GLib.MainLoop().run()
 """
 
+KRITA = WindowInfo("krita", "/usr/bin/krita", "Krita")
+NOTHING = WindowInfo()
+
 
 class ActiveWindowTest(unittest.TestCase):
     def setUp(self):
@@ -50,14 +55,14 @@ class ActiveWindowTest(unittest.TestCase):
 
         def empty(_context):
             calls.append("empty")
-            return None, None
+            return WindowInfo()
 
         def found(_context):
             calls.append("found")
-            return "/usr/bin/krita", "Krita"
+            return KRITA
 
         detector = self.detector("wayland", Backend("a", ("wayland",), empty), Backend("b", ("wayland",), found))
-        self.assertEqual(detector.query(), ("/usr/bin/krita", "Krita"))
+        self.assertEqual(detector.query(), KRITA)
         self.assertEqual(calls, ["empty", "found"])
 
     def test_failing_backend_rests_longer_each_time_and_comes_back(self):
@@ -68,28 +73,28 @@ class ActiveWindowTest(unittest.TestCase):
             calls.append(self.now)
             if not works:
                 raise FileNotFoundError("tool missing")
-            return "/usr/bin/krita", "Krita"
+            return KRITA
 
         detector = self.detector("wayland", Backend("flaky", ("wayland",), flaky))
         for _ in range(240):  # two minutes of polls
-            self.assertEqual(detector.query(), (None, None))
+            self.assertEqual(detector.query(), NOTHING)
             self.now += 0.5
         self.assertEqual([call - 100 for call in calls], [0, 2, 6, 14, 30, 60, 90])
         works = True
-        self.assertEqual(detector.query(), ("/usr/bin/krita", "Krita"))
+        self.assertEqual(detector.query(), KRITA)
         works = False  # one hiccup after an answer costs two seconds again
-        self.assertEqual(detector.query(), (None, None))
+        self.assertEqual(detector.query(), NOTHING)
         works = True
-        self.assertEqual(detector.query(), (None, None))
+        self.assertEqual(detector.query(), NOTHING)
         self.now += 2
-        self.assertEqual(detector.query(), ("/usr/bin/krita", "Krita"))
+        self.assertEqual(detector.query(), KRITA)
 
     def test_x11_errors_do_not_rest(self):
-        answers = [ValueError("BadWindow"), ("/usr/bin/krita", "Krita")]
+        answers = [ValueError("BadWindow"), KRITA]
         x11 = Backend("x11", ("x11",), mock.Mock(side_effect=answers), rests=False)
         detector = self.detector("x11", x11, display=object())
-        self.assertEqual(detector.query(), (None, None))
-        self.assertEqual(detector.query(), ("/usr/bin/krita", "Krita"))
+        self.assertEqual(detector.query(), NOTHING)
+        self.assertEqual(detector.query(), KRITA)
 
     def test_a_hanging_tool_is_given_up(self):
         with mock.patch.object(active_window, "TIMEOUT_S", 0.1), self.assertRaises(subprocess.TimeoutExpired):
@@ -99,16 +104,51 @@ class ActiveWindowTest(unittest.TestCase):
         answers = ["null", '{"pid": 0, "title": "Krita"}']
         detector = self.detector("wayland", Backend("niri", ("wayland",), active_window.niri))
         with mock.patch.object(active_window, "_output", lambda _command: answers.pop(0)):
-            self.assertEqual(detector.query(), (None, None))
-            self.assertEqual(detector.query(), (None, "Krita"))
+            self.assertEqual(detector.query(), NOTHING)
+            self.assertEqual(detector.query(), WindowInfo(title="Krita"))
+
+    def test_the_compositors_name_the_application(self):
+        with mock.patch.object(active_window, "binary_from_pid", lambda pid: f"/proc/{pid}" if pid else None):
+            for backend, answer, expected in (
+                (active_window.niri, {"app_id": "org.gnome.Meld", "pid": 7, "title": "a : b"}, ("org.gnome.Meld", "/proc/7", "a : b")),
+                (active_window.hyprland, {"class": "Google-chrome", "pid": 7, "title": "Tab"}, ("Google-chrome", "/proc/7", "Tab")),
+                (active_window.hyprland, {}, NOTHING),
+                (active_window.sway, self.tree({"app_id": "foot", "pid": 7, "name": "~"}), ("foot", "/proc/7", "~")),
+                # An X11 window on sway.
+                (active_window.sway, self.tree({"app_id": None, "window_properties": {"class": "resolve"}, "pid": 7, "name": "Edit"}),
+                 ("resolve", "/proc/7", "Edit")),
+                (active_window.sway, {"nodes": [{"name": "nothing has the focus"}]}, NOTHING),
+            ):
+                with self.subTest(backend=backend.__name__, answer=answer), \
+                        mock.patch.object(active_window, "_output", lambda _command: json.dumps(answer)):
+                    self.assertEqual(backend(Context("wayland", qdbus=None)), expected)
+
+    @staticmethod
+    def tree(window):
+        """swaymsg's tree with ``window`` in focus."""
+        return {"name": "root", "nodes": [{"name": "1", "nodes": [], "floating_nodes": [{**window, "focused": True}]}]}
+
+    @unittest.skipUnless(importlib.util.find_spec("Xlib"), "needs python-xlib")
+    def test_x11_names_the_window_class(self):
+        properties = {"_NET_ACTIVE_WINDOW": [99], "_NET_WM_NAME": "Inbox".encode(), "_NET_WM_PID": [os.getpid()]}
+        window = mock.Mock()
+        window.get_full_property = lambda name, _type: mock.Mock(value=properties[name])
+        window.get_wm_class.return_value = ("google-chrome", "Google-chrome")
+        display = mock.Mock(intern_atom=lambda name: name, create_resource_object=lambda _kind, _id: window)
+        display.screen.return_value.root = window
+        binary = os.path.realpath(sys.executable)
+        context = Context("x11", x11_display=lambda: display, qdbus=None)
+        self.assertEqual(active_window.x11(context), ("Google-chrome", binary, "Inbox"))
+        window.get_wm_class.return_value = None
+        self.assertEqual(active_window.x11(context), (None, binary, "Inbox"))
 
     def test_x11_needs_an_open_display(self):
-        x11 = Backend("x11", ("x11",), lambda _context: (None, "X window"), rests=False)
-        wayland = Backend("w", ("wayland",), lambda _context: (None, "Wayland window"))
-        self.assertEqual(self.detector("x11", x11, wayland, display=object()).query(), (None, "X window"))
+        x11 = Backend("x11", ("x11",), lambda _context: WindowInfo("x-window"), rests=False)
+        wayland = Backend("w", ("wayland",), lambda _context: WindowInfo("wayland-window"))
+        self.assertEqual(self.detector("x11", x11, wayland, display=object()).query().app_id, "x-window")
         # Without a display the driver used to try the Wayland tools.
-        self.assertEqual(self.detector("x11", x11, wayland).query(), (None, "Wayland window"))
-        self.assertEqual(self.detector(None, x11, wayland).query(), (None, "Wayland window"))
+        self.assertEqual(self.detector("x11", x11, wayland).query().app_id, "wayland-window")
+        self.assertEqual(self.detector(None, x11, wayland).query().app_id, "wayland-window")
 
     def test_registered_backends(self):
         from desktop.active_window import BACKENDS
@@ -161,14 +201,14 @@ class GnomeBackendTest(unittest.TestCase):
 
     def test_reads_the_focused_window_title(self):
         self.start_shell()
-        self.assertEqual(active_window.gnome(Context("wayland", qdbus=None)), (None, "Doc - Krita"))
-        self.assertEqual(self.detector().query(), (None, "Doc - Krita"))
+        self.assertEqual(active_window.gnome(Context("wayland", qdbus=None)), WindowInfo(title="Doc - Krita"))
+        self.assertEqual(self.detector().query(), WindowInfo(title="Doc - Krita"))
 
     def test_without_shell_the_backend_fails(self):
         with self.assertRaises(GLib.Error):
             active_window.gnome(Context("wayland", qdbus=None))
         detector = self.detector()
-        self.assertEqual(detector.query(), (None, None))
+        self.assertEqual(detector.query(), NOTHING)
         self.assertEqual(detector.failures["gnome"], 1)
 
 
