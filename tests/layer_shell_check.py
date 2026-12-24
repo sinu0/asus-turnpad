@@ -122,13 +122,17 @@ class FakeDriver:
         info = Gio.DBusNodeInfo.new_for_xml(INTERFACE_XML).interfaces[0]
         self.bus.register_object(identity.DBUS_PATH, info, self._call, None, None)
         self.owned = False
-        Gio.bus_own_name_on_connection(self.bus, identity.DBUS_NAME, Gio.BusNameOwnerFlags.NONE,
-                                       lambda *_: setattr(self, "owned", True), None)
+        self.name = Gio.bus_own_name_on_connection(self.bus, identity.DBUS_NAME, Gio.BusNameOwnerFlags.NONE,
+                                                   lambda *_: setattr(self, "owned", True), None)
         wait_for(lambda: self.owned, 5, "the bus name")
 
     def _call(self, _bus, _sender, _path, _interface, method, _parameters, invocation):
         if method == "GetOverlayDetails":
             invocation.return_value(GLib.Variant("(s)", (json.dumps(self.details),)))
+
+    def stop(self):
+        Gio.bus_unown_name(self.name)
+        self.bus.flush_sync(None)
 
     def send(self, details, state):
         """Details first, then the state, in one go like the driver, which
@@ -712,6 +716,17 @@ def main() -> int:
             pump(1.5)
             shown = background_pixels(compositor.screenshot(output / "screen-unplugged.png"))
             check(shown > 1000, f"a visible dial moves to the output that is left ({shown} dial pixels)")
+
+        print("== the driver goes away", flush=True)
+        hide_fully(menu["details"])
+        driver.send(menu["details"], menu["signal"])
+        pump(0.6)
+        check(background_pixels(compositor.screenshot(output / "screen-before-stop.png")) > 1000,
+              "the dial shows while a finger is down")
+        driver.stop()
+        pump(look.FADE_OUT_MS / 1000 + 0.5)
+        check(background_pixels(compositor.screenshot(output / "screen-driver-gone.png")) == 0,
+              "the dial is gone with the driver")
 
         check(dial.poll() is None, "the dial is still running")
     finally:

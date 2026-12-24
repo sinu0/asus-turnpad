@@ -50,6 +50,81 @@ const states = signals.map(([type, values]) => {
 print(JSON.stringify({ appearances, states }));
 """
 
+# The driver's bus name comes and goes; the desktop's style, text size and
+# scale change. Actors and the Shell's libraries are objects that only
+# remember what was set.
+GLUE_SCRIPT = """
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import DialPadExtension from './extension.js';
+
+const calls = [];
+const names = {};
+Gio.DBus = { session: {
+    signal_subscribe: () => 1,
+    call: (_name, _path, _iface, method, args) => calls.push([method, args?.deepUnpack() ?? null]),
+} };
+Gio.bus_watch_name_on_connection = (_bus, _name, _flags, appeared, vanished) => {
+    Object.assign(names, { appeared, vanished });
+    return 1;
+};
+const actor = () => ({ set_style(style) { this.style = style; }, set_position() {}, get_preferred_width: () => [0, 90],
+    get_preferred_height: () => [0, 40] });
+const monitor = { x: 0, y: 0, width: 1920, height: 1080 };
+const out = {};
+const extension = new DialPadExtension();
+extension.path = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(ARGV[0])[1])).path;
+
+// A window has the focus and no driver runs yet.
+globalThis.global = {};
+global.display = { connect: () => 1, disconnect() {}, focus_window: null };
+extension.enable();
+extension._sendActiveWindow = (app, title) => calls.push(['window', [app, title]]);
+global.display.focus_window = { get_title: () => 'scene.blend', connect: () => 1, disconnect() {} };
+names.appeared();
+out.appeared = calls;
+
+// The Shell's scale factor.
+extension._themeContext = { scale_factor: 2 };
+extension._appearance.scale = 1.3;
+out.scale = [extension._scale(), extension._view().appearance.scale, extension._iconSize(52)];
+
+// The text size.
+extension._interfaceSettings = { get_string: () => 'prefer-dark', get_double: () => 1.25 };
+out.textScale = extension._view().textScale;
+
+// Light and dark while the pill shows.
+extension._dialMonitor = () => monitor;
+extension._pill = actor();
+extension._pillIcon = actor();
+extension._pillTitle = actor();
+extension._pillValue = actor();
+extension._appearance = { ...extension._appearance, scale: 1, visibility: 'pill', skin: 'midnight', skin_light: 'frost', follow_system_style: true };
+extension._applySkin();
+extension._updatePill();
+const dark = extension._pill.style;
+extension._interfaceSettings.get_string = () => 'default';
+extension._onStyleChanged();
+out.pillRestyled = extension._pill.style !== dark;
+out.pillColors = [extension._pillTitle.style, extension._pillValue.style];
+
+// The driver goes while a finger is down.
+extension._state = { ...extension._state, enabled: true, touching: true };
+extension._overlay = {};
+let hidden = 0;
+extension._hide = () => hidden++;
+names.vanished();
+out.gone = [hidden, extension._state.enabled, extension._state.touching];
+
+// Nothing is left running after disable().
+extension._overlay = null;
+const idle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => GLib.SOURCE_CONTINUE);
+extension._geometryIdleId = idle;
+extension._destroyOverlay();
+out.idleLeft = GLib.MainContext.default().find_source_by_id(idle) !== null;
+print(JSON.stringify(out));
+"""
+
 # The overlay section of config.json and whether the desktop is dark.
 CONFIGS = [
     [{}, True],
@@ -86,8 +161,10 @@ class ExtensionTest(unittest.TestCase):
         shutil.copytree(EXTENSION, cls.copy)
         for path in cls.copy.glob("*.js"):
             path.write_text(IMPORT.sub(cls.stub, path.read_text()))
+        environment = {"XDG_CONFIG_HOME": str(config), "GSETTINGS_BACKEND": "memory"}
         cls.js = run_gjs(SCRIPT, {"path": str(EXTENSION), "configs": CONFIGS, "state": look.new_state(),
-                                  "signals": SIGNALS}, cls.copy, {"XDG_CONFIG_HOME": str(config)})
+                                  "signals": SIGNALS}, cls.copy, environment)
+        cls.glue = run_gjs(GLUE_SCRIPT, {"path": str(EXTENSION)}, cls.copy, environment)
 
     @classmethod
     def stub(cls, match):
@@ -116,6 +193,25 @@ class ExtensionTest(unittest.TestCase):
         for (_type, values), expected in zip(SIGNALS, self.js["states"]):
             look.apply_overlay_state(state, values)
             self.assertEqual(normal(state), normal(expected))
+
+    def test_a_new_driver_is_told_the_focused_window(self):
+        self.assertEqual(self.glue["appeared"], [["GetOverlayDetails", None], ["window", ["", "scene.blend"]]])
+
+    def test_scale_and_text_size_of_the_desktop(self):
+        self.assertEqual(self.glue["scale"], [2.6, 2.6, 26])
+        self.assertEqual(self.glue["textScale"], 1.25)
+
+    def test_the_pill_follows_light_and_dark(self):
+        self.assertTrue(self.glue["pillRestyled"])
+        title, value = self.glue["pillColors"]
+        self.assertEqual(value, title)  # readable on every skin
+        self.assertIn("font-size: 19px", title)  # 15 at text size 1.25
+
+    def test_the_dial_hides_when_the_driver_goes(self):
+        self.assertEqual(self.glue["gone"], [1, False, False])
+
+    def test_no_idle_source_stays_after_disable(self):
+        self.assertFalse(self.glue["idleLeft"])
 
 
 if __name__ == "__main__":
