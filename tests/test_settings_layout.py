@@ -36,6 +36,10 @@ class SettingsLayoutTest(unittest.TestCase):
         # GSettings defaults, not the desktop's fonts and settings.
         environment = {**os.environ, "GTK_A11Y": "none", "NO_AT_BRIDGE": "1", "GSETTINGS_BACKEND": "memory"}
         with tempfile.TemporaryDirectory(prefix="turnpad-layout-") as directory:
+            if not os.path.isdir(environment.get("XDG_RUNTIME_DIR", "")):
+                # A container or cron job has none; mutter puts its socket there.
+                environment["XDG_RUNTIME_DIR"] = os.path.join(directory, "run")
+                os.mkdir(environment["XDG_RUNTIME_DIR"], 0o700)
             runs = []
             for number, size in enumerate(probe_sizes()):
                 output = Path(directory) / f"{number}.json"

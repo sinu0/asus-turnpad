@@ -9,7 +9,10 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {
+    DEFAULT_ACCENT,
+    DEFAULT_APPEARANCE,
     DEFAULT_SKIN,
+    SPEC,
     clearImageCache,
     effectiveLook,
     iconLayout,
@@ -20,6 +23,7 @@ import {
     parseColor,
     pillContent,
     pillPlacement,
+    pillSizes,
     resolveSkin,
     submenuKey,
     submenuLayout,
@@ -35,34 +39,11 @@ const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'asus-turnp
 const CONFIG_NAME = 'config.json';
 const SKINS_DIR = GLib.build_filenamev([CONFIG_DIR, 'skins']);
 const SKINS_NAME = 'skins.json';
-const FADE_IN_MS = 120;
-const FADE_OUT_MS = 260;
-// Visibility "fade": full this long after a touch, then fading slowly.
-const FADE_AFTER_MS = 1000;
-const FADE_SLOW_MS = 600;
-const PILL_ICON_SIZE = 18;
-// A group's list slides out from the dial.
-const LIST_OPEN_MS = 180;
-const LIST_CLOSE_MS = 120;
-const LIST_SLIDE = 24;
-
-const DEFAULT_APPEARANCE = {
-    scale: 1.0,
-    position: 'lower',
-    hide_delay_ms: 1500,
-    show_hints: true,
-    show_pointer: true,
-    accent: '#e7b98d',
-    skin: DEFAULT_SKIN,
-    skin_light: 'frost',
-    follow_system_style: false,
-    custom_x: 0.5,
-    custom_y: 0.5,
-    visibility: 'full',
-    fade_opacity: 35,
-    pointer_side: 'below-right',
-    pointer_gap: 24,
-};
+// Visibility "fade": full for FADE_AFTER_MS after a touch, then fading
+// slowly (FADE_SLOW_MS). A group's list slides out LIST_SLIDE from the dial.
+const {
+    FADE_IN_MS, FADE_OUT_MS, FADE_AFTER_MS, FADE_SLOW_MS, LIST_OPEN_MS, LIST_CLOSE_MS, LIST_SLIDE,
+} = SPEC.timing;
 
 export default class DialPadExtension extends Extension {
     enable() {
@@ -179,7 +160,7 @@ export default class DialPadExtension extends Extension {
         appearance.scale = Math.max(0.6, Math.min(1.6, Number(appearance.scale) || 1));
         appearance.hide_delay_ms = Math.max(0, Math.min(10000, Number(appearance.hide_delay_ms) || 0));
         this._appearance = appearance;
-        this._accent = parseColor(appearance.accent, [0.906, 0.725, 0.553, 1]);
+        this._accent = parseColor(appearance.accent, DEFAULT_ACCENT);
         this._applySkin();
     }
 
@@ -487,7 +468,6 @@ export default class DialPadExtension extends Extension {
         const monitor = this._dialMonitor();
         if (!pill || !monitor || this._look().visibility !== 'pill')
             return;
-        const scale = this._appearance.scale;
         const palette = this._skin.palette;
         const content = pillContent(this._view());
         // The driver signals every few degrees; restyle only on a change.
@@ -498,19 +478,18 @@ export default class DialPadExtension extends Extension {
             return;
         this._pillKey = key;
         const rgba = ([r, g, b, a = 1]) => `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${a})`;
-        const fontSize = Math.round(15 * scale);
+        const { font, icon, radius, padX, padY, spacing } = pillSizes(this._appearance.scale);
         pill.set_style(
             `background-color: ${rgba(palette.surfaceTop)}; border: 1px solid ${rgba(palette.rim)}; ` +
-            `border-radius: ${Math.round(24 * scale)}px; padding: ${Math.round(9 * scale)}px ${Math.round(18 * scale)}px; ` +
-            `spacing: ${Math.round(10 * scale)}px;`);
+            `border-radius: ${radius}px; padding: ${padY}px ${padX}px; spacing: ${spacing}px;`);
         this._pillIcon.gicon = this._gicon(content.title, content.configured);
-        this._pillIcon.icon_size = Math.round(PILL_ICON_SIZE * scale);
+        this._pillIcon.icon_size = icon;
         this._pillIcon.set_style(this._cssColor(content.color));
         this._pillTitle.text = content.title;
-        this._pillTitle.set_style(`color: ${rgba(palette.text)}; font-weight: bold; font-size: ${fontSize}px;`);
+        this._pillTitle.set_style(`color: ${rgba(palette.text)}; font-weight: bold; font-size: ${font}px;`);
         this._pillValue.text = content.value;
         this._pillValue.visible = Boolean(content.value);
-        this._pillValue.set_style(`color: ${rgba(content.color)}; font-weight: bold; font-size: ${fontSize}px;`);
+        this._pillValue.set_style(`color: ${rgba(content.color)}; font-weight: bold; font-size: ${font}px;`);
         const [, width] = pill.get_preferred_width(-1);
         const [, height] = pill.get_preferred_height(width);
         const { x, y } = pillPlacement(monitor, this._scale(), this._look(), width, height, pointer);

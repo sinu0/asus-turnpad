@@ -6,6 +6,7 @@ labels to the overlay as rotation hints ("Zoom out  ‹  ›  Zoom in").
 
 from __future__ import annotations
 
+from config.dial_spec import SPEC
 from config.schema import MacroStep, StepType
 
 KEY_LABELS = {
@@ -227,51 +228,9 @@ def describe_macro(steps: list[MacroStep]) -> str:
     return ""
 
 
-# Function names map to GNOME (Adwaita) symbolic icons; kept in sync with
-# ICON_RULES in gnome/extension/extension.js. First match wins.
-ICON_RULES = (
-    (("terminal", "console"), "utilities-terminal"),
-    (("calculator",), "accessories-calculator"),
-    (("screenshot",), "camera-photo"),
-    (("lock screen",), "system-lock-screen"),
-    (("folder",), "folder"),
-    (("browser",), "web-browser"),
-    (("record",), "media-record"),
-    (("stream",), "network-transmit"),
-    (("pause",), "media-playback-pause"),
-    (("mic",), "audio-input-microphone"),
-    (("replay", "save"), "document-save"),
-    (("point", "cut", "split", "clip", "snap"), "edit-cut"),
-    (("layer",), "view-list"),
-    (("keyframe",), "starred"),
-    (("arrange", "order"), "view-sort-ascending"),
-    (("cursor",), "go-next"),
-    (("mirror",), "object-flip-horizontal"),
-    (("mute",), "audio-volume-muted"),
-    (("volume", "audio", "sound"), "audio-volume-high"),
-    (("keyboard",), "keyboard-brightness"),
-    (("bright", "exposure", "light"), "display-brightness"),
-    (("horizontal",), "object-flip-horizontal"),
-    (("scroll",), "object-flip-vertical"),
-    (("timeline",), "zoom-fit-best"),
-    (("zoom",), "system-search"),
-    (("undo", "history", "edit"), "edit-undo"),
-    (("redo",), "edit-redo"),
-    (("seek", "shuttle"), "media-seek-forward"),
-    (("frame",), "media-skip-forward"),
-    (("media", "track", "play", "music"), "media-playback-start"),
-    (("workspace",), "view-grid"),
-    (("tab",), "view-paged"),
-    (("back", "forward", "arrow"), "go-next"),
-    (("brush", "opacity", "paint", "draw"), "document-edit"),
-    (("rotate",), "object-rotate-right"),
-    (("scale",), "zoom-fit-best"),
-    (("photo", "image"), "image-x-generic"),
-    (("rating", "star"), "starred"),
-    (("label", "colour", "color"), "color-select"),
-    (("font", "text"), "font-x-generic"),
-    (("notif",), "preferences-system-notifications"),
-)
+# Function names map to GNOME (Adwaita) symbolic icons: [words, icon], the
+# same rules dial.js reads. First match wins.
+ICON_RULES = SPEC["iconRules"]
 
 
 # Offered by the icon picker of the settings app; all exist in Adwaita.

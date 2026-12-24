@@ -15,6 +15,7 @@ import Cairo from 'cairo';
 import System from 'system';
 
 import {
+    DEFAULT_APPEARANCE,
     DIAL_D,
     HINT_H,
     iconLayout,
@@ -31,7 +32,6 @@ import {
 
 const ROOT = GLib.path_get_dirname(GLib.path_get_dirname(System.programPath));
 const OUTPUT = ARGV[0] || GLib.build_filenamev([ROOT, 'preview']);
-const ACCENT = '#e7b98d';
 const ICON_THEMES = ['/usr/share/icons/Adwaita', '/usr/share/icons/AdwaitaLegacy', '/usr/share/icons/hicolor'];
 
 const DEFAULT_MENU = ['Volume', 'Brightness', 'Scroll', 'Zoom', 'Undo / Redo', 'Media'];
@@ -45,7 +45,7 @@ function readJson(path) {
 function view(skin, state, details) {
     return {
         skin,
-        accent: parseColor(ACCENT, [1, 1, 1, 1]),
+        accent: parseColor(DEFAULT_APPEARANCE.accent, [1, 1, 1, 1]),
         appearance: { scale: 1, show_hints: true, show_pointer: true },
         state: {
             enabled: true,

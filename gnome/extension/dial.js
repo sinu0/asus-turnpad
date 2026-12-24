@@ -1,153 +1,73 @@
 // Painting of the on-screen dial. Shared by the Shell extension and the
 // preview renderer in tools/, so it imports nothing from GNOME Shell.
 import Cairo from 'cairo';
+import GLib from 'gi://GLib';
+
+// Sizes, names and rules this file shares with the Python dial (overlay/,
+// config/skins.py, config/labels.py): dial_spec.json next to it. Read once
+// with the module and without creating GObjects, so it works the same in the
+// Shell, in gjs and in tools/; without the file the import fails by name.
+const [SOURCE] = GLib.filename_from_uri(import.meta.url);
+const [, SPEC_BYTES] = GLib.file_get_contents(GLib.build_filenamev([GLib.path_get_dirname(SOURCE), 'dial_spec.json']));
+export const SPEC = JSON.parse(new TextDecoder().decode(SPEC_BYTES));
 
 // Logical geometry; everything is multiplied by the configured scale.
-export const DIAL_D = 360;
+export const { DIAL_D, HINT_H, DEFAULT_ACCENT } = SPEC.dial;
 export const DIAL_R = DIAL_D / 2;
-export const HINT_H = 46;
-// Room around the disc for its symmetric shadow.
-const OUTER_R = 162;
-const ICON_R = 113;
-const BUBBLE_R = 27;
-const HIGHLIGHT_R = 152;
-const GAUGE_R = 136;
-const GAUGE_W = 11;
-const CENTER_R = 70;
+// OUTER_R leaves room around the disc for its symmetric shadow.
+const {
+    OUTER_R, ICON_R, BUBBLE_R, HIGHLIGHT_R, GAUGE_R, GAUGE_W, GAUGE_STEPS, CENTER_R, POINTER_GLOW_R,
+    ICON_SIZE, CENTER_ICON_SIZE, HINT_W, FONT,
+} = SPEC.dial;
 // Half the size of the square around the centre disc and its halo.
 const CENTER_EXTENT = CENTER_R + 12;
-const POINTER_GLOW_R = 15;
 // Side of the square the finger dot is painted in.
 export const POINTER_SIZE = 2 * POINTER_GLOW_R;
-const ICON_SIZE = 20;
-const CENTER_ICON_SIZE = 26;
 // Level gauges open at the bottom like a knob scale.
 const GAUGE_START = 0.75 * Math.PI;
 const GAUGE_SWEEP = 1.5 * Math.PI;
-const FONT = 'Adwaita Sans';
 
 // A group's list beside the dial: rows of functions, a header with the
 // group's name and, with hints on, a footer saying how to use it. The
 // panel sits in a margin for its shadow; that margin may overlap the
-// dial's own empty margin.
-const LIST_W = 232;
-const LIST_ROW_H = 40;
-const LIST_HEADER_H = 34;
-const LIST_FOOTER_H = 22;
-const LIST_PAD = 8;
-const LIST_MARGIN = 12;
-const LIST_RADIUS = 18;
-const LIST_ICON_SIZE = 18;
-// More functions scroll; the highlight stays near the middle.
-export const LIST_ROWS_MAX = 7;
-// The smallest a list gets to fit beside a large dial on a small screen.
-const LIST_SCALE_MIN = 0.6;
+// dial's own empty margin. More than LIST_ROWS_MAX functions scroll, the
+// highlight stays near the middle; LIST_SCALE_MIN is the smallest a list
+// gets to fit beside a large dial on a small screen.
+const {
+    LIST_W, LIST_ROW_H, LIST_HEADER_H, LIST_FOOTER_H, LIST_PAD, LIST_MARGIN, LIST_RADIUS, LIST_ICON_SIZE,
+    LIST_ROWS_MAX, LIST_SCALE_MIN, LIST_FOOTER,
+} = SPEC.list;
 
-export const DEFAULT_SKIN = 'glass';
+// The overlay section of config.json the dial reads.
+export const DEFAULT_APPEARANCE = SPEC.appearance;
+export const DEFAULT_SKIN = DEFAULT_APPEARANCE.skin;
 
 // Outline of the disc. 'custom' is drawn in the settings app: points
 // spread evenly around the centre, each at its own distance (a fraction of
 // the full radius), joined straight or smoothly. Every outline stays inside
 // the dial's square, so icons and the touch ring keep their places.
-export const DIAL_SHAPES = ['circle', 'square', 'octagon', 'knurled', 'scalloped', 'custom'];
-export const OUTLINE_POINTS_MIN = 3;
-export const OUTLINE_POINTS_MAX = 24;
-export const OUTLINE_RADIUS_MIN = 0.5;
 // Points may reach the corners of the dial's square (half its width is
 // OUTLINE_BOX times the radius), so a full-size square fits.
-export const OUTLINE_BOX = 1.08;
+// TILE_SHAPES: outline of a function in the bubble menu. FALLBACK_SKIN: the
+// dark glass look, used when skins.json cannot be read.
+const {
+    MENU_STYLES, DIAL_SHAPES, TILE_SHAPES, TILE_SIZE_MIN, TILE_SIZE_MAX,
+    OUTLINE_POINTS_MIN, OUTLINE_POINTS_MAX, OUTLINE_RADIUS_MIN, OUTLINE_BOX, FALLBACK_SKIN,
+} = SPEC.skins;
 
 // Farthest a point at this position may go, as a fraction of the radius.
 export function outlineLimit(index, count) {
     const angle = index / count * 2 * Math.PI - Math.PI / 2;
     return Math.min(1.5, OUTLINE_BOX / Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))));
 }
-// Outline of a function in the bubble menu.
-export const TILE_SHAPES = ['circle', 'square', 'diamond', 'hexagon'];
-export const TILE_SIZE_MIN = 0.75;
-export const TILE_SIZE_MAX = 1.25;
 // A background picture is a PNG next to the skin file, named plainly.
 const IMAGE_NAME = /^[\w.-]+\.png$/i;
 
-// Used when skins.json cannot be read: the dark glass look.
-export const FALLBACK_SKIN = {
-    name: 'Dark glass',
-    menu: 'bubbles',
-    shape: 'circle',
-    tile: 'circle',
-    tileSize: 1,
-    palette: {
-        surfaceTop: [0.17, 0.175, 0.205, 0.97],
-        surfaceBottom: [0.085, 0.09, 0.105, 0.97],
-        rim: [1, 1, 1, 0.09],
-        bubble: [1, 1, 1, 0.07],
-        segment: [1, 1, 1, 0.06],
-        track: [1, 1, 1, 0.08],
-        detent: [1, 1, 1, 0.16],
-        freeSlot: [1, 1, 1, 0.14],
-        centerTop: [0.205, 0.21, 0.245, 1],
-        centerBottom: [0.125, 0.13, 0.15, 1],
-        text: [0.96, 0.95, 0.93, 1],
-        muted: [0.70, 0.69, 0.67, 1],
-        icon: [0.86, 0.85, 0.83, 0.85],
-        iconOnColor: [0.08, 0.08, 0.09, 1],
-        pointer: [1, 1, 1, 0.95],
-        shadow: 0.45,
-    },
-};
-
-// Function names map to GNOME (Adwaita) symbolic icons, the same set the
-// settings app uses. First match wins, so specific words come first.
-const ICON_RULES = [
-    [['terminal', 'console'], 'utilities-terminal'],
-    [['calculator'], 'accessories-calculator'],
-    [['screenshot'], 'camera-photo'],
-    [['lock screen'], 'system-lock-screen'],
-    [['folder'], 'folder'],
-    [['browser'], 'web-browser'],
-    [['record'], 'media-record'],
-    [['stream'], 'network-transmit'],
-    [['pause'], 'media-playback-pause'],
-    [['mic'], 'audio-input-microphone'],
-    [['replay', 'save'], 'document-save'],
-    [['point', 'cut', 'split', 'clip', 'snap'], 'edit-cut'],
-    [['layer'], 'view-list'],
-    [['keyframe'], 'starred'],
-    [['arrange', 'order'], 'view-sort-ascending'],
-    [['cursor'], 'go-next'],
-    [['mirror'], 'object-flip-horizontal'],
-    [['mute'], 'audio-volume-muted'],
-    [['volume', 'audio', 'sound'], 'audio-volume-high'],
-    [['keyboard'], 'keyboard-brightness'],
-    [['bright', 'exposure', 'light'], 'display-brightness'],
-    [['horizontal'], 'object-flip-horizontal'],
-    [['scroll'], 'object-flip-vertical'],
-    [['timeline'], 'zoom-fit-best'],
-    [['zoom'], 'system-search'],
-    [['undo', 'history', 'edit'], 'edit-undo'],
-    [['redo'], 'edit-redo'],
-    [['seek', 'shuttle'], 'media-seek-forward'],
-    [['frame'], 'media-skip-forward'],
-    [['media', 'track', 'play', 'music'], 'media-playback-start'],
-    [['workspace'], 'view-grid'],
-    [['tab'], 'view-paged'],
-    [['back', 'forward', 'arrow'], 'go-next'],
-    [['brush', 'opacity', 'paint', 'draw'], 'document-edit'],
-    [['rotate'], 'object-rotate-right'],
-    [['scale'], 'zoom-fit-best'],
-    [['photo', 'image'], 'image-x-generic'],
-    [['rating', 'star'], 'starred'],
-    [['label', 'colour', 'color'], 'color-select'],
-    [['font', 'text'], 'font-x-generic'],
-    [['notif'], 'preferences-system-notifications'],
-];
-
-// Sides the dial may take around the pointer (position "pointer"), and its
-// distance from the pointer in logical pixels. The gap is not multiplied by
-// the dial's scale: it is what the user set.
-export const POINTER_SIDES = ['below-right', 'below-left', 'above-right', 'above-left', 'right', 'left', 'above', 'below'];
-export const POINTER_GAP = 24;
-export const POINTER_GAP_MAX = 400;
+// Sides the dial may take around the pointer (position "pointer") with their
+// [vertical, horizontal] directions: 1 below or right of the pointer, -1
+// above or left, 0 centred on it. The gap (up to POINTER_GAP_MAX logical
+// pixels) is not multiplied by the dial's scale: it is what the user set.
+const { LOOK_POSITIONS, LOOK_VISIBILITIES, POINTER_SIDES, POINTER_DIRECTIONS, POINTER_GAP_MAX } = SPEC.look;
 
 // Where a box (width × height) goes next to the pointer ([x, y] on the
 // monitor): on the given side, gap pixels away; middle is the height of the
@@ -157,10 +77,7 @@ export const POINTER_GAP_MAX = 400;
 // and covers the pointer only when no side leaves room.
 export function besidePointer(monitor, pointer, side, gap, width, height, middle) {
     const [px, py] = pointer;
-    // [vertical, horizontal]: 1 below or right of the pointer, -1 above or
-    // left, 0 centred on it.
-    const directions = [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 1], [0, -1], [-1, 0], [1, 0]];
-    const [v, h] = directions[Math.max(0, POINTER_SIDES.indexOf(side))];
+    const [v, h] = POINTER_DIRECTIONS[Math.max(0, POINTER_SIDES.indexOf(side))];
     let candidates;
     if (v && h)
         candidates = [[v, h], [v, -h], [-v, h], [-v, -h]];
@@ -194,7 +111,7 @@ export function besidePointer(monitor, pointer, side, gap, width, height, middle
 // "pointer", with side and gap (besidePointer()); unknown, the dial goes
 // to "lower".
 export function overlayPlacement(monitor, scale, position, custom = null, pointer = null,
-    side = POINTER_SIDES[0], gap = POINTER_GAP) {
+    side = DEFAULT_APPEARANCE.pointer_side, gap = DEFAULT_APPEARANCE.pointer_gap) {
     const width = Math.round(DIAL_D * scale);
     const height = Math.round((DIAL_D + HINT_H) * scale);
     const clamp = (value, maximum) => Math.max(0, Math.min(maximum, Math.round(value)));
@@ -272,30 +189,20 @@ export function submenuPlacement(monitor, dial, scale, size, preferRight = true)
     };
 }
 
-const LOOK_POSITIONS = ['center', 'lower', 'bottom', 'top', 'custom', 'pointer'];
-const LOOK_VISIBILITIES = ['full', 'fade', 'pill'];
-
 // Where and how the dial shows: the overlay section of config.json
 // (appearance) with the profile's and function's overrides from the
 // driver (look) on top; invalid values fall back a level.
 export function effectiveLook(appearance, look) {
-    const levels = [look && typeof look === 'object' ? look : {}, appearance, {}];
-    const pick = (key, valid, fallback) => {
-        for (const level of levels) {
-            if (valid(level[key]))
-                return level[key];
-        }
-        return fallback;
-    };
+    const levels = [look && typeof look === 'object' ? look : {}, appearance, DEFAULT_APPEARANCE];
+    const pick = (key, valid) => levels.find(level => valid(level[key]))[key];
     const fraction = value => typeof value === 'number' && value >= 0 && value <= 1;
     return {
-        position: pick('position', value => LOOK_POSITIONS.includes(value), 'lower'),
-        custom: [pick('custom_x', fraction, 0.5), pick('custom_y', fraction, 0.5)],
-        visibility: pick('visibility', value => LOOK_VISIBILITIES.includes(value), 'full'),
-        fadeOpacity: pick('fade_opacity', value => typeof value === 'number' && value >= 0 && value <= 100, 35) / 100,
-        pointerSide: pick('pointer_side', value => POINTER_SIDES.includes(value), POINTER_SIDES[0]),
-        pointerGap: pick('pointer_gap', value => typeof value === 'number' && value >= 0 && value <= POINTER_GAP_MAX,
-            POINTER_GAP),
+        position: pick('position', value => LOOK_POSITIONS.includes(value)),
+        custom: [pick('custom_x', fraction), pick('custom_y', fraction)],
+        visibility: pick('visibility', value => LOOK_VISIBILITIES.includes(value)),
+        fadeOpacity: pick('fade_opacity', value => typeof value === 'number' && value >= 0 && value <= 100) / 100,
+        pointerSide: pick('pointer_side', value => POINTER_SIDES.includes(value)),
+        pointerGap: pick('pointer_gap', value => typeof value === 'number' && value >= 0 && value <= POINTER_GAP_MAX),
     };
 }
 
@@ -343,9 +250,16 @@ export function pillPlacement(monitor, scale, look, width, height, pointer = nul
     };
 }
 
+// Sizes of the pill's text, icon and frame at a scale.
+export function pillSizes(scale) {
+    return Object.fromEntries(Object.entries(SPEC.pill).map(([name, size]) => [name, Math.round(size * scale)]));
+}
+
+// Function names map to GNOME (Adwaita) symbolic icons, the same set the
+// settings app uses. First match wins, so specific words come first.
 export function iconNameFor(title) {
     const name = (title || '').toLowerCase();
-    for (const [words, icon] of ICON_RULES) {
+    for (const [words, icon] of SPEC.iconRules) {
         if (words.some(word => name.includes(word)))
             return `${icon}-symbolic`;
     }
@@ -384,14 +298,14 @@ export function resolveSkin(skins, id) {
     let current = skins?.[id] ?? skins?.[DEFAULT_SKIN];
     while (current && typeof current === 'object' && !chain.includes(current) && chain.length < 8) {
         chain.unshift(current);
-        current = skins?.[current.base];
+        current = typeof current.base === 'string' ? skins?.[current.base] : null;
     }
     let { menu, shape, tile, tileSize } = FALLBACK_SKIN;
     let background = null;
     let outline = null;
     const palette = { ...FALLBACK_SKIN.palette };
     for (const skin of chain) {
-        if (skin.menu === 'segments' || skin.menu === 'bubbles')
+        if (MENU_STYLES.includes(skin.menu))
             menu = skin.menu;
         if (DIAL_SHAPES.includes(skin.shape))
             shape = skin.shape;
@@ -648,8 +562,6 @@ export function paintPointer(cr, view, color) {
 }
 
 // --- group list -----------------------------------------------------------
-
-const LIST_FOOTER = 'Turn: move  ·  Tap centre: choose  ·  Hold: back';
 
 // Top left corner of a row of the list and its size, unscaled.
 function listRow(row) {
@@ -1081,8 +993,8 @@ function drawGauge(cr, view, cx, cy) {
         cr.arc(cx, cy, GAUGE_R, 0, 2 * Math.PI);
         cr.stroke();
         cr.setLineWidth(2);
-        for (let index = 0; index < 24; index++) {
-            const angle = index / 24 * 2 * Math.PI;
+        for (let index = 0; index < GAUGE_STEPS; index++) {
+            const angle = index / GAUGE_STEPS * 2 * Math.PI;
             cr.moveTo(cx + Math.cos(angle) * (GAUGE_R - 3), cy + Math.sin(angle) * (GAUGE_R - 3));
             cr.lineTo(cx + Math.cos(angle) * (GAUGE_R + 3), cy + Math.sin(angle) * (GAUGE_R + 3));
         }
@@ -1217,11 +1129,10 @@ function drawHints(cr, view, cx, cy) {
     if (!ccw && !cw && !center)
         return;
 
-    const width = 300;
     const height = center ? 40 : 24;
     const top = cy - HINT_H / 2 + 2;
     cr.save();
-    roundedRect(cr, cx - width / 2, top, width, height, 12);
+    roundedRect(cr, cx - HINT_W / 2, top, HINT_W, height, 12);
     cr.setSourceRGBA(...palette.surfaceBottom);
     cr.fillPreserve();
     cr.setLineWidth(1);
@@ -1229,12 +1140,12 @@ function drawHints(cr, view, cx, cy) {
     cr.stroke();
     const arrowColor = functionColor(view);
     if (ccw) {
-        drawTurnArrow(cr, cx - width / 2 + 18, top + 12, false, arrowColor);
-        drawAlignedText(cr, ccw, cx - width / 2 + 30, top + 12, 11, palette.text, 'left');
+        drawTurnArrow(cr, cx - HINT_W / 2 + 18, top + 12, false, arrowColor);
+        drawAlignedText(cr, ccw, cx - HINT_W / 2 + 30, top + 12, 11, palette.text, 'left');
     }
     if (cw) {
-        drawTurnArrow(cr, cx + width / 2 - 18, top + 12, true, arrowColor);
-        drawAlignedText(cr, cw, cx + width / 2 - 30, top + 12, 11, palette.text, 'right');
+        drawTurnArrow(cr, cx + HINT_W / 2 - 18, top + 12, true, arrowColor);
+        drawAlignedText(cr, cw, cx + HINT_W / 2 - 30, top + 12, 11, palette.text, 'right');
     }
     if (center)
         drawCenteredText(cr, center, cx, top + 29, 9, palette.muted, false);

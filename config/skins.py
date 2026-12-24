@@ -9,35 +9,39 @@ one. The format is described in ``SKINS.md``. Resolution mirrors
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 
+from config.dial_spec import SPEC
 from config.schema import CONFIG_DIR
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BUILTIN_SKINS_FILE = PROJECT_ROOT / "gnome" / "extension" / "skins.json"
 SKINS_DIR = CONFIG_DIR / "skins"
-DEFAULT_SKIN = "glass"
-MENU_STYLES = ("bubbles", "segments")
-# Twins of DIAL_SHAPES, TILE_SHAPES and the limits in dial.js.
-DIAL_SHAPES = ("circle", "square", "octagon", "knurled", "scalloped", "custom")
-TILE_SHAPES = ("circle", "square", "diamond", "hexagon")
-TILE_SIZE_MIN, TILE_SIZE_MAX = 0.75, 1.25
-OUTLINE_POINTS_MIN, OUTLINE_POINTS_MAX = 3, 24
-OUTLINE_RADIUS_MIN = 0.5
+DEFAULT_SKIN = SPEC["appearance"]["skin"]
+# The names and limits dial.js reads from the same dial_spec.json.
+_SKINS = SPEC["skins"]
+MENU_STYLES = tuple(_SKINS["MENU_STYLES"])
+DIAL_SHAPES = tuple(_SKINS["DIAL_SHAPES"])
+TILE_SHAPES = tuple(_SKINS["TILE_SHAPES"])
+TILE_SIZE_MIN, TILE_SIZE_MAX = _SKINS["TILE_SIZE_MIN"], _SKINS["TILE_SIZE_MAX"]
+OUTLINE_POINTS_MIN, OUTLINE_POINTS_MAX = _SKINS["OUTLINE_POINTS_MIN"], _SKINS["OUTLINE_POINTS_MAX"]
+OUTLINE_RADIUS_MIN = _SKINS["OUTLINE_RADIUS_MIN"]
 # Points may reach the corners of the dial's square (half its width is
 # OUTLINE_BOX times the radius), so a full-size square fits.
-OUTLINE_BOX = 1.08
+OUTLINE_BOX = _SKINS["OUTLINE_BOX"]
 
 
 def outline_limit(index: int, count: int) -> float:
     """Farthest a point at this position may go, as a fraction of the radius."""
-    import math
-
     angle = index / count * 2 * math.pi - math.pi / 2
     return min(1.5, OUTLINE_BOX / max(abs(math.cos(angle)), abs(math.sin(angle))))
-# A background picture is a PNG next to the skin file, named plainly.
-IMAGE_NAME = re.compile(r"^[\w.-]+\.png$", re.IGNORECASE)
+
+
+# A background picture is a PNG next to the skin file, named plainly (ASCII
+# like the same rule in dial.js).
+IMAGE_NAME = re.compile(r"[\w.-]+\.png", re.IGNORECASE | re.ASCII)
 # Loaders note each skin file's directory here; never saved.
 DIR_KEY = "__dir"
 
@@ -64,45 +68,38 @@ PALETTE_KEYS = (
 )
 COLOR_KEYS = tuple(key for key, _label, _help in PALETTE_KEYS if key != "shadow")
 
-FALLBACK_SKIN = {
-    "name": "Dark glass",
-    "menu": "bubbles",
-    "shape": "circle",
-    "tile": "circle",
-    "tileSize": 1,
-    "palette": {
-        "surfaceTop": [0.17, 0.175, 0.205, 0.97],
-        "surfaceBottom": [0.085, 0.09, 0.105, 0.97],
-        "rim": [1, 1, 1, 0.09],
-        "bubble": [1, 1, 1, 0.07],
-        "segment": [1, 1, 1, 0.06],
-        "track": [1, 1, 1, 0.08],
-        "detent": [1, 1, 1, 0.16],
-        "freeSlot": [1, 1, 1, 0.14],
-        "centerTop": [0.205, 0.21, 0.245, 1],
-        "centerBottom": [0.125, 0.13, 0.15, 1],
-        "text": [0.96, 0.95, 0.93, 1],
-        "muted": [0.70, 0.69, 0.67, 1],
-        "icon": [0.86, 0.85, 0.83, 0.85],
-        "iconOnColor": [0.08, 0.08, 0.09, 1],
-        "pointer": [1, 1, 1, 0.95],
-        "shadow": 0.45,
-    },
-}
+FALLBACK_SKIN = _SKINS["FALLBACK_SKIN"]
 
 _HEX = re.compile(r"^#?([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$")
+
+
+def js_number(value) -> float:
+    """Number(value): NaN for anything that is not a number; None stands
+    for JSON null, which is 0."""
+    if value is None:
+        return 0.0
+    if isinstance(value, bool):
+        return float(value)
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return 0.0
+        try:
+            return float(text)
+        except ValueError:
+            return math.nan
+    return math.nan
 
 
 def parse_color(value, fallback):
     """[r, g, b(, a)] with 0–1 channels or "#rrggbb(aa)" → (r, g, b, a)."""
     if isinstance(value, (list, tuple)) and len(value) >= 3:
-        try:
-            channels = [max(0.0, min(1.0, float(channel))) for channel in value[:4]]
-        except (TypeError, ValueError):
+        channels = [js_number(channel) for channel in value]
+        if not all(map(math.isfinite, channels)):
             return tuple(fallback)
-        if len(channels) == 3:
-            channels.append(1.0)
-        return tuple(channels)
+        return tuple(max(0.0, min(1.0, channel)) for channel in [*channels, 1.0][:4])
     match = _HEX.match(str(value if value is not None else "").strip())
     if not match:
         return tuple(fallback)
@@ -180,11 +177,8 @@ def resolve_outline(outline) -> dict | None:
     """{"points": [radius fractions clockwise from the top], "smooth": bool} or None."""
     if not isinstance(outline, dict) or not isinstance(outline.get("points"), list):
         return None
-    try:
-        points = [float(point) for point in outline["points"]]
-    except (TypeError, ValueError):
-        return None
-    if not OUTLINE_POINTS_MIN <= len(points) <= OUTLINE_POINTS_MAX or any(point != point for point in points):
+    points = [js_number(point) for point in outline["points"]]
+    if not OUTLINE_POINTS_MIN <= len(points) <= OUTLINE_POINTS_MAX or not all(map(math.isfinite, points)):
         return None
     return {
         "points": [
@@ -204,10 +198,13 @@ def resolve_skin(skins: dict, skin_id: str) -> dict:
     with the picture found next to the skin file, or None.
     """
     chain = []
-    current = skins.get(skin_id) or skins.get(DEFAULT_SKIN)
+    current = skins.get(skin_id)
+    if current is None:
+        current = skins.get(DEFAULT_SKIN)
     while isinstance(current, dict) and current not in chain and len(chain) < 8:
         chain.insert(0, current)
-        current = skins.get(current.get("base"))
+        base = current.get("base")
+        current = skins.get(base) if isinstance(base, str) else None
 
     menu = FALLBACK_SKIN["menu"]
     shape, tile, tile_size = FALLBACK_SKIN["shape"], FALLBACK_SKIN["tile"], FALLBACK_SKIN["tileSize"]
@@ -223,28 +220,27 @@ def resolve_skin(skins: dict, skin_id: str) -> dict:
             shape = skin["shape"]
         if skin.get("tile") in TILE_SHAPES:
             tile = skin["tile"]
-        if isinstance(skin.get("tileSize"), (int, float)) and not isinstance(skin.get("tileSize"), bool):
-            tile_size = max(TILE_SIZE_MIN, min(TILE_SIZE_MAX, float(skin["tileSize"])))
+        size = skin.get("tileSize")
+        if isinstance(size, (int, float)) and not isinstance(size, bool) and math.isfinite(size):
+            tile_size = max(TILE_SIZE_MIN, min(TILE_SIZE_MAX, size))
         outline = resolve_outline(skin.get("outline")) or outline
         if "background" in skin and skin["background"] is None:
             background = None
         elif isinstance(skin.get("background"), dict) and skin.get(DIR_KEY):
             image = str(skin["background"].get("image") or "")
-            if IMAGE_NAME.match(image):
-                try:
-                    opacity = max(0.0, min(1.0, float(skin["background"].get("opacity", 1))))
-                except (TypeError, ValueError):
-                    opacity = 1.0
-                background = {"path": str(Path(skin[DIR_KEY]) / image), "opacity": opacity}
+            if IMAGE_NAME.fullmatch(image):
+                opacity = skin["background"].get("opacity")
+                opacity = 1.0 if opacity is None else js_number(opacity)
+                background = {"path": str(Path(skin[DIR_KEY]) / image),
+                              "opacity": max(0.0, min(1.0, opacity)) if math.isfinite(opacity) else 1.0}
         colours = skin.get("palette") if isinstance(skin.get("palette"), dict) else {}
         for key in palette:
             if key not in colours:
                 continue
             if key == "shadow":
-                try:
-                    palette["shadow"] = max(0.0, min(1.0, float(colours["shadow"])))
-                except (TypeError, ValueError):
-                    pass
+                shadow = js_number(colours["shadow"])
+                if math.isfinite(shadow):
+                    palette["shadow"] = max(0.0, min(1.0, shadow))
             else:
                 palette[key] = parse_color(colours[key], palette[key])
     if shape == "custom" and outline is None:

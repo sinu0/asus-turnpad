@@ -11,38 +11,44 @@ import os
 
 import cairo
 
+from config.dial_spec import SPEC
 from config.labels import icon_for_title
 from config.skins import parse_color
 from overlay import look
+from overlay.look import (
+    CENTER_ICON_SIZE,
+    DEFAULT_ACCENT,
+    DIAL_D,
+    DIAL_R,
+    GAUGE_R,
+    HIGHLIGHT_R,
+    ICON_R,
+    ICON_SIZE,
+    LIST_FOOTER_H,
+    LIST_HEADER_H,
+    LIST_ICON_SIZE,
+    LIST_MARGIN,
+    LIST_PAD,
+    LIST_ROW_H,
+    LIST_ROWS_MAX,
+    LIST_W,
+)
 
-DIAL_D = 360
-DIAL_R = DIAL_D / 2
-OUTER_R = 162
-ICON_R = 113
-BUBBLE_R = 27
-HIGHLIGHT_R = 152
-GAUGE_R = 136
-GAUGE_W = 11
-CENTER_R = 70
-ICON_SIZE = 20
-CENTER_ICON_SIZE = 26
+# What only the painting needs from dial_spec.json, as in dial.js.
+_DIAL = SPEC["dial"]
+OUTER_R = _DIAL["OUTER_R"]
+BUBBLE_R = _DIAL["BUBBLE_R"]
+GAUGE_W = _DIAL["GAUGE_W"]
+GAUGE_STEPS = _DIAL["GAUGE_STEPS"]
+CENTER_R = _DIAL["CENTER_R"]
+HINT_W = _DIAL["HINT_W"]
+FONT = _DIAL["FONT"]
+LIST_RADIUS = SPEC["list"]["LIST_RADIUS"]
+LIST_FOOTER = SPEC["list"]["LIST_FOOTER"]
 GAUGE_START = 0.75 * math.pi
 GAUGE_SWEEP = 1.5 * math.pi
 # The disc with its shadow, the area a preview has to fit.
 PAINTED_D = 2 * (OUTER_R + 20)
-FONT = "Adwaita Sans"
-DEFAULT_ACCENT = (0.906, 0.725, 0.553, 1)
-# A group's list beside the dial (twins of the LIST_* constants in dial.js).
-LIST_W = 232
-LIST_ROW_H = 40
-LIST_HEADER_H = 34
-LIST_FOOTER_H = 22
-LIST_PAD = 8
-LIST_MARGIN = 12
-LIST_RADIUS = 18
-LIST_ICON_SIZE = 18
-LIST_ROWS_MAX = 7
-LIST_FOOTER = "Turn: move  ·  Tap centre: choose  ·  Hold: back"
 
 
 def _rgb(text, fallback=DEFAULT_ACCENT):
@@ -428,8 +434,8 @@ def _gauge(cr, view):
         cr.arc(DIAL_R, DIAL_R, GAUGE_R, 0, 2 * math.pi)
         cr.stroke()
         cr.set_line_width(2)
-        for index in range(24):
-            angle = index / 24 * 2 * math.pi
+        for index in range(GAUGE_STEPS):
+            angle = index / GAUGE_STEPS * 2 * math.pi
             cr.move_to(DIAL_R + math.cos(angle) * (GAUGE_R - 3), DIAL_R + math.sin(angle) * (GAUGE_R - 3))
             cr.line_to(DIAL_R + math.cos(angle) * (GAUGE_R + 3), DIAL_R + math.sin(angle) * (GAUGE_R + 3))
         cr.set_source_rgba(*palette["detent"])
@@ -443,11 +449,11 @@ def _pointer(cr, view, radius, color):
     angle = math.radians(view.pointer) - math.pi / 2
     x = DIAL_R + math.cos(angle) * radius
     y = DIAL_R + math.sin(angle) * radius
-    glow = cairo.RadialGradient(x, y, 2, x, y, 15)
+    glow = cairo.RadialGradient(x, y, 2, x, y, look.POINTER_GLOW_R)
     glow.add_color_stop_rgba(0, color[0], color[1], color[2], 0.55)
     glow.add_color_stop_rgba(1, color[0], color[1], color[2], 0)
     cr.new_path()
-    cr.arc(x, y, 15, 0, 2 * math.pi)
+    cr.arc(x, y, look.POINTER_GLOW_R, 0, 2 * math.pi)
     cr.set_source(glow)
     cr.fill()
     cr.arc(x, y, 5.5, 0, 2 * math.pi)
@@ -628,8 +634,6 @@ def _text(cr, text, y, size, color, bold):
 # tests/layer_shell_in_container.sh compares them with dial.js on screen.
 
 CENTER_EXTENT = CENTER_R + 12
-GAUGE_STEPS = 24
-HINT_W = 300
 
 
 class _LiveMenu:
