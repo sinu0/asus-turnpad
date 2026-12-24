@@ -13,6 +13,7 @@ shrink to the size.
 """
 
 import copy
+import errno
 import json
 import os
 import sys
@@ -68,8 +69,8 @@ def overflowing(window):
     found = []
 
     def walk(widget):
-        # Overlay scrollbars sit on the edge on purpose.
-        if not widget.get_mapped() or isinstance(widget, Gtk.Scrollbar):
+        # Overlay scrollbars sit on the edge on purpose; a toast that comes or goes has no place yet.
+        if not widget.get_mapped() or isinstance(widget, Gtk.Scrollbar) or type(widget).__name__ == "AdwToastWidget":
             return
         ok, bounds = widget.compute_bounds(window)
         if ok:
@@ -512,6 +513,8 @@ def sidebar_faults(app):
 def steps(app, result, size_names):
     window = app._window
     profile = app.config.profiles[0]
+    if not app._unsaved:
+        result.append("the first start did not try to save the settings")
     result.extend(sidebar_faults(app))
     result.extend(visibility_faults(app))
     result.extend(editing_faults(app))
@@ -581,8 +584,13 @@ def main():
     # Both openers on: the Driver page shows its hint.
     config.mouse.enabled = True
     config.spacemouse.enabled = True
+    # The first start in a home that cannot be written: the window opens all the same.
+    def read_only(_config):
+        raise OSError(errno.EROFS, os.strerror(errno.EROFS))
+
     demo.replace_in_app(
-        CONFIG_FILE=Path(__file__), load_config=lambda: config, load_skins=demo.builtin_skins,
+        CONFIG_FILE=output.with_name("read-only") / "config.json", migrate_old_format=lambda **_layout: config,
+        save_config=read_only, load_skins=demo.builtin_skins,
         # The Screen page shows only with a SpacePilot Pro plugged in.
         screens_present=lambda: [PresentScreen(SPACEPILOT_PRO, 1, 4, "/probe")],
     )

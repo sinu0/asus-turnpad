@@ -159,7 +159,8 @@ class Application(
 
         if self._config_problem is not None:
             return
-        if CONFIG_FILE.exists():
+        first_start = not CONFIG_FILE.exists()
+        if not first_start:
             try:
                 self.config = load_config()
             except (OSError, ValueError) as error:
@@ -218,6 +219,9 @@ class Application(
         self._window.set_content(self._toasts)
         self._window.connect("notify::is-active", self._on_window_active)
         self._refresh_all()
+        if first_start:
+            # Now that a home that cannot be written has a window to say so in.
+            self._store_config()
         self._watch_config_file()
         self._window.present()
         self._refresh_diagnostics()
