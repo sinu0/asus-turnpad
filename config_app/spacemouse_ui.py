@@ -225,9 +225,6 @@ class SpaceMouseExtras:
         self._sm_blender_button = None
         self._sm_poll_source = 0
 
-    def _config(self):
-        return self.config
-
     def _sm_titles(self):
         """Command id -> title of the lists seen so far, to name app actions in the rows."""
         titles = {}

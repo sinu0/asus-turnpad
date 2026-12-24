@@ -60,9 +60,6 @@ class SpaceMouseButtonDialog(EditorDialog):
         return {"working": working, "stored": copy.deepcopy(working), "label": current.label if current else ""}
 
     def _commit(self, number):
-        # An Undo may come after the editor was closed.
-        if self.closed:
-            return
         state = self.states[number]
         for slot, action in state["working"].items():
             if sm.is_valid(action):
@@ -166,7 +163,6 @@ class ActionSection:
 
     def __init__(self, app, working, slot, title, description, name, commit):
         self.app = app
-        self.closed = False
         self.working = working
         self.slot = slot
         self.name = name
@@ -291,9 +287,6 @@ class ActionSection:
         )
 
     def _steps_changed(self):
-        # An Undo may come after the editor was closed.
-        if self.closed:
-            return
         action = self.working[self.slot]
         if action is not None and action.type == "macro":
             action.macro = self.holder.macro_center
