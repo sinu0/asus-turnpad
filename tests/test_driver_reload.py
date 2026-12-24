@@ -478,6 +478,31 @@ class ValueCommandTest(unittest.TestCase):
                 time.sleep(0.02)
 
 
+class LoggingTest(DriverTestCase):
+    """Every module's messages once: in the journal as a service, on stderr by hand."""
+
+    def handlers(self, with_systemd, service):
+        class JournalHandler(logging.Handler):
+            pass
+
+        stderr = os.fstat(2)
+        # A terminal started by the desktop may have inherited the variable.
+        stream = f"{stderr.st_dev}:{stderr.st_ino}" if service else "8:12345"
+        root = logging.RootLogger(logging.WARNING)
+        modules = {"systemd.journal": SimpleNamespace(JournalHandler=JournalHandler) if with_systemd else None}
+        with mock.patch.object(logging, "root", root), mock.patch.dict(sys.modules, modules), \
+                mock.patch.dict(os.environ, {"JOURNAL_STREAM": stream, "LOG": "DEBUG"}):
+            dialpad.setup_logging()
+        self.assertEqual(root.level, logging.DEBUG)
+        return [type(handler).__name__ for handler in root.handlers]
+
+    def test_messages_arrive_once_and_from_all_modules(self):
+        self.assertEqual(self.handlers(with_systemd=True, service=True), ["JournalHandler"])
+        self.assertEqual(self.handlers(with_systemd=False, service=True), ["StreamHandler"])
+        self.assertEqual(self.handlers(with_systemd=True, service=False), ["StreamHandler", "JournalHandler"])
+        self.assertEqual(self.handlers(with_systemd=False, service=False), ["StreamHandler"])
+
+
 class XauthFileTest(DriverTestCase):
     def test_only_files_of_the_user_count(self):
         with tempfile.TemporaryDirectory() as directory:

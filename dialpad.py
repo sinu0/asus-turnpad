@@ -36,16 +36,32 @@ from driver.state import state
 log = logging.getLogger(SLUG)
 
 
+def stderr_is_journal():
+    """systemd names the stream; a terminal can inherit the name of another program's, so compare."""
+    try:
+        entry = os.fstat(2)
+    except OSError:
+        return False
+    return os.environ.get('JOURNAL_STREAM') == f'{entry.st_dev}:{entry.st_ino}'
+
+
 def setup_logging():
-    logging.basicConfig(
-        format='%(asctime)s %(levelname)s %(message)s',
-        level=os.environ.get('LOG', 'INFO')
-    )
+    """To stderr and, with python-systemd, to the journal; as a service only once to the journal."""
+    level = os.environ.get('LOG', 'INFO')
     try:
         from systemd.journal import JournalHandler
+        journal = JournalHandler()
     except Exception:
-        return
-    log.addHandler(JournalHandler())
+        journal = None
+    if journal and stderr_is_journal():
+        logging.getLogger().setLevel(level)
+    else:
+        logging.basicConfig(
+            format='%(asctime)s %(levelname)s %(message)s',
+            level=level
+        )
+    if journal:
+        logging.getLogger().addHandler(journal)
 
 
 def newest_xauth_file(pattern='/tmp/xauth_*'):
