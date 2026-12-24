@@ -417,7 +417,7 @@ class DriverPage:
         if "config_revision" not in status:
             return "Unknown (older driver)"
         revision = str(status.get("config_revision") or "")
-        parts = [f"Applied ({revision})" if revision else "No config.json: the layout's shortcuts"]
+        parts = [f"Applied ({revision})" if revision else "No config.json: the default functions"]
         if status.get("config_pending"):
             # The driver applies it between gestures.
             parts.append("the newest settings apply when the finger lifts")

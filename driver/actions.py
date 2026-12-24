@@ -73,7 +73,7 @@ def run_app_command(command, fallback_keys=None):
         return True
     keys = [key for key in fallback_keys or [] if isinstance(key, str) and key]
     if keys:
-        resolved = [virtual_device.resolve_evdev_key(key) for key in keys]
+        resolved = virtual_device.resolve_evdev_keys(keys)
         virtual_device.send_key_event(resolved[0] if len(resolved) == 1 else resolved)
         log.debug("%s: %s -> shortcut %s", outcome, command, "+".join(keys))
         return False
@@ -88,7 +88,7 @@ def run_app_command(command, fallback_keys=None):
 
 def execute_config_macro(steps, scroll_multiplier=1):
     def send_keys(keys):
-        resolved_keys = [virtual_device.resolve_evdev_key(key) for key in keys]
+        resolved_keys = virtual_device.resolve_evdev_keys(keys)
         virtual_device.send_key_event(resolved_keys[0] if len(resolved_keys) == 1 else resolved_keys)
 
     def scroll(direction, value, axis=None, held=None):
@@ -103,7 +103,7 @@ def execute_config_macro(steps, scroll_multiplier=1):
             codes = [EV_REL.REL_HWHEEL, EV_REL.REL_HWHEEL_HI_RES]
         else:
             codes = [EV_REL.REL_WHEEL, EV_REL.REL_WHEEL_HI_RES]
-        held_keys = [virtual_device.resolve_evdev_key(key) for key in held or []]
+        held_keys = virtual_device.resolve_evdev_keys(held or [])
         if virtual_device.hold_scroll_modifiers(held_keys):
             # Let the compositor register the modifier before the wheel.
             sleep(0.02)

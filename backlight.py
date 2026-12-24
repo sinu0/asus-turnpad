@@ -67,6 +67,8 @@ class KeyboardBacklight:
             from gi.repository import Gio
 
             self._bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+            # Else GLib ends the driver when the system bus goes away.
+            self._bus.set_exit_on_close(False)
             self._maximum = self._call("GetMaxBrightness")
             self.refresh()
             if on_change is not None and self._maximum:

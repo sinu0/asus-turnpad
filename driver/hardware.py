@@ -1,11 +1,10 @@
-"""The touchpad and its DialPad: finding them, the light, the pointer, an emulated dial."""
+"""The touchpad and its DialPad: finding them, the light, an emulated dial."""
 
 import fcntl
 import glob
 import logging
 import os
 import re
-import shutil
 import subprocess
 import sys
 from time import sleep
@@ -16,10 +15,10 @@ import layout_detect
 import physical_dial
 from backlight import commands_for_level
 from config.identity import SLUG
-from desktop import kwin_script
 from dial_gesture import emulated_dial
-from driver import worker
+from driver import pointer_hold, worker
 from driver.state import state
+from keyboards import input_devices_text
 
 # Only a fallback when i2ctransfer (i2c-tools) fails.
 try:
@@ -28,17 +27,6 @@ except ImportError:
     I2C = None
 
 log = logging.getLogger(SLUG)
-
-# There while the driver has the touchpad switched off, so the next start can switch
-# it on after a kill. Not in the config dir: every write there reloads the settings.
-TOUCHPAD_OFF_FILE = (
-    os.path.join(os.environ["XDG_RUNTIME_DIR"], SLUG + "-touchpad-off.json") if os.environ.get("XDG_RUNTIME_DIR") else ""
-)
-QDBUS = shutil.which("qdbus") or shutil.which("qdbus6") or shutil.which("qdbus-qt6")
-gsettings_max_failure_count = 1
-qdbus_max_failure_count = 1
-xinput_max_failure_count = 1
-synclient_status_max_failure_count = 1
 
 
 def choose_modes():
@@ -59,10 +47,9 @@ def choose_modes():
         # dial-debug: every hidraw node and input device, to see how the knob shows up
         for node, hid_name, hid_id in physical_dial.hidraw_nodes():
             log.info("dial-debug: hidraw %s name=%r id=%s", node, hid_name, hid_id)
-        with open('/proc/bus/input/devices', 'r') as f:
-            for line in f:
-                if line.startswith("N: Name=") and ("ASUS2020" in line or "0B05:0220" in line.upper()):
-                    log.info("dial-debug: input device of the knob: %s", line.strip())
+        for line in input_devices_text().splitlines():
+            if line.startswith("N: Name=") and ("ASUS2020" in line or "0B05:0220" in line.upper()):
+                log.info("dial-debug: input device of the knob: %s", line.strip())
         if state.physical_dial_path:
             log.info("Physical ASUS Dial found at %s: the knob is the dial, the touchpad stays a touchpad", state.physical_dial_path)
         else:
@@ -103,48 +90,46 @@ def find_touchpad(spacemouse_alone):
 
         touchpad_detected = 0
 
-        with open('/proc/bus/input/devices', 'r') as f:
-            lines = f.readlines()
-            for line in lines:
-                # Look for the touchpad #
+        for line in input_devices_text().splitlines():
+            # Look for the touchpad #
 
-                # https://github.com/mohamed-badaoui/asus-touchpad-numpad-driver/issues/87
-                # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/95
-                # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/110
+            # https://github.com/mohamed-badaoui/asus-touchpad-numpad-driver/issues/87
+            # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/95
+            # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/110
+            # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/161
+            # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/198
+            # https://github.com/asus-linux-drivers/asus-stylus-driver/issues/17
+            if state.mouse_mode:
+                pass
+            elif touchpad_detected == 0 and state.emulation and line.startswith("N: Name=") and layout_detect.is_touchpad(line) and "DialPad" not in line:
+                touchpad_detected = 1
+                log.info('Detecting touchpad for the emulated dial from string: \"%s\"', line.strip())
+                state.touchpad_name = line.split("\"")[1]
+            elif (touchpad_detected == 0 and not state.emulation and ("Name=\"ASUE" in line or "Name=\"ELAN" in line or "Name=\"ASUP" in line or "Name=\"ASUF" in line or "Name=\"ASCE" in line or "Name=\"ASCF" in line or "Name=\"ASCP" in line) and "Touchpad" in line and not "9009" in line and not "9008" in line):
+                touchpad_detected = 1
+                log.info('Detecting touchpad from string: \"%s\"', line.strip())
+                state.touchpad_name = line.split("\"")[1]
+
                 # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/161
-                # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/198
-                # https://github.com/asus-linux-drivers/asus-stylus-driver/issues/17
-                if state.mouse_mode:
-                    pass
-                elif touchpad_detected == 0 and state.emulation and line.startswith("N: Name=") and layout_detect.is_touchpad(line) and "DialPad" not in line:
-                    touchpad_detected = 1
-                    log.info('Detecting touchpad for the emulated dial from string: \"%s\"', line.strip())
-                    state.touchpad_name = line.split("\"")[1]
-                elif (touchpad_detected == 0 and not state.emulation and ("Name=\"ASUE" in line or "Name=\"ELAN" in line or "Name=\"ASUP" in line or "Name=\"ASUF" in line or "Name=\"ASCE" in line or "Name=\"ASCF" in line or "Name=\"ASCP" in line) and "Touchpad" in line and not "9009" in line and not "9008" in line):
-                    touchpad_detected = 1
-                    log.info('Detecting touchpad from string: \"%s\"', line.strip())
-                    state.touchpad_name = line.split("\"")[1]
+                if ("ASUF1416" in line or "ASUF1205" in line or "ASUF1204" in line):
+                  state.device_addr = 0x38
+                else:
+                  state.device_addr = 0x15
 
-                    # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/161
-                    if ("ASUF1416" in line or "ASUF1205" in line or "ASUF1204" in line):
-                      state.device_addr = 0x38
-                    else:
-                      state.device_addr = 0x15
+            if touchpad_detected == 1:
+                if "S: " in line:
+                    # search device id
+                    state.device_id = re.sub(r".*i2c-(\d+)/.*$", r'\1', line).replace("\n", "")
+                    log.info('Set touchpad device id %s from %s', state.device_id, line.strip())
+                    hid_device = "/sys" + line.split("=", 1)[1].strip().split("/input/")[0]
+                    hidraw_nodes = sorted(glob.glob(f"{hid_device}/hidraw/hidraw*"))
+                    state.hidraw_path = f"/dev/{os.path.basename(hidraw_nodes[0])}" if hidraw_nodes else None
 
-                if touchpad_detected == 1:
-                    if "S: " in line:
-                        # search device id
-                        state.device_id = re.sub(r".*i2c-(\d+)/.*$", r'\1', line).replace("\n", "")
-                        log.info('Set touchpad device id %s from %s', state.device_id, line.strip())
-                        hid_device = "/sys" + line.split("=", 1)[1].strip().split("/input/")[0]
-                        hidraw_nodes = sorted(glob.glob(f"{hid_device}/hidraw/hidraw*"))
-                        state.hidraw_path = f"/dev/{os.path.basename(hidraw_nodes[0])}" if hidraw_nodes else None
-
-                    if "H: " in line:
-                        state.touchpad = line.split("event")[1]
-                        state.touchpad = state.touchpad.split(" ")[0]
-                        touchpad_detected = 2
-                        log.info('Set touchpad id %s from %s', state.touchpad, line.strip())
+                if "H: " in line:
+                    state.touchpad = line.split("event")[1]
+                    state.touchpad = state.touchpad.split(" ")[0]
+                    touchpad_detected = 2
+                    log.info('Set touchpad id %s from %s', state.touchpad, line.strip())
 
 
         # The mouse dial needs no touchpad (the mouse is looked for later, and
@@ -152,10 +137,8 @@ def find_touchpad(spacemouse_alone):
         if touchpad_detected != 2 and not touchpad_optional:
             try_times -= 1
             if try_times == 0:
-                with open('/proc/bus/input/devices', 'r') as f:
-                    lines = f.readlines()
-                    for line in lines:
-                        log.error(line)
+                for line in input_devices_text().splitlines():
+                    log.error(line)
                 log.error("Can't find touchpad (code: %s)", touchpad_detected)
                 if not state.emulation:
                     log.error("No touchpad with a DialPad found; other touchpads need Driver > Touchpad mode in the settings app")
@@ -354,143 +337,6 @@ def apply_backlight():
             send_value_to_touchpad(command)
 
 
-def gsettingsGet(path, name):
-    if state.gsettings_failure_count < gsettings_max_failure_count:
-        try:
-            cmd = ['gsettings', 'get', path, name]
-            result = subprocess.check_output(cmd).rstrip()
-            return result
-        except Exception as e:
-            log.debug(e, exc_info=True)
-            state.gsettings_failure_count+=1
-    else:
-        log.debug('Gsettings failed more then: \"%s\" so is not try anymore', gsettings_max_failure_count)
-
-
-def gsettingsSet(path, name, value):
-    if state.gsettings_failure_count < gsettings_max_failure_count:
-        try:
-            sudo_user = os.environ.get('SUDO_USER')
-            if sudo_user is not None:
-                cmd = ['runuser', '-u', sudo_user, 'gsettings', 'set', path, name, str(value)]
-            else:
-                cmd = ['gsettings', 'set', path, name, str(value)]
-
-            log.debug(cmd)
-            ret = subprocess.call(cmd)
-            if ret != 0:
-                raise subprocess.CalledProcessError(ret, cmd)
-            return True
-        except Exception as e:
-            log.debug(e, exc_info=True)
-            state.gsettings_failure_count+=1
-    else:
-        log.debug('Gsettings failed more than: "%s" so is not trying anymore', gsettings_max_failure_count)
-    return False
-
-
-def gsettingsSetTouchpadSendEvents(value):
-    return gsettingsSet('org.gnome.desktop.peripherals.touchpad', 'send-events', 'enabled' if value else 'disabled')
-
-
-def qdbusSet(cmd):
-    if state.qdbus_failure_count < qdbus_max_failure_count:
-        try:
-            sudo_user = os.environ.get('SUDO_USER')
-
-            if sudo_user is not None:
-                final_cmd = ['runuser', '-u', sudo_user] + cmd
-            else:
-                final_cmd = cmd
-
-            log.debug(final_cmd)
-            ret = subprocess.call(final_cmd)
-
-            if ret != 0:
-                raise subprocess.CalledProcessError(ret, final_cmd)
-            return True
-
-        except Exception as e:
-            log.debug(e, exc_info=True)
-            state.qdbus_failure_count+=1
-    else:
-        log.debug('Qdbus failed more then: \"%s\" so is not try anymore', qdbus_max_failure_count)
-    return False
-
-
-def qdbusSetTouchpadEnabled(value):
-    cmd = [
-        QDBUS,
-        'org.kde.KWin',
-        f'/org/kde/KWin/InputDevice/event{state.touchpad}',
-        'org.freedesktop.DBus.Properties.Set',
-        'org.kde.KWin.InputDevice',
-        'enabled',
-        str(bool(value)).lower()
-    ]
-    return qdbusSet(cmd)
-
-
-def set_touchpad_prop_send_events(value):
-    """Switch the touchpad off (0) or on (1) and remember that the driver did it."""
-    with state.touchpad_events_lock:
-        if not value:
-            state.touchpad_switched_off = True
-            state.touchpad_off_file.save({"off": True})
-        _set_touchpad_prop_send_events(value)
-        if value:
-            state.touchpad_switched_off = False
-            state.touchpad_off_file.clear()
-
-
-def restore_touchpad_at_start():
-    """Switch the touchpad on if a killed run left it off, but not if the user did."""
-    if state.touchpad_off_file.load() is not None:
-        log.info("The last run left the touchpad off, switching it on")
-        set_touchpad_prop_send_events(1)
-
-
-def _set_touchpad_prop_send_events(value):
-    # 1. priority - gsettings (gnome) or qdbus (kde). On KDE gsettings succeeds
-    # too, but KWin does not read it.
-    if (
-        not kwin_script.is_kde()
-        and state.gsettings_failure_count < gsettings_max_failure_count
-        and gsettingsSetTouchpadSendEvents(value)
-    ):
-        return
-    if state.qdbus_failure_count < qdbus_max_failure_count and qdbusSetTouchpadEnabled(value):
-        return
-
-    # 2. priority - xinput
-    if state.xinput_failure_count >= xinput_max_failure_count:
-        log.debug('Setting libinput Send Events via xinput failed more than: "%s" times so is not trying anymore', xinput_max_failure_count)
-    else:
-        try:
-            cmd = ["xinput", "enable" if value else "disable", state.touchpad_name]
-            log.debug(cmd)
-            ret = subprocess.call(cmd)
-            if ret != 0:
-                raise subprocess.CalledProcessError(ret, cmd)
-            return
-        except Exception:
-            state.xinput_failure_count+=1
-            log.debug('Setting libinput Send Events via xinput failed')
-
-    # 3. priority - synclient
-    if state.synclient_status_failure_count >= synclient_status_max_failure_count:
-        log.debug('Setting libinput Send Events via synclient failed more than: "%s" times so is not trying anymore', synclient_status_max_failure_count)
-        return
-    try:
-        cmd = ["synclient", "TouchpadOff=" + str(0 if value else 1)]
-        log.debug(cmd)
-        ret = subprocess.call(cmd)
-        if ret != 0:
-            raise subprocess.CalledProcessError(ret, cmd)
-    except Exception:
-        state.synclient_status_failure_count+=1
-
-
 def set_emulated_dial_owns_touchpad(owns):
     """While the emulated dial is on, the whole touchpad is the dial.
 
@@ -505,12 +351,15 @@ def set_emulated_dial_owns_touchpad(owns):
             state.d_t.ungrab()
     except Exception:
         log.warning("Could not %s the touchpad", "grab" if owns else "release", exc_info=True)
-    # gsettings, qdbus or xinput run as programs: not on the touch thread. Never
-    # dropped: the touchpad would stay off.
+    # Some desktops need a program for it: not on the touch thread. Never dropped:
+    # the touchpad would stay off.
     worker.enqueue_action(sync_emulated_send_events, required=True)
 
 
 def sync_emulated_send_events():
     """Follow the dial as it is now: jobs of a full queue can run out of order."""
     with state.touchpad_events_lock:
-        set_touchpad_prop_send_events(0 if state.dialpad else 1)
+        if state.dialpad:
+            pointer_hold.hold()
+        else:
+            pointer_hold.release()

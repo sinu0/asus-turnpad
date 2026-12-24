@@ -45,6 +45,9 @@ LOGS_UNINSTALL_LOG_FILE_PATH="$LOGS_DIR_PATH/uninstall-$(date +"%d-%m-%Y-%H-%M-%
         echo "Something went wrong when reloading or triggering udev rules"
     fi
 
+    # What the driver notes for its next start.
+    rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/$SLUG"
+
     echo
 
     if ask "Remove your settings, profiles and skins in $CONFIG_FILE_DIR_PATH?" n; then

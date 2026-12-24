@@ -1,6 +1,6 @@
-"""Which input devices are real keyboards, from /proc/bus/input/devices.
+"""The kernel's list of input devices, and which of them are real keyboards.
 
-Pure: the driver follows Ctrl, Shift and Alt on them, the settings app records
+The driver follows Ctrl, Shift and Alt on them, the settings app records
 macros from them.
 """
 
@@ -12,6 +12,12 @@ from mouse_dial import LONG_BITS, has_bit
 OWN_DEVICE_WORDS = ("DialPad", "Turnpad")
 # evdev codes of the 26 letters: a keyboard has all of them.
 LETTER_CODES = (*range(16, 26), *range(30, 39), *range(44, 51))
+
+
+def input_devices_text():
+    """The kernel's list of input devices. A name can be cut in the middle of a character."""
+    with open("/proc/bus/input/devices", encoding="utf-8", errors="replace") as devices:
+        return devices.read()
 
 
 def keyboard_nodes(devices_text, word_bits=LONG_BITS):

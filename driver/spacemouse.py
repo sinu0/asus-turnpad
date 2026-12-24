@@ -4,8 +4,6 @@ import logging
 import os
 from time import time
 
-from libevdev import EV_KEY
-
 from config.identity import SLUG
 from config.schema import (
     CONFIG_DIR,
@@ -105,12 +103,7 @@ def spacemouse_action_keys(action):
         names = SCHEMA_MODIFIER_KEYS[action.modifier][:1]
     elif action.type == "key_hold":
         names = action.keys or []
-    keys = []
-    for name in names:
-        key = getattr(EV_KEY, name, None) if isinstance(name, str) else None
-        if key is not None and getattr(key, "type", None) == EV_KEY and key not in keys:
-            keys.append(key)
-    return keys
+    return virtual_device.resolve_evdev_keys([name for name in names if virtual_device.is_macro_key(name)])
 
 
 def run_spacemouse_action(action):
@@ -258,6 +251,8 @@ class SpaceMouseSource(sources.InputSource):
         self.held_keys = []
         # How many buttons hold each key down right now.
         self.held_counts = {}
+        # The keys each button pressed.
+        self.button_keys = {}
         self.hidden_for = None
         # Buttons physically down now, and the ones whose mapping waits for their release.
         self.physical_down = set()
@@ -518,10 +513,15 @@ class SpaceMouseSource(sources.InputSource):
             self.last_pointer_angle = None
             publish.send_details(pointer=-1)
 
-    def hold_key(self, action, pressed):
+    def hold_key(self, index, action, pressed):
         """Hold or release what a modifier or key_hold action keeps down. A key
         that two buttons hold goes down with the first and up with the last."""
-        for key in spacemouse_action_keys(action):
+        if pressed:
+            keys = self.button_keys[index] = spacemouse_action_keys(action)
+        else:
+            # Not looked up again: the keyboard layout may have changed meanwhile.
+            keys = self.button_keys.pop(index, [])
+        for key in keys:
             count = self.held_counts.get(key, 0)
             if pressed:
                 self.held_counts[key] = count + 1
@@ -550,9 +550,9 @@ class SpaceMouseSource(sources.InputSource):
                 if item.action.type in ("select", "back"):
                     self.buttons.clear_opener()
             elif item.kind == "hold_down":
-                self.hold_key(item.action, True)
+                self.hold_key(item.index, item.action, True)
             elif item.kind == "hold_up":
-                self.hold_key(item.action, False)
+                self.hold_key(item.index, item.action, False)
             elif item.kind == "layer_down":
                 self.layers.hold_down(item.index, item.action.layer)
             elif item.kind == "layer_up":
@@ -703,6 +703,7 @@ class SpaceMouseSource(sources.InputSource):
         """Let go of the modifier keys the buttons hold. ``queued``: through the
         action thread, after the presses it may still have waiting."""
         self.held_counts = {}
+        self.button_keys = {}
         self.want_keys()
         if not queued:
             reconcile_spacemouse_keys()

@@ -8,6 +8,7 @@ from libevdev import Device, EV_KEY, EV_REL, device
 
 from config.identity import SLUG
 from dial_gesture import RotationTracker, slice_index
+from keyboards import input_devices_text
 from mouse_dial import MouseDial, MousePointer, find_mouse
 from driver import dial, profile, publish
 from driver.state import state
@@ -153,8 +154,7 @@ def close_mouse():
 def open_mouse(key_code):
     """Open the configured mouse if it is there; False when it is not."""
     try:
-        with open("/proc/bus/input/devices", "r") as devices:
-            node = find_mouse(devices.read(), state.gui_config.mouse.device, key_code)
+        node = find_mouse(input_devices_text(), state.gui_config.mouse.device, key_code)
     except OSError:
         return False
     if node is None:

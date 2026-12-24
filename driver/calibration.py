@@ -5,7 +5,7 @@ from time import time
 
 from config.identity import SLUG
 from dial_gesture import CalibrationSession
-from driver import hardware
+from driver import pointer_hold
 from driver.state import state
 
 log = logging.getLogger(SLUG)
@@ -31,7 +31,7 @@ def start_calibration():
     """Collect raw touches instead of dial gestures until both circles are traced."""
     state.calibration = CalibrationSession(time())
     # Keep the pointer still while the user traces the printed circles.
-    hardware.set_touchpad_prop_send_events(0)
+    pointer_hold.hold()
     log.info("Guided calibration started")
     emit_calibration_state()
 
@@ -45,14 +45,24 @@ def stop_calibration(cancelled=False):
     emit_calibration_state()
     log.info("Guided calibration %s", "cancelled" if cancelled else "finished: %s" % state.calibration.result())
     state.calibration = None
-    hardware.set_touchpad_prop_send_events(1)
+    pointer_hold.release()
+
+
+def calibration_expired():
+    return state.calibration is not None and state.calibration.expired(time())
+
+
+def end_expired_calibration():
+    """The settings app that started it may be gone: the pointer must come back without a touch."""
+    if calibration_expired():
+        state.calibration.error = "Calibration timed out"
+        stop_calibration(cancelled=True)
 
 
 def calibration_frame(touch_x, touch_y, finger_down, prev_finger_down):
     """Feed one touch frame to the calibration session."""
-    if state.calibration.expired(time()):
-        state.calibration.error = "Calibration timed out"
-        stop_calibration(cancelled=True)
+    end_expired_calibration()
+    if state.calibration is None:
         return
     if finger_down and touch_x is not None and touch_y is not None:
         if state.calibration.add_point(touch_x, touch_y) and time() - state.calibration_last_emit > 0.05:

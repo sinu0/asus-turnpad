@@ -142,7 +142,7 @@ class ReloadTest(DriverTestCase):
         self.file = Path(directory.name) / "config.json"
         self.focused = []
         self.broken_settings = None
-        set_state(legacy_app_shortcuts={"none": {"center": []}}, window_binary="org.gnome.Nautilus.desktop")
+        set_state(window_binary="org.gnome.Nautilus.desktop")
         self.replace(config_sync, CONFIG_FILE=self.file, apply_gui_settings=self.apply_gui_settings)
         self.replace(updates, dial_is_idle=lambda: False)
         self.replace(publish, publish_driver_state=lambda: None)
@@ -214,11 +214,16 @@ class ReloadTest(DriverTestCase):
                          {"revision": revision, "error": "geometry out of range", "pending": False})
         self.assertEqual(self.focused, [])
 
-    def test_unusable_file_at_start_uses_the_layout(self):
+    def test_unusable_file_at_start_uses_the_default_functions(self):
         self.file.write_text("[]")
         self.assertFalse(config_sync.load_gui_shortcuts())
-        self.assertEqual(state.app_shortcuts, {"none": {"center": []}})
+        self.assertIn("Undo / Redo", state.app_shortcuts["none"])
         self.assertIn("no JSON object", state.config_status["error"])
+
+    def test_without_a_file_the_default_functions_run(self):
+        self.assertFalse(config_sync.load_gui_shortcuts())
+        self.assertEqual(state.app_shortcuts, shortcuts_from_config(_default_config()))
+        self.assertIsNone(state.gui_config)  # the geometry stays the layout's
 
 
 class FakeUinput:
@@ -346,15 +351,6 @@ class KeyboardListenerTest(DriverTestCase):
                 yield event(shift, 1)
 
         class File(str):
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_error):
-                pass
-
-            def read(self):
-                return "".join(keyboard_block(node, node) for node in present)
-
             def fileno(self):
                 return 0
 
@@ -392,6 +388,7 @@ class KeyboardListenerTest(DriverTestCase):
             keymap,
             EV_KEY="EV_KEY", Device=Keyboard, device=SimpleNamespace(EventsDroppedException=Dropped),
             os=SimpleNamespace(set_blocking=lambda *_args: None), select=SimpleNamespace(select=wait),
+            input_devices_text=lambda: "".join(keyboard_block(node, node) for node in present),
             keyboard_nodes=lambda text: keyboard_nodes(text, word_bits=64), KEYBOARD_SEARCH_SECONDS=2,
         )
         with mock.patch.object(keymap, "open", lambda path, _mode: File(path), create=True):

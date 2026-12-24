@@ -7,7 +7,7 @@ from time import monotonic, time
 
 from config.identity import SLUG, socket_path
 from config.schema import MODIFIER_KEYS as SCHEMA_MODIFIER_KEYS
-from driver import profile
+from driver import profile, virtual_device
 from driver.state import state
 
 log = logging.getLogger(SLUG)
@@ -119,7 +119,7 @@ def driver_state():
     publish_driver_state() is called with driver_state_lock held, and the
     D-Bus thread calls this for GetDriverState."""
     config_revision = state.config_status["revision"]
-    held = [getattr(key, "name", str(key)) for key in list(state.spacemouse_applied_keys)]
+    held = [virtual_device.shortcut_key_name(key) for key in list(state.spacemouse_applied_keys)]
     modifiers = []
     for name, keys in SCHEMA_MODIFIER_KEYS.items():
         if keys[0] in held:

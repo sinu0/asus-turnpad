@@ -71,13 +71,14 @@ class State:
 
         # Switching the touchpad's pointer off and on.
         self.touchpad_events_lock = threading.RLock()
-        self.touchpad_switched_off = False
-        # A RestoreFile, there while the touchpad is switched off.
-        self.touchpad_off_file = None
-        self.gsettings_failure_count = 0
-        self.qdbus_failure_count = 0
-        self.xinput_failure_count = 0
-        self.synclient_status_failure_count = 0
+        # The ways this desktop has (desktop/touchpad_events.py), in the order to try.
+        self.touchpad_switches = []
+        # When a way that failed is tried again.
+        self.touchpad_switch_rests = {}
+        self.touchpad_off = False
+        # (way, setting before the driver switched it off), until the desktop has it back.
+        self.touchpad_before = None
+        self.touchpad_retry = None
 
         # The mouse dial's and SpaceMouse's sources (listen_input_sources), for GetStatus and cleanup().
         self.input_sources = []
@@ -97,10 +98,9 @@ class State:
         self.config = configparser.ConfigParser()
         self.config_lock = threading.Lock()
         self.config_watcher = None
-        # config.json (None without one) and the shortcuts made from it, else the layout's.
+        # config.json (None without one) and the shortcuts made from it, else from the default functions.
         self.gui_config = None
         self.app_shortcuts = {}
-        self.legacy_app_shortcuts = {}
         # The applied config.json (first characters of its SHA-256), why a newer one
         # was not applied, and whether one waits for the finger to lift (GetStatus).
         self.config_status = {"revision": "", "error": "", "pending": False}
@@ -239,13 +239,18 @@ class State:
         self.keyboard_state = None
         self.keymap_loaded = False
         self.listening_touchpad_events_started = False
-        # Set when the keymap is compiled from layout names instead of read from the compositor.
-        self.keymap_rule_names_sources = None
+        # The keymap is compiled from layout names instead of read from the compositor.
+        self.keymap_from_names = False
+        # GNOME's input sources, as last seen on Wayland.
+        self.gnome_sources = None
         # only to avoid first - x11 only
         self.gnome_current_layout = None
         # only to avoid first - x11 even wayland (e.g. Ubuntu 22.04)
         self.gnome_current_layout_index = None
         self.keysym_name_associated_to_evdev_key_reflecting_current_layout = None
+        # The keys that type a character in the layout in use (driver/characters.py).
+        # Replaced, never changed: other threads read it.
+        self.character_keys = {}
 
         # Followed on every keyboard, and the ones held now.
         self.modifiers = set()

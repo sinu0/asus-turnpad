@@ -304,6 +304,9 @@ class Application(
         if self._screen_monitor is not None:
             self._screen_monitor.cancel()
             self._screen_monitor = None
+        if self._calibration_cancel is not None and self._calibration_cancel.get_visible():
+            # The driver would go on measuring, with the pointer off.
+            self._call_driver("CancelCalibration")
         # A measurement nobody kept is not accepted: the driver goes back too.
         if self._calibration_backup is not None and self.config is not None:
             geometry, self.config.device_name = self._calibration_backup
@@ -319,12 +322,12 @@ class Application(
             if self._save_source:
                 GLib.source_remove(self._save_source)
             self._save_config()
-            # Send the reload before the process ends.
-            if self._session_bus is not None:
-                try:
-                    self._session_bus.flush_sync(None)
-                except GLib.Error:
-                    pass
+        # Send the calls to the driver before the process ends.
+        if self._session_bus is not None:
+            try:
+                self._session_bus.flush_sync(None)
+            except GLib.Error:
+                pass
         Adw.Application.do_shutdown(self)
 
     def _toast(self, text, *, undo=None):
