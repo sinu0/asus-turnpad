@@ -28,7 +28,6 @@ from spacemouse_devices import (
     GROUPS,
     SPACEPILOT_PRO,
     Key,
-    Model,
     generic_model,
     key_for_index,
     model_for_name,

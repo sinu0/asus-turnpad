@@ -26,9 +26,11 @@ sys.path.insert(0, str(ROOT / "tools"))
 import screenshot_settings as demo  # noqa: E402
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
+from config.profile_share import profile_json  # noqa: E402
 from config.schema import MacroStep, Profile, Segment, SpaceMouseAction, SpaceMouseButton, StepType  # noqa: E402
-from config_app import blender_addon  # noqa: E402
+from config_app import blender_addon, hardware  # noqa: E402
 from config_app import spacemouse_extra as sx  # noqa: E402
+from config_app.function_dialogs import ACTION_TYPES  # noqa: E402
 from spacemouse_devices import SPACEPILOT_PRO, PresentScreen  # noqa: E402
 
 # Window sizes in logical pixels: monitors minus the GNOME top bar.
@@ -102,7 +104,7 @@ def dialogs(app, profile):
         dialog = app._window.get_visible_dialog()
         combo = next(demo._descendants(dialog, Adw.ComboRow))
         names = [combo.get_model().get_string(index) for index in range(combo.get_model().get_n_items())]
-        labels = [label for label, step_type in demo.app_main.ACTION_TYPES if step_type is kind]
+        labels = [label for label, step_type in ACTION_TYPES if step_type is kind]
         if not labels or labels[0] not in names:
             continue
         combo.set_selected(names.index(labels[0]))
@@ -120,7 +122,7 @@ def dialogs(app, profile):
     yield "function in a group"
     profile.segments.remove(group)
     demo.close_dialogs(app)
-    app._choose_pack_variant(demo.app_main.pack_for_app("org.blender.Blender.desktop"), "Blender", lambda _advanced: None)
+    app._choose_pack_variant(demo.pack_for_app("org.blender.Blender.desktop"), "Blender", lambda _advanced: None)
     yield "basic or advanced pack"
     demo.close_dialogs(app)
     app._show_skin_editor(None, {"name": "Probe", "base": "proart"})
@@ -202,7 +204,8 @@ def editing_faults(app):
 
     profiles = app.config.profiles
     saved, selected = list(profiles), app._selected_profile
-    profile = Profile(name="Probe", app_id="probe.desktop", segments=[segment], mode="single", single_function="Probe")
+    # The toast about its copy shows the name.
+    profile = Profile(name="R&D <probe>", app_id="probe.desktop", segments=[segment], mode="single", single_function="Probe")
     context = ProfileContext("Probe", title="probe", segments=[Segment(title="Own")])
     profile.contexts = [context]
     profiles.insert(0, profile)
@@ -216,7 +219,7 @@ def editing_faults(app):
     app._duplicate_profile(profile)
     check(app._default_profile() is default, "the copy of an application profile becomes the default profile")
 
-    text = demo.app_main.profile_json(profile)
+    text = profile_json(profile)
     app._paste_profiles(profile, type("Clipboard", (), {"read_text_finish": lambda *_args: text})(), None)
     question = app._window.get_visible_dialog()
     check(question.has_response("replace") and not question.has_response("add"),
@@ -259,7 +262,7 @@ def context_dialogs(app, profile):
     editor.present()
     yield "context editor"
     editor.catalog = {
-        "name": "Blender", "connected": True, "context": {"mode": "OBJECT", "label": "Object Mode", "detail": "Selected"},
+        "name": "Blender", "connected": True, "context": {"mode": "OBJECT", "label": "Object & <x>", "detail": "Selected"},
         "commands": [{"id": "a", "modes": ["EDIT_MESH", "SCULPT", "POSE", "PARTICLE", "PAINT_VERTEX", "OBJECT"]}],
     }
     editor._refill_modes()
@@ -298,10 +301,10 @@ def context_dialogs(app, profile):
 
 
 BLENDER_CATALOG = json.dumps({
-    "app": "blender", "name": "Blender", "version": "5.2.0", "connected": True, "context": {},
+    "app": "blender", "name": "Blender & <x>", "version": "5.2.0", "connected": True, "context": {},
     "commands": [
         {"id": "view.frame_selected", "title": "Frame selected", "category": "View", "keys": "Numpad ."},
-        {"id": "mesh.extrude_region_move", "title": "Extrude a region and move it along its normal", "category": "Modeling",
+        {"id": "mesh.extrude_region_move", "title": "Extrude <a> region & move it along its normal", "category": "Modeling",
          "keys": "E"},
         {"id": "mesh.bevel", "title": "Bevel", "category": "Modeling", "keys": "Ctrl+B"},
         {"id": "wm.search_menu", "title": "Search for a command anywhere in Blender", "category": "UI", "keys": "F3"},
@@ -316,14 +319,14 @@ def spacemouse_extra_dialogs(app, profile):
     config.profiles.append(blender)
     saved = (config.spacemouse.buttons, config.spacemouse.layers, config.spacemouse.motion)
     config.spacemouse.buttons = {
-        "0": SpaceMouseButton(press=SpaceMouseAction("layer", layer="Shift layer", layer_mode="toggle")),
-        "12": SpaceMouseButton(press=SpaceMouseAction("layer", layer="Shift layer", layer_mode="latch"),
+        "0": SpaceMouseButton(press=SpaceMouseAction("layer", layer="Shift & <x> layer", layer_mode="toggle")),
+        "12": SpaceMouseButton(press=SpaceMouseAction("layer", layer="Shift & <x> layer", layer_mode="latch"),
                                hold=SpaceMouseAction("motion", motion="faster")),
         "13": SpaceMouseButton(press=SpaceMouseAction("motion", motion="translation")),
         "14": SpaceMouseButton(press=SpaceMouseAction(
             "app", command="mesh.extrude_region_move", keys=["KEY_E"])),
     }
-    config.spacemouse.layers = {"Shift layer": {
+    config.spacemouse.layers = {"Shift & <x> layer": {
         "13": SpaceMouseButton(press=SpaceMouseAction("macro", keys=["KEY_LEFTCTRL", "KEY_Z"])),
     }, "A layer with a rather long name to see the row wrap": {}}
     config.spacemouse.motion = {"sensitivity": 1.5, "rotation": False}
@@ -332,7 +335,7 @@ def spacemouse_extra_dialogs(app, profile):
     app._sm_scope, app._sm_layer = None, None
     app._refresh_spacemouse_page()
     yield "SpaceMouse page with layers and global motion"
-    app._sm_layer = "Shift layer"
+    app._sm_layer = "Shift & <x> layer"
     app._refresh_spacemouse_page()
     yield "SpaceMouse page in a layer"
     app._show_spacemouse_button_dialog(13)
@@ -402,6 +405,25 @@ def setup_assistant_dialogs(app):
     app._rebuild_page("diagnostics")
 
 
+def show_foreign_texts(app):
+    """Texts of the driver, a device or an error with the characters of Pango markup:
+    a row that reads them as markup shows nothing and warns (tests/test_settings_layout.py)."""
+    text = "R&D <x>"
+
+    class Connection:
+        def call_finish(self, status):
+            return GLib.Variant("(a{sv})", ({key: GLib.Variant("s", value) for key, value in status.items()},))
+
+    app._on_diagnostics_status(Connection(), {
+        "enabled": "1", "application": text, "profile": text, "selected_function": text, "session_type": text,
+        "layout": text, "touchpad": text, "spacemouse": "1", "spacemouse_device": text,
+        "config_revision": text, "config_error": text,
+    })
+    app._on_calibration_progress(None, None, None, None, None, GLib.Variant(
+        "(s)", (json.dumps({"active": True, "message": text, "error": text}),)))
+    app._on_calibration_progress(None, None, None, None, None, GLib.Variant("(s)", (json.dumps({"error": text}),)))
+
+
 def visibility_faults(app):
     """Pages the hardware does not need are hidden, Show all pages brings them back."""
     faults = []
@@ -409,7 +431,7 @@ def visibility_faults(app):
     saved = (config.mouse.enabled, config.emulation.enabled, config.spacemouse.enabled)
     found, status, show_all = app._found, app._driver_status, app._app_settings["show_all_pages"]
     config.mouse.enabled = config.emulation.enabled = config.spacemouse.enabled = False
-    app._found = demo.app_main.hw.Detected()
+    app._found = hardware.Detected()
     app._driver_status = None
     app._app_settings["show_all_pages"] = False
     app._view_stack.set_visible_child_name("actions")
@@ -456,6 +478,7 @@ def steps(app, result, size_names):
     result.extend(sidebar_faults(app))
     result.extend(visibility_faults(app))
     result.extend(editing_faults(app))
+    show_foreign_texts(app)
     app._select_profile(profile)
     for size_name in size_names:
         width, height = SIZES[size_name]
@@ -513,14 +536,18 @@ def main():
     config.profiles[0].overlay = {"position": "pointer", "pointer_side": "above-left", "pointer_gap": 40,
                                   "visibility": "fade"}
     config.profiles[0].segments[0].overlay = {"position": "custom", "visibility": "fade"}
+    # Names with the characters of Pango markup.
+    config.profiles[0].name = "R&D <x>"
+    config.profiles[0].segments[0].title = "Cut & <paste>"
+    demo.DEMO_DEVICES = demo.DEMO_DEVICES.replace("USB Optical Mouse", "R&D <mouse>")
     # Both openers on: the Driver page shows its hint.
     config.mouse.enabled = True
     config.spacemouse.enabled = True
-    demo.app_main.CONFIG_FILE = Path(__file__)
-    demo.app_main.load_config = lambda: config
-    demo.app_main.load_skins = demo.builtin_skins
-    # The Screen page shows only with a SpacePilot Pro plugged in.
-    demo.app_main.screens_present = lambda: [PresentScreen(SPACEPILOT_PRO, 1, 4, "/probe")]
+    demo.replace_in_app(
+        CONFIG_FILE=Path(__file__), load_config=lambda: config, load_skins=demo.builtin_skins,
+        # The Screen page shows only with a SpacePilot Pro plugged in.
+        screens_present=lambda: [PresentScreen(SPACEPILOT_PRO, 1, 4, "/probe")],
+    )
     # A computer with every device, every page shown.
     demo.demo_hardware()
     Adw.init()
