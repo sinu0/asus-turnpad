@@ -459,6 +459,14 @@ class TouchLoopTest(DriverTestCase):
         ])
 
 
+def still_runs(pid):
+    """Not gone and not a zombie, which stays listed in a container without an init."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+
+
 class ValueCommandTest(unittest.TestCase):
     @mock.patch.object(actions, "VALUE_COMMAND_SECONDS", 0.2)
     def test_a_command_that_hangs_is_given_up_with_what_it_started(self):
@@ -472,10 +480,10 @@ class ValueCommandTest(unittest.TestCase):
             self.assertIsNone(actions.get_current_value({"value": f"sleep 5 & echo $! > {pid_file}; wait"}))
             self.assertLess(time.monotonic() - started, 3)
             child = int(Path(pid_file).read_text())
-        with self.assertRaises(ProcessLookupError):
-            for _ in range(100):
-                os.kill(child, 0)
-                time.sleep(0.02)
+        deadline = time.monotonic() + 2
+        while still_runs(child) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertFalse(still_runs(child))
 
 
 class LoggingTest(DriverTestCase):
