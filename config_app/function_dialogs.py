@@ -17,6 +17,7 @@ from config.labels import (
     parse_keys,
     segment_icon,
 )
+from config.labels import MODIFIER_KEYS as MODIFIER_KEY_NAMES
 from config.presets import FUNCTION_LIBRARY, LIBRARY_CATEGORIES, pack_for_app, segment_color, variant_summary
 from config.schema import (
     DARKTABLE_APP_ID,
@@ -612,7 +613,7 @@ class FunctionDialogs:
             modifiers.append("KEY_LEFTMETA")
 
         key = EVDEV_CODE_NAMES.get(keycode - 8)
-        if key in MODIFIER_KEYS:
+        if key in MODIFIER_KEY_NAMES:
             return []
         if key and key != "KEY_RESERVED":
             return [*modifiers, key]
@@ -678,7 +679,7 @@ class FunctionDialogs:
     def _is_laptop_hotkey(key):
         """Volume, brightness and similar keys that laptops put on the F keys."""
         code = next((code for code, name in EVDEV_CODE_NAMES.items() if name == key), 0)
-        return code >= 113 and not 183 <= code <= 194 and key not in MODIFIER_KEYS
+        return code >= 113 and not 183 <= code <= 194 and key not in MODIFIER_KEY_NAMES
 
     @staticmethod
     def _boxed_list(row):
