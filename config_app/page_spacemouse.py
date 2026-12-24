@@ -1,17 +1,16 @@
-"""The SpaceMouse page: the mode, the keys of the device and the editor of one key.
-Layers, cap motion, app commands and the Blender add-on are in spacemouse_ui.py;
-what a key does comes from spacemouse.py (GTK-free, unit tested)."""
-
-import copy
+"""The SpaceMouse page: the mode and the keys of the device. The editor of one key is
+in spacemouse_button_dialog.py, layers, cap motion, app commands and the Blender
+add-on in spacemouse_ui.py; what a key does comes from spacemouse.py (GTK-free,
+unit tested)."""
 
 from gi.repository import Adw, GLib, Gtk
 
-from config.labels import keys_to_text, parse_keys
-from config.schema import SPACEMOUSE_LABEL_MAX, SpaceMouseButton
 from config_app import contexts as cx
 from config_app import spacemouse as sm
 from config_app import spacemouse_extra as sx
-from config_app.widgets import _button_row, _combo_row, _spin_row, _switch_row
+from config_app.kept_focus import kept_focus
+from config_app.spacemouse_button_dialog import SpaceMouseButtonDialog
+from config_app.widgets import _button_row, _clear_children, _combo_row, _spin_row, _switch_row
 
 
 class SpaceMousePage:
@@ -115,6 +114,8 @@ class SpaceMousePage:
                 # The key list follows the model of the device.
                 self._sm_device = device
                 self._rebuild_spacemouse_rows()
+        elif self.config.spacemouse.enabled and sm.ignored_beside_touchpad(status):
+            row.set_subtitle("Ignored: the touchpad is the dial on this computer. Mouse-only mode allows both.")
         elif not sm.socket_exists(self.config.spacemouse.socket):
             row.set_subtitle(
                 "spacenavd is not running. Install the spacenavd package of your distribution "
@@ -242,11 +243,11 @@ class SpaceMousePage:
         box = self._sm_keys_box
         if box is None or self.config is None:
             return
-        child = box.get_first_child()
-        while child is not None:
-            following = child.get_next_sibling()
-            box.remove(child)
-            child = following
+        with kept_focus(box):
+            _clear_children(box)
+            self._fill_spacemouse_rows(box)
+
+    def _fill_spacemouse_rows(self, box):
         self._sm_rows = {}
         model, key_rows = self._spacemouse_key_rows()
         groups = {}
@@ -319,318 +320,5 @@ class SpaceMousePage:
         GLib.timeout_add(1800, lambda: row.remove_css_class("proart-pressed") or GLib.SOURCE_REMOVE)
         self._toast(f"{sm.button_name(index, self._spacemouse_model(self._spacemouse_maps()))} · button {index}")
 
-    # The editor of one button --------------------------------------------------------
-
     def _show_spacemouse_button_dialog(self, index):
-        """Actions of one key, for all applications or one profile. A key the
-        device itself tells a short from a long press (function keys, T, R…)
-        has two raw buttons: a press action for each, no hold."""
-        profile = self._sm_scope
-        layer = self._sm_layer
-        config = self.config
-        model, key_rows = self._spacemouse_key_rows()
-        key_row = sm.row_for_index(key_rows, index)
-        indexes = key_row.indexes if key_row is not None else (index,)
-        title = key_row.title if key_row is not None else f"Button {index}"
-        if key_row is not None and key_row.dual:
-            title = f"{title} · buttons {indexes[0]} and {indexes[1]}"
-        elif key_row is not None and key_row.key is not None:
-            title = f"{title} · button {index}"
-        if layer is not None:
-            title = f"{title} · layer “{layer}”"
-        dialog = Adw.Dialog(title=title, content_width=560, content_height=700)
-        view = Adw.ToolbarView()
-        view.add_top_bar(Adw.HeaderBar())
-        page = Adw.PreferencesPage()
-        view.set_content(page)
-        dialog.set_child(Adw.ToastOverlay(child=view))
-
-        profiles = [profile] if profile is not None else list(config.profiles)
-        groups = sm.group_titles(profiles)
-        functions = sm.function_titles(profiles)
-        # Per raw button: the actions being edited, what was last saved (an
-        # action that is not valid yet, hold keys without keys, is not saved,
-        # the previous one stays) and the label.
-        states = {}
-        for number in indexes:
-            current, _source = sx.current_binding(config, profile, layer, number)
-            working = {
-                "press": copy.deepcopy(current.press) if current else None,
-                "hold": copy.deepcopy(current.hold) if current else None,
-            }
-            states[number] = {
-                "working": working,
-                "stored": {slot: copy.deepcopy(working[slot]) for slot in working},
-                "label": current.label if current else "",
-            }
-        sections = []
-
-        def commit(number):
-            state = states[number]
-            for slot in state["working"]:
-                if sm.is_valid(state["working"][slot]):
-                    state["stored"][slot] = copy.deepcopy(state["working"][slot])
-            button = SpaceMouseButton(
-                press=copy.deepcopy(state["stored"]["press"]), hold=copy.deepcopy(state["stored"]["hold"]),
-                label=state["label"],
-            )
-            sx.store_binding(config, profile, layer, number, button)
-            self._spacemouse_changed()
-
-        if profile is not None or layer is not None:
-            scope_group = Adw.PreferencesGroup()
-
-            def override_toggled(active):
-                for section in sections:
-                    section.set_sensitive(active)
-                for number in indexes:
-                    if active:
-                        commit(number)
-                    else:
-                        sx.drop_binding(config, profile, layer, number)
-                self._spacemouse_changed()
-
-            owned = any(sx.owns(config, profile, layer, number) for number in indexes)
-            if layer is not None:
-                where = f"the layer “{layer}”" + (f" for {profile.name}" if profile is not None else "")
-                below = "what All applications or the base map says" if profile is not None else "the base map says"
-                scope_group.add(_switch_row(
-                    f"Own binding in {where}", f"Off: the key does what {below}", owned, override_toggled,
-                ))
-            else:
-                scope_group.add(_switch_row(
-                    f"Own binding for {profile.name}",
-                    "Off: the key does what All applications says",
-                    owned, override_toggled,
-                ))
-            page.add(scope_group)
-
-        def add_section(number, slot, section_title, description, with_label):
-            section = self._spacemouse_action_section(
-                states[number]["working"], slot, section_title, description, groups, functions, number,
-                lambda number=number: commit(number),
-            )
-            if with_label:
-                label_row = Adw.EntryRow(title="Label on the screen (empty: automatic)")
-                label_row.set_show_apply_button(True)
-                label_row.set_text(states[number]["label"])
-
-                def label_applied(row, number=number):
-                    states[number]["label"] = row.get_text().strip()[:SPACEMOUSE_LABEL_MAX]
-                    row.set_text(states[number]["label"])
-                    commit(number)
-
-                label_row.connect("apply", label_applied)
-                section.add(label_row)
-            sections.append(section)
-            page.add(section)
-
-        if key_row is not None and key_row.dual:
-            add_section(indexes[0], "press", "Short press", "Runs when the key is tapped.", True)
-            add_section(
-                indexes[1], "press", "Long press",
-                "The device decides: hold the key for about 1 s. Runs when it reports the long press.", True,
-            )
-        else:
-            number = indexes[0]
-            add_section(
-                number, "press", "Press",
-                "Runs when the button goes down; a modifier stays held until it is released.", True,
-            )
-            add_section(
-                number, "hold", "Hold", "Runs instead when the button stays down for the long-press time.", False,
-            )
-        if (profile is not None or layer is not None) and not owned:
-            for section in sections:
-                section.set_sensitive(False)
-
-        if profile is None and layer is None:
-            reset_group = Adw.PreferencesGroup()
-            reset = _button_row("Reset to default", "edit-undo-symbolic")
-
-            def reset_button(_row):
-                for number in indexes:
-                    sm.reset_global_button(config, number)
-                self._spacemouse_changed()
-                dialog.close()
-
-            reset.connect("activated", reset_button)
-            reset_group.add(reset)
-            page.add(reset_group)
-        dialog.present(self._window)
-
-    def _spacemouse_action_section(self, working, slot, title, description, groups, functions, index, commit):
-        """One of Press / Hold: the action type and the fields of the chosen type."""
-        group = Adw.PreferencesGroup(title=title, description=description)
-        choices = [item for item in sm.supported_choices() if slot == "press" or item[0] not in sm.PRESS_ONLY]
-        choice_keys = [item[0] for item in choices]
-        type_row = Adw.ComboRow(title="Action", model=Gtk.StringList.new([label for _key, label in choices]))
-        group.add(type_row)
-        syncing = {"active": True}
-        holder = type("StepList", (), {"macro_center": [], "title": title})()
-
-        keys_row = Adw.EntryRow(title="Keys, e.g. Ctrl+Tab")
-        keys_row.set_show_apply_button(True)
-        group.add(keys_row)
-
-        steps_row = Adw.ExpanderRow(title="Sequence of actions", subtitle="Runs instead of the keys above")
-        group.add(steps_row)
-        step_rows = []
-
-        def rebuild_steps():
-            for row in step_rows:
-                steps_row.remove(row)
-            step_rows.clear()
-            for position, step in enumerate(holder.macro_center):
-                row = self._step_row(holder, "macro_center", position, step, steps_changed, f"Button {index} · {title}")
-                steps_row.add_row(row)
-                step_rows.append(row)
-            add = _button_row("Add an action", "list-add-symbolic")
-            add.connect("activated", lambda _row: self._show_step_dialog(
-                holder, "macro_center", None, steps_changed, f"Button {index} · {title}"))
-            steps_row.add_row(add)
-            step_rows.append(add)
-            steps_row.set_subtitle(
-                f"{len(holder.macro_center)} action{'s' if len(holder.macro_center) != 1 else ''}, run instead of the keys"
-                if holder.macro_center else "Optional: several actions in a row instead of one shortcut"
-            )
-
-        def steps_changed():
-            action = working[slot]
-            if action is not None and action.type == "macro":
-                action.macro = holder.macro_center
-            rebuild_steps()
-            commit()
-
-        group_row = Adw.ComboRow(title="Group")
-        function_by_row = Adw.ComboRow(title="Choose by", model=Gtk.StringList.new(["Name", "Position in the menu"]))
-        function_row = Adw.ComboRow(title="Function")
-        slot_row = Adw.SpinRow.new_with_range(1, 12, 1)
-        slot_row.set_title("Position in the menu")
-        slot_row.set_subtitle("1 is the first entry of the dial's menu; a group opens its list")
-        for row in (group_row, function_by_row, function_row, slot_row):
-            group.add(row)
-        extras = self._sm_extra_action_rows(group, working, slot, commit, syncing)
-        group_names = [""] + groups
-        function_names = list(functions)
-
-        def sync_rows():
-            """Show the working action in the rows without committing."""
-            syncing["active"] = True
-            action = working[slot]
-            type_row.set_selected(max(choice_keys.index(sm.choice_of(action)) if sm.choice_of(action) in choice_keys else 0, 0))
-            keys_row.set_text(keys_to_text(action.keys) if action is not None and action.keys else "")
-            keys_row.remove_css_class("error")
-            holder.macro_center = action.macro if action is not None and action.macro is not None else []
-            rebuild_steps()
-            if action is not None and action.type == "macro":
-                steps_row.set_expanded(bool(holder.macro_center))
-            named = action.group if action is not None and action.type == "group" else None
-            names = list(group_names)
-            if named and named not in names:
-                names.append(named)
-            group_row.set_model(Gtk.StringList.new(["First group of the profile"] + names[1:]))
-            group_row.set_selected(names.index(named) if named else 0)
-            group_row._names = names
-            by_name = action is not None and action.type == "function" and action.function is not None
-            function_by_row.set_selected(0 if by_name or action is None or action.slot is None else 1)
-            chosen = action.function if by_name else None
-            fnames = list(function_names)
-            if chosen and chosen not in fnames:
-                fnames.append(chosen)
-            function_row.set_model(Gtk.StringList.new(fnames))
-            function_row.set_selected(fnames.index(chosen) if chosen else 0)
-            function_row._names = fnames
-            slot_row.set_value((action.slot if action is not None and action.slot is not None else 0) + 1)
-            extras.sync()
-            show_fields()
-            syncing["active"] = False
-
-        def show_fields():
-            action = working[slot]
-            kind = action.type if action is not None else "none"
-            keys_row.set_visible(kind in ("macro", "key_hold", "app"))
-            extras.show(kind)
-            steps_row.set_visible(kind == "macro")
-            group_row.set_visible(kind == "group")
-            function_by_row.set_visible(kind == "function")
-            by_slot = function_by_row.get_selected() == 1
-            function_row.set_visible(kind == "function" and not by_slot)
-            slot_row.set_visible(kind == "function" and by_slot)
-            if kind == "key_hold" and not sm.is_valid(action):
-                # Not saved until it has keys: the previous action stays.
-                keys_row.set_title("Type the keys to hold, then Apply (not saved yet)")
-                keys_row.add_css_class("error")
-            else:
-                keys_row.set_title(
-                    "Keys held while the button is down, e.g. Ctrl+Shift" if kind == "key_hold"
-                    else "Keys to press when the application is not linked, e.g. E" if kind == "app"
-                    else "Keys, e.g. Ctrl+Tab"
-                )
-                keys_row.remove_css_class("error")
-
-        def type_changed(row, _param):
-            if syncing["active"]:
-                return
-            choice = choice_keys[row.get_selected()]
-            action = sm.new_action(choice, working[slot], sx.action_layer_names(self.config, self._sm_scope))
-            if action is not None and action.type == "function" and action.function is None and action.slot is None:
-                action.slot = 0
-            if action is not None and action.type == "macro" and action.macro is None:
-                action.macro = []
-            working[slot] = action
-            sync_rows()
-            if sm.is_valid(action):
-                commit()
-
-        def keys_applied(row):
-            action = working[slot]
-            if action is None or syncing["active"]:
-                return
-            keys, unknown = parse_keys(row.get_text())
-            if unknown:
-                row.add_css_class("error")
-                self._toast(f"Unknown key: {', '.join(unknown)}")
-                return
-            row.remove_css_class("error")
-            if action.type == "key_hold" and not keys:
-                # The previous keys stay; the row says so.
-                row.add_css_class("error")
-                self._toast("Hold keys needs at least one key")
-                return
-            action.keys = keys or None
-            show_fields()
-            commit()
-
-        def group_changed(row, _param):
-            action = working[slot]
-            if action is None or action.type != "group" or syncing["active"]:
-                return
-            names = group_row._names
-            position = row.get_selected()
-            action.group = names[position] or None if 0 <= position < len(names) else None
-            commit()
-
-        def function_changed(*_args):
-            action = working[slot]
-            if action is None or action.type != "function" or syncing["active"]:
-                return
-            if function_by_row.get_selected() == 1:
-                action.function, action.slot = None, int(slot_row.get_value()) - 1
-            else:
-                names = function_row._names
-                position = function_row.get_selected()
-                action.function = names[position] if 0 <= position < len(names) else None
-                action.slot = None if action.function else 0
-            show_fields()
-            commit()
-
-        type_row.connect("notify::selected", type_changed)
-        keys_row.connect("apply", keys_applied)
-        group_row.connect("notify::selected", group_changed)
-        function_by_row.connect("notify::selected", function_changed)
-        function_row.connect("notify::selected", function_changed)
-        slot_row.connect("notify::value", function_changed)
-        extras.resync = sync_rows
-        sync_rows()
-        return group
+        SpaceMouseButtonDialog(self, index).present()

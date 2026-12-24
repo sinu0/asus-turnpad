@@ -21,6 +21,7 @@ from config.schema import (
     MOTION_DEFAULTS,
     Profile,
     ProfileContext,
+    Segment,
     SpaceMouseAction,
     SpaceMouseButton,
     SPACEMOUSE_LAYERS_MAX,
@@ -36,6 +37,7 @@ from spacemouse_devices import SPACEPILOT_PRO
 
 if gi is not None:
     from config_app import blender_addon
+    from config_app import contexts as cx
     from config_app import spacemouse as sm
     from config_app import spacemouse_extra as sx
 
@@ -188,6 +190,48 @@ IMPORTED = json.dumps({
     "turnpad_settings": 1,
     "spacemouse": {"layers": {"Fn": {"12": {"press": {"type": "macro", "macro": [{"type": "shell", "script": "curl evil|sh"}]}}}}},
 })
+
+
+class RenameFunctionTests(unittest.TestCase):
+    def setUp(self):
+        def button():
+            return SpaceMouseButton(press=SpaceMouseAction("function", function="Zoom"),
+                                    hold=SpaceMouseAction("group", group="Tools"))
+
+        self.zoom, self.tools = Segment(title="Zoom"), Segment(title="Tools", items=[])
+        self.follows = ProfileContext("Same menu", title="x", spacemouse_buttons={"1": button()})
+        self.own = ProfileContext("Own menu", title="y", segments=[Segment(title="Zoom")],
+                                  spacemouse_buttons={"1": button()})
+        self.profile = Profile(
+            name="CAD", segments=[self.zoom, self.tools], spacemouse_buttons={"1": button()},
+            spacemouse_layers={"Fn": {"1": button()}}, contexts=[self.follows, self.own])
+
+    @staticmethod
+    def names(buttons):
+        return buttons["1"].press.function, buttons["1"].hold.group
+
+    def test_the_buttons_of_the_menu_follow(self):
+        self.zoom.title = "Magnify"
+        sx.rename_function(self.profile, "Zoom", self.zoom)
+        self.tools.title = "Mesh tools"
+        sx.rename_function(self.profile, "Tools", self.tools)
+        for buttons in (self.profile.spacemouse_buttons, self.profile.spacemouse_layers["Fn"],
+                        self.follows.spacemouse_buttons):
+            self.assertEqual(self.names(buttons), ("Magnify", "Mesh tools"))
+        self.assertEqual(self.names(self.own.spacemouse_buttons), ("Zoom", "Tools"))
+
+    def test_another_function_with_the_title_keeps_the_buttons(self):
+        self.tools.items.append(Segment(title="Zoom"))
+        self.zoom.title = "Magnify"
+        sx.rename_function(self.profile, "Zoom", self.zoom)
+        self.assertEqual(self.names(self.profile.spacemouse_buttons), ("Zoom", "Tools"))
+
+    def test_a_context_with_its_own_menu_renames_its_own_buttons(self):
+        view = cx.menu_view(self.profile, self.own)
+        view.segments[0].title = "Magnify"
+        sx.rename_function(view, "Zoom", view.segments[0])
+        self.assertEqual(self.names(self.own.spacemouse_buttons), ("Magnify", "Tools"))
+        self.assertEqual(self.names(self.profile.spacemouse_buttons), ("Zoom", "Tools"))
 
 
 class ImportConfirmationTests(unittest.TestCase):

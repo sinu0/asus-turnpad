@@ -39,6 +39,6 @@ command -v mutter dbus-run-session >/dev/null || { echo "mutter or dbus-run-sess
 
 echo "== settings app at every page and dialog"
 # The tests skip themselves without mutter; here that would be a failure.
-python3 -m unittest -v tests.test_settings_layout tests.test_settings_shell 2>&1 | tee /tmp/settings-test.log
+python3 -m unittest -v tests.test_settings_layout tests.test_settings_shell tests.test_settings_actions tests.test_settings_handlers 2>&1 | tee /tmp/settings-test.log
 grep -q "skipped" /tmp/settings-test.log && { echo "a test was skipped"; exit 1; }
 echo "== settings test passed"

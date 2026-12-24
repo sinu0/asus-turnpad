@@ -208,7 +208,11 @@ def _context_entries(profile: Profile, base: dict) -> list[dict]:
             continue
         shortcuts = None
         if context.segments is not None:
-            shortcuts = _profile_shortcuts(replace(profile, segments=context.segments, contexts=[]))
+            menu = replace(profile, segments=context.segments, contexts=[])
+            if len(menu.active_segments()) > 1:
+                # A menu, also under a profile whose dial is bound to one function.
+                menu.mode = "multi"
+            shortcuts = _profile_shortcuts(menu)
         if shortcuts is None:
             shortcuts = {key: value for key, value in base.items() if key != CONTEXTS_KEY}
             shortcuts[META_KEY] = dict(base.get(META_KEY) or {})

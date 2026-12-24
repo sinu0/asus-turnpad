@@ -8,6 +8,8 @@ from __future__ import annotations
 import copy
 import json
 import re
+from dataclasses import replace
+
 from config.schema import (
     CONTEXT_NAME_MAX,
     CONTEXTS_MAX,
@@ -163,10 +165,12 @@ def set_own_menu(profile, context, own) -> None:
 
 def menu_view(profile, context):
     """A Profile-shaped view whose ``segments`` is the context's own list (the
-    same list object, so the menu editor's in-place edits reach the context)."""
-    from dataclasses import replace
-
-    return replace(profile, segments=context.segments, contexts=[], mode="multi", single_function=None)
+    same list object, so the menu editor's in-place edits reach the context) and
+    whose buttons are the context's, which name the functions of that menu."""
+    return replace(
+        profile, segments=context.segments, contexts=[], mode="multi", single_function=None,
+        spacemouse_buttons=context.spacemouse_buttons, spacemouse_layers=context.spacemouse_layers,
+    )
 
 
 def conditions_text(context) -> str:

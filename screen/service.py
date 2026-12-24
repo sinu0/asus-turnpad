@@ -704,6 +704,9 @@ class ScreenService:
         from screen import content
 
         self.run_effects(self.ui.activity(now, "button"))
+        if not self.driver.get("spacemouse", True):
+            # The driver runs none of the buttons (SpaceMouse mode is off or ignored).
+            return
         found = content.entry_for_index(self.entries, index)
         if found is None:
             return
