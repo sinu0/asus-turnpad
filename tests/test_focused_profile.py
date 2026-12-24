@@ -9,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from config.presets import volume  # noqa: E402
-from config.schema import DialPadConfig, Profile  # noqa: E402
+from config.schema import DialPadConfig, Profile, ProfileContext  # noqa: E402
 from desktop.active_window import WindowInfo  # noqa: E402
 from driver import publish, remote, updates, window  # noqa: E402
 from driver.state import state  # noqa: E402
@@ -106,6 +106,22 @@ class PushedWindowTest(FocusedProfileCase):
             push()
             self.assertEqual(self.poll(chrome), "google-chrome.desktop")
             self.assertEqual(self.poll(chrome), "google-chrome.desktop")
+
+    def test_the_polled_title_selects_the_context_of_an_application_pushed_without_one(self):
+        self.load_dial(DialPadConfig(profiles=[
+            Profile(name="Default", segments=[volume()]),
+            Profile(name="Browser", app_id="google-chrome.desktop", segments=[volume()],
+                    contexts=[ProfileContext(name="Mail", title="inbox")]),
+        ]))
+        chrome = WindowInfo("Google-chrome", None, "News")
+        remote.on_dbus_active_application("google-chrome.desktop")
+        self.poll(chrome)
+        self.assertEqual(state.context_name, "")
+        self.poll(chrome._replace(title="Inbox"))
+        self.assertEqual((state.app_name, state.context_name), ("google-chrome.desktop", "Mail"))
+        remote.on_dbus_active_window("google-chrome.desktop", "News")
+        self.poll(chrome._replace(title="Inbox"))
+        self.assertEqual(state.context_name, "")
 
 
 class AccessibilityTest(FocusedProfileCase):
