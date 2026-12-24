@@ -121,7 +121,7 @@ class ReportTest(unittest.TestCase):
         for wanted in (
             "Version: asus-turnpad-git r317.a95196b-1", "Laptop: ASUSTeK · ProArt PX13", "System: Arch Linux", "GTK 4.24.1",
             "Desktop version: GNOME Shell 51.1", "asus-turnpad.service: LoadState loaded, ActiveState failed, NRestarts 20",
-            "asus-turnpad-overlay.service: unknown", "touchpad_max_x: 4010",
+            "asus-turnpad-overlay.service: unknown", "On-screen dial: Unknown: GNOME Shell does not answer", "touchpad_max_x: 4010",
             "ASCF1A00:00 2808:0220 Touchpad · bus 0018 2808:0220", "<Bluetooth device> · bus 0005 046d:b023",
             "hidraw0: ASCF1A00:00 2808:0220 · bus 0018 2808:0220",
             "INFO Started Turnpad driver", "Loaded GUI configuration from ~/.config/asus-turnpad/config.json",

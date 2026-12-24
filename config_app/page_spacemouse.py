@@ -100,18 +100,7 @@ class SpaceMousePage:
         if getattr(settings, attribute) == value:
             return
         setattr(settings, attribute, value)
-        if not settings.enabled:
-            self._schedule_save()
-            return
-        if self._sm_restart_source:
-            GLib.source_remove(self._sm_restart_source)
-
-        def restart():
-            self._sm_restart_source = 0
-            self._restart_driver()
-            return GLib.SOURCE_REMOVE
-
-        self._sm_restart_source = GLib.timeout_add(900, restart)
+        self._restart_driver_soon() if settings.enabled else self._schedule_save()
 
     def _update_spacemouse_status(self, status):
         row = self._sm_status_row
@@ -354,7 +343,7 @@ class SpaceMousePage:
         view.add_top_bar(Adw.HeaderBar())
         page = Adw.PreferencesPage()
         view.set_content(page)
-        dialog.set_child(view)
+        dialog.set_child(Adw.ToastOverlay(child=view))
 
         profiles = [profile] if profile is not None else list(config.profiles)
         groups = sm.group_titles(profiles)

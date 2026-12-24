@@ -219,7 +219,7 @@ class FunctionDialogs:
         view.add_top_bar(Adw.HeaderBar())
         page = Adw.PreferencesPage()
         view.set_content(page)
-        dialog.set_child(view)
+        dialog.set_child(Adw.ToastOverlay(child=view))
         state = {"groups": [], "item_rows": []}
         siblings = group.items if group is not None else profile.segments
 
@@ -739,7 +739,7 @@ class FunctionDialogs:
         view.add_top_bar(header)
         page = Adw.PreferencesPage()
         view.set_content(page)
-        dialog.set_child(view)
+        dialog.set_child(Adw.ToastOverlay(child=view))
 
         basics = Adw.PreferencesGroup(
             title=GLib.markup_escape_text(f"{title or segment.title} — {trigger}"),

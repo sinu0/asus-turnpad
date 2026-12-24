@@ -124,6 +124,13 @@ class ScreenshotApp(app_main.Application):
     def _system_is_light(self):
         return False
 
+    # No driver runs beside the demo; its banner would be in every picture.
+    def _watch_driver(self):
+        pass
+
+    def _dial_state(self):
+        return "Running in GNOME Shell"
+
 
 def resize(window, width, height):
     """Resize the window; yields until it has the size."""
@@ -223,6 +230,7 @@ def steps(app):
     yield
     yield from capture(window, "settings-calibration")
 
+    window.set_focus(None)  # or the new page marks the text of its first number
     yield from page("device")
     yield
     yield from capture(window, "settings-behaviour")

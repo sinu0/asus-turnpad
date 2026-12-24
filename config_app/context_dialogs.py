@@ -126,7 +126,7 @@ class ContextEditor:
         view.add_top_bar(Adw.HeaderBar())
         self.page = Adw.PreferencesPage()
         view.set_content(self.page)
-        self.dialog.set_child(view)
+        self.dialog.set_child(Adw.ToastOverlay(child=view))
 
         self._build_general()
         self._build_when()

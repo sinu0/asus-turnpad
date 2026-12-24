@@ -85,7 +85,7 @@ class DescribeTests(unittest.TestCase):
         self.assertEqual(describe(SpaceMouseAction("group", group="Modeling")), "Group: Modeling")
         self.assertEqual(describe(SpaceMouseAction("group")), "Group: first")
         self.assertEqual(describe(SpaceMouseAction("function", function="Zoom")), "Function: Zoom")
-        self.assertEqual(describe(SpaceMouseAction("function", slot=2)), "Function: #3")
+        self.assertEqual(describe(SpaceMouseAction("function", slot=2)), "Function 3")
         self.assertEqual(describe(SpaceMouseAction("select")), "Select")
         self.assertEqual(describe(SpaceMouseAction("back")), "Back")
         macro = [MacroStep(type=StepType.KEYSTROKE, keys=["KEY_TAB"]), MacroStep(type=StepType.KEYSTROKE, keys=["KEY_ESC"])]

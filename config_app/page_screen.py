@@ -18,7 +18,7 @@ from config_app.widgets import (
 from spacemouse_devices import SPACEPILOT_PRO, screens_present
 
 
-class _ScreenPicture(Gtk.Widget):
+class _ScreenPicture(Adw.Bin):
     """The preview of the screen: 4:3, as wide as it gets up to 640 px and then as
     high as that needs. A scrolled page gives a widget its minimum height, so the
     height must follow the width in the minimum too (a Gtk.Picture alone has none)."""
@@ -26,9 +26,9 @@ class _ScreenPicture(Gtk.Widget):
     WIDTH, HEIGHT = 640, 480
 
     def __init__(self, picture):
-        super().__init__()
-        self._picture = picture
-        picture.set_parent(self)
+        super().__init__(child=picture)
+        # The sizes below instead of the bin's own.
+        self.set_layout_manager(None)
 
     def do_measure(self, orientation, for_size):
         if orientation == Gtk.Orientation.HORIZONTAL:
@@ -37,13 +37,7 @@ class _ScreenPicture(Gtk.Widget):
         return height, height, -1, -1
 
     def do_size_allocate(self, width, height, baseline):
-        self._picture.allocate(width, height, baseline, None)
-
-    def do_dispose(self):
-        if self._picture is not None:
-            self._picture.unparent()
-            self._picture = None
-        Gtk.Widget.do_dispose(self)
+        self.get_child().allocate(width, height, baseline, None)
 
 
 class ScreenPage:

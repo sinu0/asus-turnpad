@@ -43,6 +43,7 @@ from mouse_dial import has_bit
 # Run as a program there is no package, whose __init__ needs GTK: the report
 # must also work where the settings app does not start.
 hw = importlib.import_module("config_app.hardware" if __package__ else "hardware")
+session = importlib.import_module("config_app.session_status" if __package__ else "session_status")
 
 UNKNOWN = "unknown"
 BUDGET_S = 2.5
@@ -277,14 +278,7 @@ def program_version(run, root=PROJECT_ROOT):
 
 def driver_status(run):
     """GetStatus() of the running driver, {} without one."""
-    reply = run(
-        "busctl", "--user", "--json=short", "--auto-start=no", "--timeout=1",
-        "call", DBUS_NAME, DBUS_PATH, DBUS_INTERFACE, "GetStatus",
-    )
-    try:
-        return {key: value["data"] for key, value in json.loads(reply)["data"][0].items()}
-    except (ValueError, LookupError, TypeError, AttributeError):
-        return {}
+    return session.bus_answer(run, DBUS_NAME, DBUS_PATH, DBUS_INTERFACE, "GetStatus") or {}
 
 
 def desktop_version(run, desktop):
@@ -394,7 +388,7 @@ def build_report(
             f"Session: {environ.get('XDG_SESSION_TYPE') or UNKNOWN}, {desktop or UNKNOWN}",
             f"Desktop version: {desktop_version(run, desktop)}",
         ]),
-        ("Services", lambda: service_lines(run)),
+        ("Services", lambda: service_lines(run) + [f"On-screen dial: {session.dial_state(run, environ)}"]),
         ("Driver", lambda: settings_lines(config_text) + (
             [f"{key}: {status[key]}" for key in STATUS_KEYS if key in status] or ["GetStatus: no answer"])),
         ("Hardware", lambda: [f"{finding.title}: {finding.detail}" for finding in hw.findings(found)]),

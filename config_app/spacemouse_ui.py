@@ -684,7 +684,7 @@ class SpaceMouseExtras:
             folder.connect("clicked", open_folder)
             box.append(folder)
         view.set_content(box)
-        dialog.set_child(view)
+        dialog.set_child(Adw.ToastOverlay(child=view))
         # Not a selectable label: GtkLabel may touch the freed last focus then.
         dialog.set_focus(text)
         dialog.present(self._window)
