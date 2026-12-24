@@ -25,7 +25,8 @@ Driver to client:
 Nothing received here is ever executed by the driver: a ``run`` request is only
 sent to a client when the id is in that same client's own catalog, and the
 application runs its own allowlisted entries. Several clients of one application
-are possible; requests go to the one that spoke last.
+are possible: the context is that of the one that spoke last, but nothing is run,
+because the driver cannot tell which of them has the focus.
 """
 
 from __future__ import annotations
@@ -63,6 +64,7 @@ APP_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.\-]{0,63}\Z")
 # run() outcomes
 SENT = "sent"
 NO_CLIENT = "no-client"
+SEVERAL_CLIENTS = "several-clients"
 UNKNOWN_COMMAND = "unknown-command"
 BUSY = "busy"
 
@@ -390,11 +392,14 @@ class AppLink:
         with self._lock:
             return [client.info() for client in self._clients if client.hello]
 
-    def _client_for(self, window_id) -> AppClient | None:
-        """The most recently active client whose application is the focused one."""
+    def _clients_for(self, window_id) -> list[AppClient]:
+        """The clients whose application is the focused one, the most recently active first."""
         with self._lock:
             matching = [c for c in self._clients if c.hello and app_matches(c.app, window_id)]
-            return max(matching, key=lambda c: c.last_active, default=None)
+            return sorted(matching, key=lambda c: c.last_active, reverse=True)
+
+    def _client_for(self, window_id) -> AppClient | None:
+        return next(iter(self._clients_for(window_id)), None)
 
     def connected(self, window_id) -> bool:
         return self._client_for(window_id) is not None
@@ -434,12 +439,16 @@ class AppLink:
 
     def run(self, window_id, command_id: str) -> tuple[str, str]:
         """Ask the application of the focused window to run ``command_id``.
-        Returns (outcome, app): SENT, NO_CLIENT (nobody linked), UNKNOWN_COMMAND
-        (the id is not in that client's catalog; nothing is sent) or BUSY."""
+        Returns (outcome, app): SENT, NO_CLIENT (nobody linked), SEVERAL_CLIENTS
+        (it could change the file in the background), UNKNOWN_COMMAND (the id is not
+        in that client's catalog) or BUSY; only with SENT something is sent."""
         with self._lock:
-            client = self._client_for(window_id)
-            if client is None:
+            clients = self._clients_for(window_id)
+            if not clients:
                 return NO_CLIENT, ""
+            client = clients[0]
+            if len(clients) > 1:
+                return SEVERAL_CLIENTS, client.app
             if not isinstance(command_id, str) or command_id not in client.catalog:
                 return UNKNOWN_COMMAND, client.app
             if len(client.outgoing) > MAX_OUTGOING // 2:

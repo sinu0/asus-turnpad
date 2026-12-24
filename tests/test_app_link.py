@@ -355,21 +355,22 @@ class RunTest(ServerCase):
         self.assertEqual(self.link.run(None, "view.frame_selected"), (app_link.NO_CLIENT, ""))
         self.assertEqual(self.link.run("", "view.frame_selected"), (app_link.NO_CLIENT, ""))
 
-    def test_the_most_recently_active_client_gets_the_request(self):
+    def test_with_two_copies_open_nothing_runs_in_either(self):
         second = self.client(name="Blender 2", pid=99)
         second.send({"commands": [entry("view.frame_selected")]})
-        self.assertTrue(wait_for(lambda: self.link.commands("blender")["name"] == "Blender 2"))
-        self.assertEqual(self.link.run("blender", "view.frame_selected")[0], app_link.SENT)
-        second.read(2, timeout=3)
-        self.assertEqual(second.received[-1]["run"]["id"], "view.frame_selected")
-        # The first one speaks again (a mode change): it is the active one now.
+        self.assertTrue(wait_for(lambda: [info["commands"] for info in self.link.clients()] == [2, 1]))
+        self.assertEqual(self.link.run("blender", "view.frame_selected"), (app_link.SEVERAL_CLIENTS, "blender"))
+        # The context is that of the one that spoke last.
         self.blender.send({"context": {"mode": "SCULPT"}})
         self.assertTrue(wait_for(lambda: self.link.context_for("blender").get("mode") == "SCULPT"))
-        self.assertEqual(self.link.commands("blender")["version"], "5.2.0")
-        count = len(self.blender.received)
-        self.link.run("blender", "view.frame_selected")
-        self.blender.read(1)
-        self.assertGreater(len(self.blender.received), count)
+        self.assertEqual(self.link.commands("blender")["name"], "Blender")
+        self.assertEqual(self.link.run("blender", "view.frame_selected")[0], app_link.SEVERAL_CLIENTS)
+        # One left: it gets the command, and only this one.
+        second.close()
+        self.assertTrue(wait_for(lambda: len(self.link.clients()) == 1))
+        self.assertEqual(self.link.run("blender", "mesh.extrude_region_move")[0], app_link.SENT)
+        self.assertEqual([message["run"]["id"] for message in self.blender.read(1) if "run" in message],
+                         ["mesh.extrude_region_move"])
 
     def test_results_are_matched_to_their_requests(self):
         self.link.run("blender", "mesh.extrude_region_move")

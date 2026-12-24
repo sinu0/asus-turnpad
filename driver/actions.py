@@ -9,7 +9,7 @@ from time import sleep
 from libevdev import EV_KEY, EV_REL
 
 import launch
-from app_link import BUSY, NO_CLIENT, SENT, UNKNOWN_COMMAND
+from app_link import BUSY, NO_CLIENT, SENT, SEVERAL_CLIENTS, UNKNOWN_COMMAND
 from config.identity import SLUG
 from config.runtime import MacroExecutionError, MacroExecutor
 from config.schema import StepType
@@ -65,8 +65,8 @@ def execute_command(command):
 
 def run_app_command(command, fallback_keys=None):
     """An app step (action thread): ask the focused application's add-on to run
-    ``command``. Without a connected add-on, or when it does not know the command,
-    the fallback keys are pressed; without those the failure is logged and shown
+    ``command``. Without a connected add-on, when it does not know the command or with
+    several copies of the application open the fallback keys are pressed; without those the failure is logged and shown
     on the screens. True when the command was handed to the add-on."""
     outcome, linked = state.app_link.run(state.window_binary, command) if state.app_link is not None else (NO_CLIENT, "")
     if outcome == SENT:
@@ -79,6 +79,8 @@ def run_app_command(command, fallback_keys=None):
         return False
     if outcome == UNKNOWN_COMMAND:
         publish.set_app_notice("%s does not know the command %s" % (linked or "The application", command))
+    elif outcome == SEVERAL_CLIENTS:
+        publish.set_app_notice("%s is open more than once: %s skipped" % (linked, command))
     elif outcome == BUSY:
         publish.set_app_notice("%s is busy: %s skipped" % (linked or "The application", command))
     else:
