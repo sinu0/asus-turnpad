@@ -1,5 +1,6 @@
 """The dialpad_dev file in the config dir: whether the dial is on, and the settings from before config.json."""
 
+import configparser
 import logging
 from time import sleep
 
@@ -100,8 +101,8 @@ def read_config_file():
             state.config.add_section(CONFIG_SECTION)
 
         state.config.read(state.config_file_path)
-    except Exception:
-        pass
+    except (configparser.Error, OSError, UnicodeDecodeError) as error:
+        log.warning("Cannot read %s: %s", state.config_file_path, error)
 
 
 def config_dir_event(name):

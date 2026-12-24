@@ -329,7 +329,7 @@ def are_modifier_keys_pressed(modifier_names):
                     log.debug("Modifier %s not pressed (evdev)", modifier_name)
                     return False
         except Exception:
-            pass
+            log.exception("Cannot check the co-activator keys")
 
     # x11
     if state.xkb_conn and X11_LIBS_AVAILABLE:
@@ -657,7 +657,7 @@ def check_gnome_layout():
             current_evaluated = None
             try:
               current_evaluated = ast.literal_eval(current.decode().split(" ")[1])
-            except Exception:
+            except (AttributeError, IndexError, SyntaxError, ValueError):
               pass
 
             if current_evaluated is not None and current_evaluated < len(sources_evaluated):

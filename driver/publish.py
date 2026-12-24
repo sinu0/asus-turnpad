@@ -62,7 +62,8 @@ def send_to_socket(payload: dict):
             (json.dumps(msg) + "\n").encode("utf-8"),
             SOCKET_PATH
         )
-    except Exception:
+    except OSError:
+        # The legacy window is not running.
         pass
 
 

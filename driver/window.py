@@ -256,7 +256,8 @@ def on_window_activated(event):
         with state.driver_state_lock:
             state.pending_active_application = app_name_local.strip().lower()
     except Exception:
-        pass
+        # The window may be gone already.
+        log.debug("Accessibility event not read", exc_info=True)
 
 
 def accessibility_bus_reachable(timeout_ms=500):
