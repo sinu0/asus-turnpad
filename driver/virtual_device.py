@@ -10,7 +10,7 @@ from libevdev import Device, EV_KEY, EV_REL, EV_SYN, InputEvent
 from config.identity import SLUG
 from config.runtime import MacroExecutionError
 from config.schema import MacroStep, StepType, spacemouse_hold_keys, spacemouse_macros, spacemouse_modifier_keys
-from driver import worker
+from driver import characters, worker
 from driver.state import state
 
 log = logging.getLogger(SLUG)
@@ -77,29 +77,14 @@ def enable_key(key_or_key_combination, reset_udev = False):
 def enable_config_macro_capabilities(reset_udev=False):
     enabled_keys_count = len(state.enabled_evdev_keys)
 
-    def enable_macro_key(key):
-        try:
-            if not isinstance(key, str):
-                raise ValueError("Macro keys must be strings")
-            if key.isdigit():
-                evdev_key = EV_KEY.codes[int(key)]
-            else:
-                evdev_key = getattr(EV_KEY, key)
-            if getattr(evdev_key, "type", None) != EV_KEY:
-                raise ValueError("Macro key is not an EV_KEY")
-        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-            log.debug("Skipping invalid configuration macro key %r", key)
-            return
-
-        enable_key(evdev_key)
-
     def enable_macro_keys(keys):
         if not isinstance(keys, list):
             if keys is not None:
                 log.debug("Skipping invalid configuration macro keys %r", keys)
             return
-        for key in keys:
-            enable_macro_key(key)
+        # The keys as named, and the ones that type their characters in this layout.
+        enable_key([resolve_evdev_key(key) for key in keys if is_macro_key(key)])
+        enable_key(resolve_evdev_keys([key for key in keys if is_macro_key(key)]))
 
     def process_macro(macro):
         for step in macro:
@@ -115,7 +100,7 @@ def enable_config_macro_capabilities(reset_udev=False):
             elif step.type is StepType.BRIGHTNESS:
                 enable_key([EV_KEY.KEY_BRIGHTNESSUP, EV_KEY.KEY_BRIGHTNESSDOWN])
             elif step.type is StepType.MEDIA and step.direction is not None:
-                enable_macro_key(step.direction)
+                enable_macro_keys([step.direction])
 
     def track_modifier_keys(names):
         # The keyboard listener follows these keys for the function's
@@ -198,7 +183,37 @@ def close_virtual_device(device):
         log.debug("Could not remove the old virtual device now", exc_info=True)
 
 
+def is_macro_key(name):
+    """Whether resolve_evdev_key() finds a key (not a wheel or a constant) of this name."""
+    try:
+        return getattr(resolve_evdev_key(name), "type", None) == EV_KEY
+    except MacroExecutionError:
+        log.debug("Skipping invalid configuration macro key %r", name)
+        return False
+
+
+def shortcut_characters():
+    """The keys of characters in this keyboard layout (driver/characters.py); empty when names are key positions."""
+    if state.gui_config is not None and not state.gui_config.shortcuts_by_character:
+        return {}
+    return state.character_keys
+
+
+def resolve_evdev_keys(names):
+    """The keys to press for a shortcut or to hold, in press order."""
+    return [
+        resolve_evdev_key(key) if isinstance(key, str) else key
+        for key in characters.chord(names, shortcut_characters())
+    ]
+
+
+def shortcut_key_name(key):
+    """The name a shortcut has for a key that is held."""
+    return characters.key_name(key, shortcut_characters())
+
+
 def resolve_evdev_key(key):
+    """The key of a name, wherever the keyboard layout has it."""
     try:
         if key.isdigit():
             return EV_KEY.codes[int(key)]

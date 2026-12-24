@@ -248,6 +248,9 @@ class State:
         # only to avoid first - x11 even wayland (e.g. Ubuntu 22.04)
         self.gnome_current_layout_index = None
         self.keysym_name_associated_to_evdev_key_reflecting_current_layout = None
+        # The keys that type a character in the layout in use (driver/characters.py).
+        # Replaced, never changed: other threads read it.
+        self.character_keys = {}
 
         # Followed on every keyboard, and the ones held now.
         self.modifiers = set()

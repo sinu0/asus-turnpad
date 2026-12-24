@@ -15,7 +15,7 @@ import xkb
 from config.identity import SLUG
 from desktop import keyboard_layout
 from keyboards import input_devices_text, keyboard_nodes
-from driver import virtual_device
+from driver import characters, virtual_device
 from driver.state import state
 
 # X11 libraries are only needed in X11 sessions (python-xlib, xcffib from the distribution).
@@ -353,6 +353,12 @@ def load_evdev_key_for_wayland(char, keyboard_state):
                         return key
 
 
+def use_characters(table):
+    """Shortcuts from now on press the keys of this keymap; the virtual keyboard needs them."""
+    state.character_keys = table
+    virtual_device.enable_config_macro_capabilities()
+
+
 def wl_load_keymap_state():
     log.debug("Wayland will try to load keymap")
 
@@ -360,6 +366,7 @@ def wl_load_keymap_state():
 
     for char in get_keysym_name_associated_to_evdev_key_reflecting_current_layout().copy():
         load_evdev_key_for_wayland(char, state.keyboard_state)
+    use_characters(characters.table_from_keymap(state.keyboard_state.get_keymap(), state.gnome_current_layout_index or 0))
 
     # one or more changed to something not enabled yet to send using udev device? -> udev device has to be re-created
     # (at the start there is none yet)
@@ -507,6 +514,7 @@ def load_evdev_keys_for_x11():
 
   for char in get_keysym_name_associated_to_evdev_key_reflecting_current_layout().copy():
     load_evdev_key_for_x11(char)
+  use_characters(characters.table_from_x11(state.display))
 
   # one or more changed to something not enabled yet to send using udev device? -> udev device has to be re-created
   # (at the start there is none yet)
