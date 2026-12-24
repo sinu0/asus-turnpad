@@ -138,11 +138,7 @@ class CalibrationPage:
         self._calibration_row.set_title("Ready")
         self._calibration_row.set_subtitle("The DialPad pauses while calibrating")
 
-        toast = Adw.Toast(use_markup=False, title=f"Geometry reset to layout {layout}")
-        toast.set_button_label("Undo")
-        toast.connect("button-clicked", lambda _toast: self._restore_geometry(*previous))
-        if self._toasts is not None:
-            self._toasts.add_toast(toast)
+        self._toast(f"Geometry reset to layout {layout}", undo=lambda: self._restore_geometry(*previous))
 
     def _start_calibration(self):
         if self.config.emulation.enabled:

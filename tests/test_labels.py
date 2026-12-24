@@ -4,7 +4,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config.labels import icon_for_title, keys_to_text, order_keys, parse_keys  # noqa: E402
+from config.key_characters import CHARACTERS, KEYS  # noqa: E402
+from config.labels import KNOWN_KEYS, icon_for_title, keys_to_text, order_keys, parse_keys  # noqa: E402
 
 
 class ParseKeysTest(unittest.TestCase):
@@ -38,6 +39,12 @@ class IconRulesTest(unittest.TestCase):
         self.assertEqual(icon_for_title("Lock screen"), "system-lock-screen-symbolic")
         self.assertEqual(icon_for_title("Mute volume"), "audio-volume-muted-symbolic")
         self.assertEqual(icon_for_title("Something else"), "input-dialpad-symbolic")
+
+
+class KeyCharactersTest(unittest.TestCase):
+    def test_every_name_is_a_known_key_with_its_own_character(self):
+        self.assertLessEqual(set(CHARACTERS), KNOWN_KEYS)
+        self.assertEqual(len(KEYS), len(CHARACTERS))
 
 
 if __name__ == "__main__":

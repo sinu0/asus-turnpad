@@ -327,9 +327,15 @@ class Application(
                     pass
         Adw.Application.do_shutdown(self)
 
-    def _toast(self, text):
-        if self._toasts is not None:
-            self._toasts.add_toast(Adw.Toast(use_markup=False, title=text))
+    def _toast(self, text, *, undo=None):
+        """Show ``text``; ``undo`` is called when the user takes the change back."""
+        if self._toasts is None:
+            return
+        toast = Adw.Toast(use_markup=False, title=text)
+        if undo is not None:
+            toast.set_button_label("Undo")
+            toast.connect("button-clicked", lambda _toast: undo())
+        self._toasts.add_toast(toast)
 
     def _schedule_save(self):
         if self._save_source:
