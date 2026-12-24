@@ -73,20 +73,20 @@ def merge_screen_fields(config, values: dict) -> list[str]:
 
 def save_screen_fields(values: dict) -> bool:
     """Write only the fields of the ``screen`` section into config.json: the
-    file is read again (it may have changed), the section changed and saved
-    atomically by the project's save function."""
-    from config.schema import ConfigError, load_config, save_config
+    file is read again (it may have changed) and the section changed."""
+    from config.schema import ConfigError, load_config, save_screen
 
     try:
         config = load_config()
     except (ConfigError, OSError) as error:
         log.warning("not saving the screen settings, config.json is unusable: %s", error)
         return False
-    if not merge_screen_fields(config, values):
+    applied = merge_screen_fields(config, values)
+    if not applied:
         return False
     try:
-        save_config(config)
-    except OSError as error:
+        save_screen({name: getattr(config.screen, name) for name in applied})
+    except (ConfigError, OSError) as error:
         log.warning("could not save the screen settings: %s", error)
         return False
     return True

@@ -49,12 +49,12 @@ class LauncherTest(DriverTestCase):
         waits = []
         self.replace(launch, run=lambda argv, wait=launch.WAIT_SECONDS: waits.append((argv[-1], wait)))
         steps = [MacroStep(type=StepType.SHELL, script="first"), MacroStep(type=StepType.COMMAND, program="last", args=[])]
-        entry = {"center": [{"macro": steps}], "clockwise": [{"macro": steps, "trigger": "immediate"}]}
+        entry = {"center": [{"macro": steps}], "clockwise": [{"macro": steps}]}
         actions.run_menu_action(entry, set(), "Start")
         self.assertEqual(waits, [("first", launch.WAIT_SECONDS), ("last", 0)])
         # Turning steps run one after the other: each may read what the one before wrote.
         waits.clear()
-        actions.emulate_shortcuts(entry, "clockwise", 1, set())
+        actions.run_shortcut(entry, "clockwise", set())
         self.assertEqual([wait for _name, wait in waits], [launch.WAIT_SECONDS] * 2)
 
     def test_a_program_that_stays_open_does_not_hold_the_next_action(self):
@@ -74,7 +74,7 @@ class ShownValueTest(DialCase):
         monitor = dataclasses.replace(volume(), title="Monitor", value_command="echo 55")
         self.load_dial(DialPadConfig(profiles=[Profile(name="Default", segments=[monitor, zoom_wheel()])]))
         self.replace(actions, get_current_value=query, send_function_value=send,
-                     emulate_shortcuts=lambda shortcuts, direction, *_args, **_kwargs: shortcuts[direction][0])
+                     run_shortcut=lambda shortcuts, direction, *_args, **_kwargs: shortcuts[direction][0])
         self.replace(subprocess, Popen=run_command)
         self.focus(None)
         dial.enter_named_function("Monitor")
@@ -117,7 +117,7 @@ class ShownValueTest(DialCase):
 
     def test_steps_that_waited_do_not_run_once_the_dial_is_off(self):
         ran = []
-        self.replace(actions, emulate_shortcuts=lambda *args, **_kwargs: ran.append(args))
+        self.replace(actions, run_shortcut=lambda *args, **_kwargs: ran.append(args))
         state.dialpad = False
         self.turn()
         self.assertEqual(ran, [])

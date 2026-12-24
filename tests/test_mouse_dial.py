@@ -403,7 +403,7 @@ class MouseDriverTest(MenuCase):
             actions,
             run_rotation_action=lambda *args: self.rotations.append(args),
             run_function_center_action=lambda *args: self.center_runs.append(("function", args[2])),
-            run_center_action=lambda *args: self.center_runs.append(("single", args[3])),
+            run_center_action=lambda *args: self.center_runs.append(("single", state.title)),
         )
         self.focus(app_id)
         self.sent.clear()

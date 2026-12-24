@@ -124,7 +124,7 @@ class SpaceMouseTestCase(DialCase):
             actions,
             run_rotation_action=lambda *args: loop.rotations.append(args),
             run_function_center_action=lambda *args: loop.calls.append(("center action", args[2])),
-            run_center_action=lambda *args: loop.calls.append(("single center", args[3])),
+            run_center_action=lambda *args: loop.calls.append(("single center", state.title)),
             execute_config_macro=loop.macros.append,
         )
         self.replace(virtual_device, set_keys_held=lambda keys, pressed, device=None: (

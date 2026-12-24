@@ -208,6 +208,25 @@ class DescribeTest(unittest.TestCase):
         self.assertIn("1 replaced (Default)", profiles)
         self.assertIn("1 removed (Blender)", profiles)
 
+    def described(self, local_names, imported_names):
+        local, imported = (
+            DialPadConfig(profiles=[Profile(name=name) for name in names]) for names in (local_names, imported_names)
+        )
+        return describe_changes(local, merge_portable(local, imported))
+
+    def test_default_profiles_are_told_apart(self):
+        self.assertEqual(self.described(["Default", "Krita (copy)"], ["Default"]), ["Profiles: 1 removed (Krita (copy))"])
+        self.assertEqual(self.described(["Mine", "Default"], ["Default"]), ["Profiles: 1 removed (Mine)"])
+        self.assertEqual(self.described(["Default", "Default"], ["Default"]), ["Profiles: 1 removed (Default)"])
+
+    def test_every_removed_profile_is_named(self):
+        names = [f"Copy {number}" for number in range(7)]
+        self.assertEqual(self.described(["Default", *names], ["Default"]), [f"Profiles: 7 removed ({', '.join(names)})"])
+
+    def test_another_order_is_a_change(self):
+        # The first profile without an application is the active one.
+        self.assertEqual(self.described(["Mine", "Default"], ["Default", "Mine"]), ["Profiles: another order"])
+
 
 class SetupDoneTest(unittest.TestCase):
     def test_new_configurations_start_without_it(self):

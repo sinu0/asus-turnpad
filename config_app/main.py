@@ -167,7 +167,7 @@ class Application(
                 self._show_config_problem(error)
                 return
         else:
-            self.config = migrate_old_format(layout_name=self._detect_layout(), config_dir=str(PROJECT_ROOT))
+            self.config = migrate_old_format(layout_name=self._detect_layout(), config_dir=CONFIG_FILE.parent)
         self._selected_profile = self._default_profile()
         self._skins = load_skins()
         self._watch_system_style()

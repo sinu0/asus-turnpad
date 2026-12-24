@@ -333,11 +333,9 @@ def release_center(duration_held, hold_fired):
             select_multifunction_segment()
     else:
         shortcuts = state.app_specific_shortcuts
-        function_title = state.title
         modifiers = set(state.active_modifiers)
         worker.enqueue_action(
-            lambda shortcuts=shortcuts, modifiers=modifiers, duration_held=duration_held, function_title=function_title:
-                actions.run_center_action(shortcuts, modifiers, duration_held, function_title)
+            lambda shortcuts=shortcuts, modifiers=modifiers: actions.run_center_action(shortcuts, modifiers)
         )
 
 

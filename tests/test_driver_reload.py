@@ -65,14 +65,12 @@ class HeldKeyTest(DriverTestCase):
         self.ran = []
         # The menu, no group's list open.
         set_state(multi_app_mode=True)
-        self.replace(actions, execute_config_macro=lambda steps, *_options: self.ran.append(steps[0].title),
-                     execute_command=self.ran.append)
-        self.replace(virtual_device, send_key_event=lambda code, value=None: self.ran.append(code))
+        self.replace(actions, execute_config_macro=lambda steps, *_options: self.ran.append(steps[0].title))
         config = DialPadConfig(profiles=[Profile(name="Default", segments=[volume_with_ctrl()])])
         self.volume = shortcuts_from_config(config)["none"]["Volume"]
 
     def tap(self, *held):
-        actions.emulate_shortcuts(self.volume, "center", 0, {key(name) for name in held})
+        actions.run_shortcut(self.volume, "center", {key(name) for name in held})
 
     def test_held_key_picks_the_variant(self):
         self.tap()
@@ -82,7 +80,7 @@ class HeldKeyTest(DriverTestCase):
 
     def test_without_a_variant_the_usual_action_runs(self):
         self.tap("KEY_LEFTSHIFT")
-        actions.emulate_shortcuts(self.volume, "clockwise", 1, {key("KEY_LEFTCTRL")})
+        actions.run_shortcut(self.volume, "clockwise", {key("KEY_LEFTCTRL")})
         self.assertEqual(self.ran, ["Mute", "Louder"])
 
     def test_held_key_uses_its_own_rotation_step(self):
@@ -114,16 +112,6 @@ class HeldKeyTest(DriverTestCase):
             dial.turn_selected_function(Rotation(), 0.0)
         # A scroll's usual step is at most 15°; the sensitivity divides every step.
         self.assertEqual(thresholds, [7.5, 45, 7.5, 30])
-
-    def test_layout_files_name_one_evdev_code(self):
-        # Python layouts give "modifier" as a single libevdev code.
-        layout = {"center": [
-            {"key": "KEY_F14", "modifier": key("KEY_LEFTSHIFT")},
-            {"key": "KEY_F13"},
-        ]}
-        actions.emulate_shortcuts(layout, "center", 0, {key("KEY_LEFTSHIFT")})
-        actions.emulate_shortcuts(layout, "center", 0, set())
-        self.assertEqual(self.ran, ["KEY_F14", "KEY_F13"])
 
     def test_tap_with_only_a_variant_goes_back_to_the_menu(self):
         state.app_specific_shortcuts = {"Mixer": {"center": [self.volume["center"][1]]}}

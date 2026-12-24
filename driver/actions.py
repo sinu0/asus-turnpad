@@ -158,31 +158,14 @@ def execute_config_macro(steps, scroll_multiplier=1, last_wait=launch.WAIT_SECON
         log.exception("Configuration macro execution failed")
 
 
-def emulate_shortcuts(app_shortcuts, touch_input, event_code, active_modifiers, duration_held=0, scroll_multiplier=1,
-                      last_wait=launch.WAIT_SECONDS):
-
-    matched_shortcuts = app_shortcuts.get(touch_input, [])
-    if not isinstance(matched_shortcuts, list):
-        matched_shortcuts = [matched_shortcuts]
-
-    for shortcut in profile.shortcuts_for_modifiers(matched_shortcuts, active_modifiers):
-        trigger_mode = shortcut.get("trigger", "release")
-        modifier = shortcut.get("modifier")
-        required_duration = shortcut.get("duration", 0)  # Default to 0 (immediate)
-
-        if duration_held is None or duration_held >= required_duration:
-            if (trigger_mode == "immediate" and event_code) or\
-                (trigger_mode == "release" and not event_code) or\
-                (touch_input == "center"):
-
-                macro = shortcut.get("macro", [])
-                execute_config_macro(macro, scroll_multiplier, last_wait)
-                if any(getattr(step, "type", None) is StepType.SCROLL for step in macro):
-                    log.debug("Executed accelerated scroll macro")
-                else:
-                    log.info("Executed configuration macro with modifier %s", modifier)
-                return shortcut  # Stop after first valid shortcut
-
+def run_shortcut(shortcuts, direction, active_modifiers, scroll_multiplier=1, last_wait=launch.WAIT_SECONDS):
+    """Run the macro of "clockwise", "counterclockwise" or "center"; returns its entry, None without one."""
+    for shortcut in profile.shortcuts_for_modifiers(shortcuts.get(direction, []), active_modifiers):
+        macro = shortcut.get("macro", [])
+        execute_config_macro(macro, scroll_multiplier, last_wait)
+        level = logging.DEBUG if any(step.type is StepType.SCROLL for step in macro) else logging.INFO
+        log.log(level, "Executed configuration macro with modifier %s", shortcut.get("modifier"))
+        return shortcut
     return None
 
 
@@ -190,13 +173,7 @@ def run_rotation_action(shortcuts, direction, modifiers, scroll_multiplier, func
     if not state.dialpad:
         # It was switched off while this step waited behind a slow command.
         return
-    shortcut = emulate_shortcuts(
-        shortcuts,
-        direction,
-        1,
-        modifiers,
-        scroll_multiplier=scroll_multiplier,
-    )
+    shortcut = run_shortcut(shortcuts, direction, modifiers, scroll_multiplier)
     if not shortcut or not show_value or not publish.overlay_enabled():
         return
 
@@ -221,35 +198,19 @@ def queue_rotation_action(shortcuts, direction, scroll_multiplier, function_titl
     )
 
 
-def run_center_action(shortcuts, modifiers, duration_held, function_title):
-    shortcut = emulate_shortcuts(
-        shortcuts,
-        "center",
-        0,
-        modifiers,
-        duration_held,
-    )
-    if not shortcut:
-        return
-    selected_shortcuts = shortcuts.get(function_title, {})
-    command = (
-        selected_shortcuts.get("command")
-        if isinstance(selected_shortcuts, dict)
-        else None
-    )
-    if command:
-        execute_command(command)
+def run_center_action(shortcuts, modifiers):
+    run_shortcut(shortcuts, "center", modifiers)
 
 
 def run_menu_action(selected_shortcuts, modifiers, selected_title):
     """A launcher: nothing follows it that needs the program to have ended, so the
     next action does not wait for its window. Turning steps do wait: a command that
     reads, changes and writes a value must not run twice at once."""
-    if emulate_shortcuts(selected_shortcuts, "center", 0, modifiers, last_wait=0):
+    if run_shortcut(selected_shortcuts, "center", modifiers, last_wait=0):
         log.info("Executed DialPad menu action %s", selected_title)
 
 
 def run_function_center_action(selected_shortcuts, modifiers, selected_title):
-    if emulate_shortcuts(selected_shortcuts, "center", 0, modifiers):
+    if run_shortcut(selected_shortcuts, "center", modifiers):
         log.info("Executed centre action of %s", selected_title)
         send_function_value(selected_shortcuts, selected_title)

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from libevdev import EV_ABS, EV_SYN, InputEvent, device
 
-from driver import actions, hardware, keymap, updates
+from driver import actions, keymap, pointer_hold, updates
 from driver.state import state
 from tests.driver_case import set_state
 from tests.test_driver_state import TouchCase
@@ -20,11 +20,11 @@ class TouchLoopTest(TouchCase):
     def setUp(self):
         super().setUp()
         self.pointer_switches = []
-        self.replace(hardware, set_touchpad_prop_send_events=self.pointer_switches.append)
+        self.replace(pointer_hold, hold=lambda: self.pointer_switches.append("off"), release=lambda: self.pointer_switches.append("on"))
 
     def test_the_pointer_is_off_only_while_the_finger_is_on_the_dial(self):
         self.touch((600, 200), (605, 205), None)
-        self.assertEqual(self.pointer_switches, [0, 1])
+        self.assertEqual(self.pointer_switches, ["off", "on"])
 
     def test_waiting_changes_apply_when_the_finger_lifts(self):
         applied = []
@@ -101,7 +101,7 @@ class TouchLoopTest(TouchCase):
                    InputEvent(EV_ABS.ABS_MT_POSITION_Y, 200), InputEvent(EV_SYN.SYN_REPORT, 0)]
         self.frames += [landing, "lost", [], []]
         self.touch()
-        self.assertEqual(self.pointer_switches, [0, 1])
+        self.assertEqual(self.pointer_switches, ["off", "on"])
         self.assertEqual(self.sent[-1], {"touching": False})
         self.assertFalse(state.gesture_running)
 

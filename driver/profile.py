@@ -83,11 +83,8 @@ def overlay_look(function_title=None):
 
 
 def modifier_names(modifier):
-    """Key names in a shortcut's "modifier": an evdev code, a name or a list of them."""
-    if modifier is None:
-        return set()
-    items = modifier if isinstance(modifier, (list, tuple, set)) else [modifier]
-    return {getattr(item, "name", str(item)) for item in items}
+    """Key names of evdev codes or names; a shortcut's "modifier" may be missing."""
+    return {getattr(item, "name", item) for item in modifier or ()}
 
 
 def shortcuts_for_modifiers(entries, held):

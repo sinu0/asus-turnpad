@@ -4,6 +4,7 @@ import copy
 import json
 import os
 import re
+import stat
 import time
 from dataclasses import dataclass, field, fields, replace
 from enum import Enum
@@ -14,6 +15,9 @@ from config.identity import CONFIG_DIR_NAME
 CONFIG_DIR = Path.home() / ".config" / CONFIG_DIR_NAME
 
 CONFIG_FILE = CONFIG_DIR / "config.json"
+# Raise it with every setting that an older program would lose by saving the file:
+# save_config() refuses to replace a config.json of a higher version.
+CONFIG_VERSION = 2
 DARKTABLE_APP_ID = "org.darktable.darktable.desktop"
 
 
@@ -586,7 +590,6 @@ class Profile:
 
 @dataclass
 class DialPadConfig:
-    version: int = 2
     device_name: str = ""
     geometry: TouchGeometry = field(default_factory=lambda: TouchGeometry(
         width=250,
@@ -775,7 +778,7 @@ def normalize_key_name(value, default):
 def _encoder(obj):
     if isinstance(obj, DialPadConfig):
         return {
-            "version": obj.version,
+            "version": CONFIG_VERSION,
             "device_name": obj.device_name,
             "geometry": _encoder(obj.geometry),
             "activation": _encoder(obj.activation),
@@ -894,13 +897,25 @@ def _known(d: dict, cls: type) -> dict:
 
 
 def _decoder(d: dict, cls: type):
+    """``cls`` from its JSON object. An error inside a profile, context or
+    function begins with its name, so the user finds the place."""
+    try:
+        return _decode(d, cls)
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        name = _text(d.get("name", d.get("title"))) if cls in (Profile, ProfileContext, Segment) and isinstance(d, dict) else None
+        if not name:
+            raise
+        reason = f"missing {error.args[0]!r}" if isinstance(error, KeyError) else error
+        raise ValueError(f"{name} › {reason}") from None
+
+
+def _decode(d: dict, cls: type):
     if d is None or (cls is ScreenConfig and not isinstance(d, dict)):
         d = {}
     if not isinstance(d, dict):
         raise ValueError(f"{str(d)[:40]!r} where an object belongs")
     if cls is DialPadConfig:
         return DialPadConfig(
-            version=_whole(d.get("version"), 1, 1000, 2),
             device_name=_text(d.get("device_name"), ""),
             geometry=_decoder(d["geometry"], TouchGeometry),
             activation=_decoder(d.get("activation"), ActivationConfig),
@@ -1381,7 +1396,7 @@ def config_from_text(text: str) -> DialPadConfig:
         return _decoder(data, DialPadConfig)
     except KeyError as error:
         raise ConfigError(f"missing {error.args[0]!r}") from None
-    except (TypeError, ValueError, AttributeError) as error:
+    except (TypeError, ValueError, AttributeError, RecursionError) as error:
         raise ConfigError(f"unreadable value: {error}") from None
 
 
@@ -1448,7 +1463,7 @@ def merge_portable(local: DialPadConfig, imported: "dict | DialPadConfig") -> Di
         return _decoder(data, DialPadConfig)
     except KeyError as error:
         raise ConfigError(f"missing {error.args[0]!r}") from None
-    except (TypeError, ValueError, AttributeError) as error:
+    except (TypeError, ValueError, AttributeError, RecursionError) as error:
         raise ConfigError(f"unreadable value: {error}") from None
 
 
@@ -1474,23 +1489,32 @@ def settings_from_text(text: str) -> dict:
     raise ConfigError("this is not a Turnpad settings file")
 
 
+def _by_identity(profiles: list[dict]) -> dict[tuple, dict]:
+    """The profiles by what makes one the same on both sides: its application, or
+    without one its name; equal ones are counted."""
+    found: dict[tuple, dict] = {}
+    for profile in profiles:
+        app_id = profile.get("app_id")
+        same = (app_id, None if app_id else profile["name"])
+        found[(*same, sum(key[:2] == same for key in found))] = profile
+    return found
+
+
 def describe_changes(before: DialPadConfig, after: DialPadConfig) -> list[str]:
     """What importing changes, one line per part; ``[]`` = nothing."""
     old, new = portable_config(before), portable_config(after)
     lines = []
-
-    def key(profile):
-        return profile.get("app_id") or ""
-
-    old_profiles = {key(p): p for p in old["profiles"]}
-    new_profiles = {key(p): p for p in new["profiles"]}
+    old_profiles, new_profiles = _by_identity(old["profiles"]), _by_identity(new["profiles"])
     added = [p["name"] for k, p in new_profiles.items() if k not in old_profiles]
     removed = [p["name"] for k, p in old_profiles.items() if k not in new_profiles]
     changed = [p["name"] for k, p in new_profiles.items() if k in old_profiles and p != old_profiles[k]]
     parts = []
-    for count_names, word in ((added, "new"), (changed, "replaced"), (removed, "removed")):
-        if count_names:
-            parts.append(f"{len(count_names)} {word} ({', '.join(count_names[:4])}{', …' if len(count_names) > 4 else ''})")
+    # Every removed profile is named: it is lost.
+    for names, word, shown in ((added, "new", 4), (changed, "replaced", 4), (removed, "removed", len(removed))):
+        if names:
+            parts.append(f"{len(names)} {word} ({', '.join(names[:shown])}{', …' if len(names) > shown else ''})")
+    if not parts and old["profiles"] != new["profiles"]:
+        parts.append("another order")
     if parts:
         lines.append("Profiles: " + ", ".join(parts))
     for section, title in (
@@ -1524,19 +1548,51 @@ def set_config_aside() -> Path:
 
 
 def save_config(cfg: DialPadConfig) -> None:
+    if _stored_version() > CONFIG_VERSION:
+        raise OSError("config.json is from a newer version of Turnpad, update Turnpad to change the settings")
+    _write_document(_encoder(cfg))
+
+
+def save_screen(values: dict) -> None:
+    """Change these fields of the ``screen`` section in config.json; everything
+    else stays as it is in the file, also settings this version does not know."""
+    data = _json_object(CONFIG_FILE.read_text())
+    screen = data.get("screen")
+    data["screen"] = {**(screen if isinstance(screen, dict) else {}), **values}
+    _write_document(data)
+
+
+def _stored_version() -> int:
+    """The version of the config.json in place; 0 without a readable one."""
+    try:
+        return _whole(_json_object(CONFIG_FILE.read_text()).get("version"), 0, 1000, 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def _write_document(data: dict) -> None:
+    """Replace config.json, or the file it links to, and keep its access rights."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    target = CONFIG_FILE.resolve()
+    mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else 0o600
 
     # Write atomically: the driver and the Shell extension watch this file
     # and must never read a half-written document. The settings app and the
     # screen service both save, so each process has a temporary file of its own.
-    temporary = CONFIG_FILE.with_name(f".{CONFIG_FILE.name}.{os.getpid()}.tmp")
+    temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     try:
         with open(temporary, "w") as f:
-            json.dump(_encoder(cfg), f, indent=2)
+            os.fchmod(f.fileno(), mode)
+            json.dump(data, f, indent=2)
             f.write("\n")
             f.flush()
             os.fsync(f.fileno())
-        temporary.replace(CONFIG_FILE)
+        temporary.replace(target)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+    if CONFIG_FILE.is_symlink():
+        # Whoever watches the folder sees no change behind a link: put it there again.
+        link = CONFIG_FILE.with_name(temporary.name)
+        link.symlink_to(os.readlink(CONFIG_FILE))
+        link.replace(CONFIG_FILE)
