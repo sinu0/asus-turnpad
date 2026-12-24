@@ -13,6 +13,7 @@ and draws the pages of screen/pages.py on the panel through screen/device.py.
 Exit status 3: nothing to do (switched off in the config, pyusb missing, no
 supported screen at start); the unit does not restart then. 0: stopped by a
 signal or the screen was unplugged (udev starts it again on the next plug).
+1: the screen is plugged in but cannot be opened; the unit tries again.
 """
 
 from __future__ import annotations
@@ -793,6 +794,7 @@ class ScreenService:
         return False
 
     def _try_reconnect(self) -> bool:
+        from spacemouse_devices import screens_present
         from screen.device import DeviceGone, ScreenDevice, UsbMissing
 
         if self.stopping:
@@ -801,8 +803,12 @@ class ScreenService:
             self.device = ScreenDevice.open()
         except (DeviceGone, UsbMissing) as error:
             if time.monotonic() >= self.reconnect_until:
-                log.info("the screen is gone (%s); leaving, udev starts the service again on the next plug", error)
-                self.request_stop(0)
+                if screens_present():
+                    log.warning("the screen is plugged in but cannot be opened (%s); leaving, systemd starts the service again", error)
+                    self.request_stop(1)
+                else:
+                    log.info("the screen is gone (%s); leaving, udev starts the service again on the next plug", error)
+                    self.request_stop(0)
                 return False
             return True
         log.info("the screen is back")
@@ -857,8 +863,13 @@ def main(argv: list[str] | None = None) -> int:
         signal_add = GLibUnix.signal_add
     except (ImportError, ValueError):
         signal_add = service.GLib.unix_signal_add  # GLib before 2.80
+
+    def on_signal():
+        service.request_stop(0)
+        return service.GLib.SOURCE_REMOVE
+
     for number in (signal.SIGINT, signal.SIGTERM):
-        signal_add(service.GLib.PRIORITY_DEFAULT, number, lambda: (service.request_stop(0), service.GLib.SOURCE_REMOVE)[1])
+        signal_add(service.GLib.PRIORITY_DEFAULT, number, on_signal)
     service.start()
     try:
         service.loop.run()

@@ -253,6 +253,15 @@ class DriverFollowing(unittest.TestCase):
         self.service._on_keys(0, self.service.key_bits["down"])
         self.assertEqual(self.service.ui.held, {})
 
+    def test_a_screen_that_stays_plugged_in_but_shut_is_a_failure_to_try_again(self):
+        for present, status in (([object()], 1), ([], 0)):
+            with self.subTest(present=bool(present)), \
+                    mock.patch("screen.device.ScreenDevice.open", side_effect=DeviceGone("Resource busy")), \
+                    mock.patch("spacemouse_devices.screens_present", return_value=present):
+                self.service.stopping = False
+                self.assertFalse(self.service._try_reconnect())  # the time to reconnect is over
+                self.assertEqual((self.service.stopping, self.service.exit_status), (True, status))
+
     def test_the_device_is_closed_only_after_the_last_read_of_its_keys(self):
         class ReadingDevice(FakeDevice):
             def __init__(self):

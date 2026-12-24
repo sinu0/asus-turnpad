@@ -97,7 +97,7 @@ class UIView:
     power: str
     settings_rows: list
     # The hidden game while it runs, else None.
-    game: object = None
+    game: Game | None = None
 
 
 class ScreenUI:
@@ -127,7 +127,7 @@ class ScreenUI:
         # The hidden game: the code that starts it, the game while it runs, the
         # best score so far (set by the service from its file) and the last input.
         self.konami = Konami()
-        self.game = None
+        self.game: Game | None = None
         self.high_score = 0
         self.game_input_at = now
 
@@ -309,7 +309,7 @@ class ScreenUI:
         if name not in KEY_IDS:
             return []
         if self.game is not None:
-            return self._game_key_down(name, now)
+            return self._game_key_down(self.game, name, now)
         asleep = self.power == "off"
         effects = self.activity(now, "key")
         if asleep:
@@ -337,7 +337,7 @@ class ScreenUI:
         self.overlay = None
         self.game = Game(seed=int(now * 1000) & 0xFFFFFFFF, high_score=self.high_score)
         self.game_input_at = now
-        effects = [("game", "start")]
+        effects: list = [("game", "start")]
         effects.extend(self.activity(now, "state"))
         effects.append(("redraw",))
         return effects
@@ -349,7 +349,7 @@ class ScreenUI:
         self.game = None
         self.konami.reset()
         self.last_activity = now
-        effects = [("game", "end")]
+        effects: list = [("game", "end")]
         self._sync_level(effects)
         effects.append(("redraw",))
         return effects
@@ -362,7 +362,7 @@ class ScreenUI:
         game.set_input(tilt=tilt, twist=twist, fire=fire)
         state = game.state
         game.step(dt)
-        effects = [("redraw",)]
+        effects: list = [("redraw",)]
         if state != game.state and game.state == "over":
             self.game_input_at = now
             if game.high_score > self.high_score:
@@ -370,11 +370,11 @@ class ScreenUI:
                 effects.append(("high_score", game.high_score))
         return effects
 
-    def _game_key_down(self, name: str, now: float) -> list:
+    def _game_key_down(self, game: Game, name: str, now: float) -> list:
         self.game_input_at = now
         if name == "light":
             return self._light()  # the backlight keeps working
-        if self.game.press(name) == "exit":
+        if game.press(name) == "exit":
             return self.end_game(now)
         return [("redraw",)]
 
@@ -401,7 +401,7 @@ class ScreenUI:
         current = self.settings.brightness
         lower = [step for step in BRIGHTNESS_STEPS if step < current]
         self.settings.brightness = lower[0] if lower else BRIGHTNESS_STEPS[0]
-        effects = [("save", {"brightness": self.settings.brightness})]
+        effects: list = [("save", {"brightness": self.settings.brightness})]
         self._sync_level(effects)
         effects.append(("redraw",))
         return effects
@@ -521,7 +521,7 @@ class ScreenUI:
         if value == getattr(settings, name):
             return []
         setattr(settings, name, value)
-        effects = [("save", {name: value})]
+        effects: list = [("save", {name: value})]
         self._sync_level(effects)
         effects.append(("redraw",))
         return effects
