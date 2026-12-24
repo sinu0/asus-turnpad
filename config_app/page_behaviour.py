@@ -3,6 +3,7 @@
 from gi.repository import Adw, Gtk
 
 from config_app.widgets import _spin_row
+from dial_gesture import SCROLL_TRIGGER_DEGREES
 
 
 class BehaviourPage:
@@ -54,7 +55,7 @@ class BehaviourPage:
             description="Global defaults; profiles can scale them with their own sensitivity.",
         )
         gesture.add(_spin_row(
-            "Default rotation step", "Degrees of rotation per action",
+            "Default rotation step", f"Degrees of rotation per action; scrolling uses at most {SCROLL_TRIGGER_DEGREES}",
             self.config.gesture.default_threshold, 5, 360, 5, 0,
             lambda value: self._set_config("gesture", "default_threshold", int(value)),
         ))

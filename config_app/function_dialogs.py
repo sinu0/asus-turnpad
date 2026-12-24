@@ -38,6 +38,7 @@ from config_app.widgets import (
     _spin_row,
     _switch_row,
 )
+from dial_gesture import SCROLL_TRIGGER_DEGREES
 
 TRIGGERS = (
     ("macro_cw", "Turn clockwise", "object-rotate-right-symbolic",
@@ -332,7 +333,8 @@ class FunctionDialogs:
         if not segment.is_group:
             general.add(_spin_row(
                 "Rotation step",
-                f"Degrees per action; 0 uses the global default ({self.config.gesture.default_threshold}°)",
+                f"Degrees per action, at most {SCROLL_TRIGGER_DEGREES} when it scrolls; "
+                f"0 uses the global default ({self.config.gesture.default_threshold}°)",
                 segment.treshold or 0, 0, 360, 5, 0,
                 lambda value: (setattr(segment, "treshold", int(value) or None), changed()),
             ))
