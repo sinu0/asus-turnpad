@@ -49,7 +49,7 @@ for path in \
     /usr/lib/udev/rules.d/70-asus-turnpad.rules \
     /usr/lib/modules-load.d/asus-turnpad.conf \
     /usr/lib/sysusers.d/asus-turnpad.conf \
-    /usr/bin/asus-turnpad-setup; do
+    /usr/bin/asus-turnpad /usr/bin/asus-turnpad-setup; do
     test -e "$path" || { echo "missing: $path"; exit 1; }
 done
 grep -q "Exec=/usr/bin/python3 $APP/config_app/main.py" /usr/share/applications/io.github.sinu0.AsusTurnpad.desktop
@@ -68,6 +68,7 @@ echo "== the libraries the driver and the settings app import"
 (cd /tmp && python3 -I "$SRC/packaging/check-imports.py" "$APP")
 python3 -m py_compile "$APP/config_app/main.py"
 bash -n /usr/bin/asus-turnpad-setup
+grep -q "asus-turnpad toggle" <<< "$(asus-turnpad --help)"
 # The setup helper refuses root.
 if /usr/bin/asus-turnpad-setup >/dev/null 2>&1; then echo "setup ran as root"; exit 1; fi
 

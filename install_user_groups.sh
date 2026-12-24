@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 
+# Works from any directory: the files it needs lie next to it.
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" || exit 1
+
 source non_sudo_check.sh
+
+source install_common.sh "$@"
 
 source install_paths.sh
 
@@ -31,6 +36,8 @@ if [[ $? != 0 ]]; then
     exit 1
 else
     echo "Added groups input, i2c, uinput to current user"
+    echo "With the group input every program you run can read all keyboards, also on Wayland. The driver needs it"
+    echo "for the touchpad, Ctrl/Shift/Alt and recording keys. To leave it: sudo gpasswd -d $USER input"
 fi
 
 # workaround when is "failing" (return code is 0) adding of `input` group on BazziteOS using `usermod` or `ujust add-user-to-input-group`: https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/282

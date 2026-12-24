@@ -26,16 +26,19 @@ PY=/usr/bin/python3
 COMPILERS="gcc cc c++ clang"
 
 echo "== prepare $(. /etc/os-release && echo "$PRETTY_NAME")"
+# The package managers' output is shown, so that a job stopped by a slow mirror says where.
 if command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y -qq sudo python3 >/dev/null
+    apt-get update
+    apt-get install -y sudo python3
+    # install.sh fetches the package lists itself.
+    find /var/lib/apt/lists -type f -delete
 elif command -v dnf >/dev/null; then
-    dnf -y -q install sudo python3 >/dev/null
+    dnf -y install sudo python3
 elif command -v pacman >/dev/null; then
-    pacman -Syu --noconfirm --needed sudo python >/dev/null
+    pacman -Syu --noconfirm --needed sudo python
 elif command -v zypper >/dev/null; then
-    zypper -n -q install sudo python3 shadow gawk grep >/dev/null
+    zypper -n install sudo python3 shadow gawk grep
 fi
 id "$TESTER" >/dev/null 2>&1 || useradd -m "$TESTER"
 echo "$TESTER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/"$TESTER"
@@ -51,7 +54,7 @@ as_tester() {
     # A Wayland session of $DESKTOP as install.sh sees it.
     sudo -u "$TESTER" -H env INSTALL_IN_CONTAINER=1 \
         XDG_SESSION_TYPE="$SESSION_TYPE" XDG_CURRENT_DESKTOP="$DESKTOP" XDG_RUNTIME_DIR=/tmp \
-        bash -c "cd ~/turnpad && $1"
+        bash -c "cd ~ && $1"
 }
 UNITS="$HOME_DIR/.config/systemd/user"
 
@@ -64,12 +67,25 @@ touch "$APP/.env/bin/python3" "$APP/VERSION"
 printf '[Service]\nExecStart=%s/.env/bin/python3 %s/dialpad_ui.py\n' "$APP" "$APP" \
     > "$HOME_DIR/.config/systemd/user/asus-turnpad-ui.service"
 chown -R "$TESTER:" "$HOME_DIR/.config"
+# The original driver 2.7.0 with changed layouts, its settings and its group.
+OLD="/usr/share/asus-dialpad-driver"
+mkdir -p "$OLD/layouts" "$HOME_DIR/.config/asus-dialpad-driver"
+cp "$SRC"/layouts/*.py "$OLD/layouts/"
+printf '\n# edited\n' >> "$OLD/layouts/proartp16.py"
+echo "# my own" > "$OLD/layouts/mylayout.py"
+printf '[main]\ntop_right_icon_coactivator_key = Shift\n' > "$HOME_DIR/.config/asus-dialpad-driver/dialpad_dev"
+chown -R "$TESTER:" "$HOME_DIR/.config"
+groupadd dialpad
+
 COMPILERS_BEFORE=$(for c in $COMPILERS; do command -v "$c" || true; done)
 
-echo "== install.sh"
-as_tester "bash install.sh" > /tmp/install.log 2>&1 || { tail -40 /tmp/install.log; echo "install.sh failed"; exit 1; }
-grep -q "Installation finished successfully" /tmp/install.log || { tail -40 /tmp/install.log; exit 1; }
-grep "Optional package" /tmp/install.log || true
+echo "== install.sh, from another directory"
+as_tester "bash turnpad/install.sh" 2>&1 | tee /tmp/install.log
+grep -q "Installation finished successfully" /tmp/install.log
+# Without its helper files it once went on with empty paths and filled /.
+for path in /layouts /config /config_app /driver /install-*.log; do
+    test ! -e "$path" || { echo "install.sh made $path"; exit 1; }
+done
 
 echo "== distribution packages only"
 COMPILERS_AFTER=$(for c in $COMPILERS; do command -v "$c" || true; done)
@@ -79,11 +95,19 @@ for path in "$APP/.env" "$APP/VERSION" "$HOME_DIR/.config/systemd/user/asus-turn
 done
 ! grep -E "pip install|virtualenv" /tmp/install.log || { echo "install.sh ran pip"; exit 1; }
 
+echo "== the original driver's settings and layouts"
+grep -qx "top_right_icon_coactivator_key = Shift" "$HOME_DIR/.config/asus-turnpad/dialpad_dev" || { echo "its settings are gone"; exit 1; }
+KEPT="$HOME_DIR/.config/asus-turnpad/old-layouts"
+grep -qx "# edited" "$KEPT/proartp16.py" && grep -qx "# my own" "$KEPT/mylayout.py" || { echo "its layouts are gone"; exit 1; }
+grep -qF "$KEPT" /tmp/install.log || { echo "install.sh does not say where the layouts are"; exit 1; }
+test ! -e "$OLD" || { echo "left behind: $OLD"; exit 1; }
+if getent group dialpad; then echo "the group dialpad is left"; exit 1; fi
+
 echo "== files"
 for path in "$APP/dialpad.py" "$APP/layout_detect.py" "$APP/config_app/main.py" "$APP/gnome/extension/skins.json" \
     "$HOME_DIR/.config/systemd/user/asus-turnpad.service" "$HOME_DIR/.config/systemd/user/asus-turnpad-screen.service" \
     "$APP/screen/__init__.py" "$APP/spacemouse_devices.py" "$APP/app_link.py" \
-    "$APP/integrations/blender/turnpad/blender_manifest.toml" \
+    "$APP/integrations/blender/turnpad/blender_manifest.toml" /usr/local/bin/asus-turnpad \
     "$HOME_DIR/.local/share/applications/io.github.sinu0.AsusTurnpad.desktop" \
     /etc/udev/rules.d/70-asus-turnpad-i2c-dev.rules /etc/udev/rules.d/70-asus-turnpad-screen.rules /etc/modules-load.d/asus-turnpad.conf; do
     test -e "$path" || { echo "missing: $path"; exit 1; }
@@ -107,6 +131,8 @@ grep -qxF 'SUBSYSTEM=="misc", KERNEL=="uinput", OPTIONS+="static_node=uinput", T
     || { cat /etc/udev/rules.d/70-asus-turnpad-*.rules; echo "the udev rules are wrong"; exit 1; }
 # GNOME has the Shell extension; no layer-shell dial.
 test ! -e "$UNITS/asus-turnpad-overlay.service" || { echo "layer-shell dial installed on GNOME"; exit 1; }
+
+grep -q "asus-turnpad toggle" <<< "$(asus-turnpad --help)"
 
 echo "== the driver's libraries with $PY"
 "$PY" - <<'EOF'
@@ -152,14 +178,14 @@ echo "== first start of the settings app"
 # geometry then), in a headless mutter. Importing the app is not enough: it
 # once crashed here on python-libevdev 0.5 (sinu0/asus-turnpad#5).
 if command -v apt-get >/dev/null; then
-    apt-get install -y -qq --no-install-recommends mutter dbus dbus-daemon >/dev/null
+    apt-get install -y --no-install-recommends mutter dbus dbus-daemon
 elif command -v dnf >/dev/null; then
-    dnf -y -q install mutter dbus-daemon >/dev/null
+    dnf -y install mutter dbus-daemon
 elif command -v pacman >/dev/null; then
-    pacman -S --noconfirm --needed mutter dbus >/dev/null
+    pacman -S --noconfirm --needed mutter dbus
 elif command -v zypper >/dev/null; then
     # The image has no font at all, and GTK crashes without one.
-    zypper -n -q install mutter dbus-1-daemon dejavu-fonts >/dev/null
+    zypper -n install mutter dbus-1-daemon dejavu-fonts
 fi
 test ! -e "$HOME_DIR/.config/asus-turnpad/config.json" || { echo "config.json exists before the first start"; exit 1; }
 cat > /tmp/first-start.sh <<'EOF'
@@ -179,12 +205,17 @@ fi
 echo "settings app opened its window and wrote config.json"
 
 echo "== uninstall.sh"
-as_tester "bash uninstall.sh" > /tmp/uninstall.log 2>&1 || { tail -30 /tmp/uninstall.log; echo "uninstall.sh failed"; exit 1; }
+grep -q "^Usage: bash uninstall.sh" <<< "$(as_tester "bash turnpad/uninstall.sh --help")"
+test -d "$APP" || { echo "uninstall.sh --help uninstalled"; exit 1; }
+as_tester "bash turnpad/uninstall.sh" > /tmp/uninstall.log 2>&1 || { tail -30 /tmp/uninstall.log; echo "uninstall.sh failed"; exit 1; }
+grep -qx "  sudo gpasswd -d $TESTER input" /tmp/uninstall.log || { cat /tmp/uninstall.log; echo "uninstall.sh does not say how to leave the groups"; exit 1; }
+if getent group dialpad; then echo "uninstall.sh made the group dialpad"; exit 1; fi
 for path in "$APP" "$HOME_DIR/.config/systemd/user/asus-turnpad.service" "$HOME_DIR/.config/systemd/user/asus-turnpad-screen.service" \
-    "$HOME_DIR/.local/share/applications/io.github.sinu0.AsusTurnpad.desktop" \
+    "$HOME_DIR/.local/share/applications/io.github.sinu0.AsusTurnpad.desktop" /var/log/asus-turnpad \
     /etc/udev/rules.d/70-asus-turnpad-i2c-dev.rules /etc/udev/rules.d/70-asus-turnpad-screen.rules /etc/modules-load.d/asus-turnpad.conf; do
     test ! -e "$path" || { echo "left behind: $path"; exit 1; }
 done
+test ! -L /usr/local/bin/asus-turnpad || { echo "left behind: /usr/local/bin/asus-turnpad"; exit 1; }
 test -d "$HOME_DIR/.config/asus-turnpad" || { echo "settings were removed"; exit 1; }
 
 echo "== install.sh on sway: the layer-shell dial instead of the legacy window"
@@ -199,14 +230,14 @@ printf '[Service]\nExecStart=%s %s/dialpad_ui.py\nEnvironment="WAYLAND_DISPLAY=w
 printf '[Service]\nExecStart=%s %s/dialpad.py zenbookpro14 %s/.config/asus-turnpad/\n' "$PY" "$APP" "$HOME_DIR" \
     > "$UNITS/asus-turnpad.service"
 chown -R "$TESTER:" "$HOME_DIR/.config"
-as_tester "bash install.sh" > /tmp/install-sway.log 2>&1 || { tail -40 /tmp/install-sway.log; echo "install.sh failed"; exit 1; }
-grep -q "Installation finished successfully" /tmp/install-sway.log || { tail -40 /tmp/install-sway.log; exit 1; }
+as_tester "bash turnpad/install.sh" 2>&1 | tee /tmp/install-sway.log
+grep -q "Installation finished successfully" /tmp/install-sway.log
 test ! -e "$UNITS/asus-turnpad-ui.service" || { echo "the legacy window's service is installed on Wayland"; exit 1; }
 for line in "ExecStart=$PY $APP/dialpad.py zenbookpro14 $HOME_DIR/.config/asus-turnpad/" \
     'Environment="XDG_SESSION_TYPE=wayland"' "WantedBy=default.target graphical-session.target"; do
     grep -qxF "$line" "$UNITS/asus-turnpad.service" || { cat "$UNITS/asus-turnpad.service"; echo "missing in the driver's service: $line"; exit 1; }
 done
-as_tester "bash install_service.sh" >/dev/null 2>&1
+as_tester "bash turnpad/install_service.sh" >/dev/null 2>&1
 grep -q "dialpad.py zenbookpro14 " "$UNITS/asus-turnpad.service" || { echo "install_service.sh changed the layout"; exit 1; }
 # Ubuntu 24.04 does not package gtk4-layer-shell: install.sh unpacks Ubuntu's
 # newer one into the program directory (install_bundled_layer_shell.sh).
@@ -235,7 +266,7 @@ else
     grep -q "gtk4-layer-shell is not available" /tmp/install-sway.log
     echo "gtk4-layer-shell is not packaged here: the dial is left out"
 fi
-as_tester "bash uninstall.sh" > /tmp/uninstall-sway.log 2>&1 || { tail -30 /tmp/uninstall-sway.log; echo "uninstall.sh failed"; exit 1; }
+as_tester "bash turnpad/uninstall.sh" > /tmp/uninstall-sway.log 2>&1 || { tail -30 /tmp/uninstall-sway.log; echo "uninstall.sh failed"; exit 1; }
 for path in "$APP" "$UNITS/asus-turnpad.service" "$UNITS/asus-turnpad-overlay.service" "$UNITS/asus-turnpad-screen.service"; do
     test ! -e "$path" || { echo "left behind: $path"; exit 1; }
 done

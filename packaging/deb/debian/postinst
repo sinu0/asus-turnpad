@@ -17,10 +17,15 @@ if [ "$1" = configure ]; then
         echo
         echo "==> Finish the setup once as your user (not root):"
         echo "      asus-turnpad-setup"
-        echo "    then log out and back in."
+        echo "    then restart the computer."
         echo
     else
-        echo "==> Restart Turnpad with 'systemctl --user try-restart asus-turnpad asus-turnpad-overlay asus-turnpad-screen'; a new GNOME extension loads at the next login."
+        # The services of logged-in users would go on with the old program.
+        for uid in $(systemctl list-units --plain --no-legend --state=running 'user@*.service' 2>/dev/null | sed -n 's/^user@\([0-9]*\)\.service .*/\1/p'); do
+            systemctl --user --machine="$uid@" daemon-reload || true
+            systemctl --user --machine="$uid@" try-restart asus-turnpad.service asus-turnpad-overlay.service asus-turnpad-screen.service || true
+        done
+        echo "==> Turnpad restarts with the new version (if not: 'systemctl --user try-restart asus-turnpad asus-turnpad-overlay asus-turnpad-screen'); a new GNOME extension loads at the next login."
     fi
 fi
 

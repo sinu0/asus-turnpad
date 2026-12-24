@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 
+# Switches the light of a DialPad on and asks whether it came on. Started by
+# hand or by install.sh --interactive.
+
+# Works from any directory: the files it needs lie next to it.
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" || exit 1
+
 source non_sudo_check.sh
+
+source install_common.sh "$@"
+
+INTERACTIVE=1  # only a person can see the light
 
 send_test_activation() {
     local number=$1
@@ -57,18 +67,9 @@ if command -v /usr/sbin/i2cdetect >/dev/null 2>&1 && command -v /usr/sbin/i2ctra
             continue
         fi
 
-        if [ "$INTERACTIVE" != "1" ]; then
-            # Unattended: the first address that accepts the command wins.
-            DEVICE_ADDRESS=$first_try_addr
-            TOUCHPAD_WITH_DIALPAD_DETECTED=true
-            echo "responds at 0x$first_try_addr"
-            break
-        fi
-
         send_test_activation "$NUMBER" "$first_try_addr"
         echo
         if ask "Did DialPad light up? (0x$first_try_addr)" n; then
-            DEVICE_ADDRESS=$first_try_addr
             TOUCHPAD_WITH_DIALPAD_DETECTED=true
             send_test_deactivation "$NUMBER" "$first_try_addr"
             break
@@ -78,7 +79,6 @@ if command -v /usr/sbin/i2cdetect >/dev/null 2>&1 && command -v /usr/sbin/i2ctra
 
             send_test_activation "$NUMBER" "$second_try_addr"
             if ask "Did DialPad light up? (0x$second_try_addr)" n; then
-                DEVICE_ADDRESS=$second_try_addr
                 TOUCHPAD_WITH_DIALPAD_DETECTED=true
                 send_test_deactivation "$NUMBER" "$second_try_addr"
                 break
@@ -92,8 +92,8 @@ if command -v /usr/sbin/i2cdetect >/dev/null 2>&1 && command -v /usr/sbin/i2ctra
         echo "The detection was not successful. Touchpad with DialPad not found. Check whether your touchpad has integrated DialPad (e.g. on product websites) and in case it has then create an issue here https://github.com/sinu0/asus-turnpad/issues (see PORTING.md)."
         echo "A touchpad without a DialPad works too: after the install switch on Driver > Touchpad mode in the Turnpad settings app."
 
-        # Unattended installs continue: the touchpad may still work once
-        # calibrated, and the driver picks the I2C address itself.
+        # The touchpad may still work once calibrated: the driver picks the
+        # I2C address itself.
         if ! ask "Do you want try to continue anyway?" y; then
             exit 1
         fi

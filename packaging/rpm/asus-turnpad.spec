@@ -37,7 +37,6 @@ Recommends:     python3-pywayland
 Recommends:     python3-systemd
 # The value of the functions Brightness and Keyboard light.
 Recommends:     brightnessctl
-Recommends:     gnome-shell
 # The on-screen dial on Wayland desktops other than GNOME.
 Recommends:     gtk4-layer-shell
 # The screen of a 3Dconnexion SpacePilot Pro.
@@ -45,6 +44,9 @@ Recommends:     python3-pyusb
 # X11 sessions: the driver does not start there without them.
 Recommends:     python3-xlib
 Recommends:     python3-xcffib
+# The dial on GNOME, whose users have it; recommended, it would bring a whole
+# GNOME with gdm to KDE systems.
+Suggests:       gnome-shell
 
 %description
 Turnpad turns the DialPad of ASUS laptops, any other touchpad, a mouse
@@ -57,7 +59,7 @@ A SpaceMouse needs spacenavd (not installed by this package); the colour
 screen of a SpacePilot Pro is drawn when python3-pyusb is installed.
 
 After installing, each user who wants the dial runs asus-turnpad-setup once
-and logs out and back in.
+and restarts the computer.
 
 %prep
 %autosetup -n %{name}-%{version}
@@ -86,20 +88,21 @@ if [ "$1" -eq 1 ]; then
     echo
     echo "==> Finish the setup once as your user (not root):"
     echo "      asus-turnpad-setup"
-    echo "    then log out and back in."
+    echo "    then restart the computer."
     echo
 else
-    echo "==> Restart Turnpad with 'systemctl --user try-restart asus-turnpad asus-turnpad-overlay asus-turnpad-screen'; a new GNOME extension loads at the next login."
+    echo "==> Turnpad restarts with the new version (if not: 'systemctl --user try-restart asus-turnpad asus-turnpad-overlay asus-turnpad-screen'); a new GNOME extension loads at the next login."
 fi
 
 %preun
-%systemd_user_preun %{name}.service %{name}-overlay.service
+%systemd_user_preun %{name}.service %{name}-overlay.service %{name}-screen.service
 if [ "$1" -eq 0 ]; then
-    echo "==> Users of Turnpad: run 'systemctl --user disable --now asus-turnpad asus-turnpad-overlay' and, with a SpaceMouse screen, 'systemctl --user stop asus-turnpad-screen' (settings in ~/.config/asus-turnpad stay)."
+    echo "==> Turnpad is stopped for everyone who is logged in; settings in ~/.config/asus-turnpad stay."
 fi
 
 %postun
 %udev_rules_update
+%systemd_user_postun_with_restart %{name}.service %{name}-overlay.service %{name}-screen.service
 
 %files
 %license LICENSE.md
@@ -116,4 +119,5 @@ fi
 %{_udevrulesdir}/70-%{name}.rules
 %{_modulesloaddir}/%{name}.conf
 %{_sysusersdir}/%{name}.conf
+%{_bindir}/%{name}
 %{_bindir}/%{name}-setup

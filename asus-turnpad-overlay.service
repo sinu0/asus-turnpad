@@ -11,8 +11,7 @@ StartLimitIntervalSec=300
 
 [Service]
 Type=simple
-# Commands of dial actions run as the user and can never gain privileges
-# (sudo, pkexec and other setuid helpers fail), even with passwordless sudo.
+# The dial only draws and needs no privileges.
 NoNewPrivileges=yes
 ExecStart=$PYTHON $INSTALL_DIR_PATH/overlay/layer_shell.py
 TimeoutSec=5

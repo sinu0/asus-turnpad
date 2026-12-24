@@ -28,12 +28,13 @@ Recommends:
  python3-periphery,
  gir1.2-rsvg-2.0,
  brightnessctl,
- gnome-shell,
  gir1.2-gtk4layershell-1.0,
  libgtk4-layer-shell0,
  python3-usb,
  python3-xlib,
  python3-xcffib,
+Suggests:
+ gnome-shell,
 Description: Dial for ASUS DialPads, any touchpad, a mouse or a 3Dconnexion SpaceMouse
  Turnpad turns the DialPad of ASUS laptops, any other touchpad, a mouse
  with a wheel or a 3Dconnexion SpaceMouse into a dial: a radial menu of
@@ -45,4 +46,4 @@ Description: Dial for ASUS DialPads, any touchpad, a mouse or a 3Dconnexion Spac
  screen of a SpacePilot Pro is drawn when python3-usb is installed.
  .
  After installing, each user who wants the dial runs asus-turnpad-setup once
- and logs out and back in.
+ and restarts the computer.

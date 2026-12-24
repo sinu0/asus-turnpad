@@ -2,7 +2,9 @@
 set -e
 
 if [ "$1" = remove ]; then
-    echo "==> Users of Turnpad: run 'systemctl --user disable --now asus-turnpad asus-turnpad-overlay' and, with a SpaceMouse screen, 'systemctl --user stop asus-turnpad-screen' (settings in ~/.config/asus-turnpad stay)."
+    # The services of logged-in users would go on without their files.
+    deb-systemd-invoke --user stop asus-turnpad.service asus-turnpad-overlay.service asus-turnpad-screen.service || true
+    echo "==> Turnpad is stopped for everyone who is logged in; settings in ~/.config/asus-turnpad stay."
 fi
 
 #DEBHELPER#

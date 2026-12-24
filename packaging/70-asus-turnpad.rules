@@ -13,8 +13,9 @@ ACTION!="remove", SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", GROUP="i2c", MODE=
 ACTION!="remove", SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", DRIVERS=="i2c_designware|i2c-designware-pci", TAG+="uaccess"
 
 # hidraw of the touchpads the driver recognises (ASCE, ASCF, ASCP, ASUE, ASUF,
-# ASUP, ELAN, see PORTING.md): switching the DialPad and its light.
-ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="i2c-ASCE*|i2c-ASCF*|i2c-ASCP*|i2c-ASUE*|i2c-ASUF*|i2c-ASUP*|i2c-ELAN*", TAG+="uaccess", GROUP="i2c", MODE="0660"
+# ASUP, ELAN, see PORTING.md): switching the DialPad and its light. ELAN9008 and
+# ELAN9009 are touchscreens.
+ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS!="i2c-ELAN9008*|i2c-ELAN9009*", KERNELS=="i2c-ASCE*|i2c-ASCF*|i2c-ASCP*|i2c-ASUE*|i2c-ASUF*|i2c-ASUP*|i2c-ELAN*", TAG+="uaccess", GROUP="i2c", MODE="0660"
 
 # hidraw of the physical ASUS Dial (ProArt StudioBook knob, ASUS2020): reading it.
 ACTION!="remove", SUBSYSTEM=="hidraw", KERNELS=="0018:0B05:0220.*", TAG+="uaccess", GROUP="i2c", MODE="0660"

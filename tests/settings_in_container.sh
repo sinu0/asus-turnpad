@@ -16,10 +16,11 @@ SRC=$(realpath "${1:?usage: settings_in_container.sh <clone of asus-turnpad>}")
 
 echo "== prepare $(. /etc/os-release && echo "$PRETTY_NAME")"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends \
+# apt's output is shown, so that a job stopped by a slow mirror says where.
+apt-get update
+apt-get install -y --no-install-recommends \
     python3 python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-rsvg-2.0 \
-    gir1.2-graphene-1.0 mutter dbus dbus-daemon adwaita-icon-theme fonts-cantarell >/dev/null
+    gir1.2-graphene-1.0 mutter dbus dbus-daemon adwaita-icon-theme fonts-cantarell
 
 export HOME XDG_RUNTIME_DIR PYTHONDONTWRITEBYTECODE=1
 HOME=$(mktemp -d)

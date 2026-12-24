@@ -121,6 +121,10 @@ class InstallTest(unittest.TestCase):
         # The Blender add-on, py and toml, in the installer and the packages.
         self.assertIn("integrations/blender/turnpad/*.py integrations/blender/turnpad/*.toml", installer)
         self.assertIn("integrations/blender/turnpad/*.py integrations/blender/turnpad/*.toml", packaged)
+        # The command asus-turnpad, a link to the program.
+        self.assertIn('ln -sfn "$INSTALL_DIR_PATH/turnpad_command.py" "$COMMAND_PATH"', installer)
+        self.assertIn('ln -sr "$APP/turnpad_command.py" "$ROOT/usr/bin/$SLUG"', packaged)
+        self.assertIn('"$COMMAND_PATH"', (ROOT / "uninstall.sh").read_text())
         for name in ("laptop_touchpad_dialpad_layouts.csv", "config_app/icon.svg", "config_app/style.css"):
             with self.subTest(file=name):
                 self.assertIn(name, installer)
@@ -238,11 +242,13 @@ class InstallHelpersTest(unittest.TestCase):
                 self.assertEqual(config.read_text().split("=")[1].strip(), expected)
 
     def test_command_for_sessions_without_a_session_manager(self):
-        command = ("systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY"
-                   " && systemctl --user restart asus-turnpad asus-turnpad-overlay")
-        for path in ("INSTALL.md", "install_layer_shell_overlay.sh", "packaging/asus-turnpad-setup"):
+        # swaymsg finds sway through SWAYSOCK.
+        command = (r"systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY%s"
+                   r" && systemctl --user restart asus-turnpad asus-turnpad-overlay")
+        for path, variables in (("INSTALL.md", "( SWAYSOCK)?"), ("install_layer_shell_overlay.sh", " SWAYSOCK"),
+                                ("packaging/asus-turnpad-setup", " SWAYSOCK")):
             with self.subTest(path=path):
-                self.assertIn(command, (ROOT / path).read_text())
+                self.assertRegex((ROOT / path).read_text(), command % variables)
 
     def test_i2c_rules_open_only_touchpad_buses_to_the_session(self):
         for path in ("install_user_groups.sh", "packaging/70-asus-turnpad.rules"):
@@ -272,9 +278,9 @@ class InstallHelpersTest(unittest.TestCase):
         packaged = parsed((ROOT / "packaging" / "70-asus-turnpad.rules").read_text())
         self.assertEqual({rule for rule in written if not is_touchpad_hidraw(rule)},
                          {rule for rule in packaged if not is_touchpad_hidraw(rule)})
-        actions = {frozenset(part for part in rule if not part.startswith("KERNELS==")) for rule in filter(is_touchpad_hidraw, packaged)}
+        actions = {frozenset(part for part in rule if not part.startswith("KERNELS")) for rule in filter(is_touchpad_hidraw, packaged)}
         for rule in filter(is_touchpad_hidraw, written):
-            self.assertIn(frozenset(part for part in rule if not part.startswith("KERNELS==")), actions)
+            self.assertIn(frozenset(part for part in rule if not part.startswith("KERNELS")), actions)
         self.assertEqual((self.units / "modules").read_text().split(), ["uinput", "i2c-dev"])
 
     def test_user_joins_the_group_input_in_etc_group(self):
@@ -369,6 +375,9 @@ class DistributionPackagesTest(unittest.TestCase):
         spec = (ROOT / "packaging" / "rpm" / "asus-turnpad.spec").read_text()
         for name in package_groups()[("apt", "x11libs")]:
             self.assertIn(f"\n {name},\n", control.split("Recommends:", 1)[1])
+        # apt and dnf install recommendations: GNOME's Shell would bring gdm to KDE systems.
+        self.assertNotIn("\n gnome-shell,\n", control.split("Recommends:", 1)[1].split("\nSuggests:", 1)[0])
+        self.assertNotRegex(spec, r"(?m)^Recommends: +gnome-shell$")
         # On Debian the typelib does not pull in its library.
         self.assertIn("\n libgtk4-layer-shell0,\n", control.split("Recommends:", 1)[1])
         # Neither does its pywayland pull in cffi, which it imports.
@@ -393,6 +402,30 @@ class DistributionPackagesTest(unittest.TestCase):
         for unit in sorted((ROOT / "packaging").glob("*.service")):
             with self.subTest(service=unit.name):
                 self.assertRegex(unit.read_text(), r"(?m)^ExecStart=/usr/bin/python3 /usr/share/asus-turnpad/")
+
+    def test_dial_actions_find_the_users_programs(self):
+        units = [ROOT / f"asus-turnpad.{kind}.service" for kind in ("wayland", "x11", "plasma-wayland")]
+        for unit in (*units, ROOT / "packaging" / "asus-turnpad.service"):
+            with self.subTest(service=str(unit.relative_to(ROOT))):
+                folders = re.search(r'(?m)^Environment="PATH=(.*)"$', unit.read_text())[1].split(":")
+                # /usr/sbin: i2ctransfer on Debian. A user's program never replaces a system one.
+                self.assertEqual(folders[:3], ["/usr/sbin", "/usr/bin", "/bin"])
+                for folder in ("/usr/local/bin", "%h/.local/bin", "/snap/bin", "/var/lib/flatpak/exports/bin"):
+                    self.assertIn(folder, folders)
+
+    def test_updates_restart_the_running_services(self):
+        units = "%{name}.service %{name}-overlay.service %{name}-screen.service"
+        spec = (ROOT / "packaging" / "rpm" / "asus-turnpad.spec").read_text()
+        self.assertIn(f"\n%systemd_user_postun_with_restart {units}\n", spec)
+        self.assertIn(f"\n%systemd_user_preun {units}\n", spec)
+        # The .deb: packaging/deb/test-update.sh.
+
+    def test_release_waits_for_the_tests(self):
+        release = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+        self.assertIn("\n  tests:\n    uses: ./.github/workflows/tests.yml\n", release)
+        self.assertRegex(release, r"\n  publish:\n    needs: \[collect, tests\]\n")
+        # Without a branch filter a tag would start them twice.
+        self.assertIn('\n  push:\n    branches: ["**"]\n', (ROOT / ".github" / "workflows" / "tests.yml").read_text())
 
     def test_a_crash_at_import_reaches_the_journal(self):
         for unit in (*sorted(ROOT.glob("*.service")), *sorted((ROOT / "packaging").glob("*.service"))):

@@ -1,14 +1,19 @@
 name: Tests
 
+# A release runs these tests itself (release.yml), so a pushed tag starts them
+# only there. The jobs that install packages have long time limits: a slow
+# mirror has taken 20 minutes for what usually takes one.
 on:
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     # Arch has the GTK 4.22 / Libadwaita 1.9 the settings app needs.
     container: archlinux:latest
     env:
@@ -51,7 +56,7 @@ jobs:
   # container, checks files and imports and removes it again.
   arch-package:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     container: archlinux:latest
     steps:
       - name: Install git
@@ -73,11 +78,11 @@ jobs:
         image: ["ubuntu:latest", "ubuntu:24.04", "debian:trixie"]
     name: .deb on ${{ matrix.image }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     container: ${{ matrix.image }}
     steps:
       - name: Install git
-        run: apt-get update -qq && apt-get install -y -qq git ca-certificates
+        run: apt-get update && apt-get install -y git ca-certificates
 
       - uses: actions/checkout@v7
         with:
@@ -86,11 +91,29 @@ jobs:
       - name: Build, install and remove the package
         run: bash packaging/deb/test-package.sh "$GITHUB_WORKSPACE"
 
+  # The .deb from this commit as an update of the last release, for a user who
+  # is logged in: a container with systemd and a user service manager.
+  deb-update:
+    name: .deb as an update
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Update the last release, then remove the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*.deb' --dir last-release
+          bash packaging/deb/test-update.sh "$GITHUB_WORKSPACE" last-release/*.deb
+
   # The .rpm from this commit, the same way with dnf.
   rpm-package:
     name: .rpm on fedora:latest
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     container: fedora:latest
     steps:
       - name: Install git
@@ -112,7 +135,7 @@ jobs:
         image: ["fedora:latest", "ubuntu:latest", "ubuntu:24.04", "debian:trixie", "opensuse/tumbleweed:latest"]
     name: install.sh on ${{ matrix.image }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v7
@@ -126,7 +149,7 @@ jobs:
   # output scale 1 and 2 (HiDPI).
   layer-shell-dial:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     container: archlinux:latest
     steps:
       - uses: actions/checkout@v7
@@ -155,7 +178,7 @@ jobs:
   # Static checks (settings: pyproject.toml, .shellcheckrc).
   lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     container: archlinux:latest
     steps:
       - name: Install packages
@@ -181,7 +204,7 @@ jobs:
   settings-app:
     name: settings app on ubuntu:24.04
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     container: ubuntu:24.04
     steps:
       - uses: actions/checkout@v7
