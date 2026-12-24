@@ -11,10 +11,11 @@ sys.path.insert(0, ROOT)
 
 from libevdev import EV_ABS, EV_SYN, InputEvent  # noqa: E402
 
+from config.legacy_adapter import shortcuts_from_config  # noqa: E402
 from config.presets import brightness, mute, tracks, vertical_scroll, volume, zoom_wheel  # noqa: E402
 from config.schema import DialPadConfig, Profile, Segment  # noqa: E402
 from driver import (  # noqa: E402
-    actions, config_sync, dial, hardware, loops, profile, publish, remote, updates, window,
+    actions, config_sync, dial, hardware, loops, profile, publish, remote, updates, virtual_device, window,
 )
 from driver.state import state  # noqa: E402
 from tests.driver_case import DialCase, set_state  # noqa: E402
@@ -299,6 +300,31 @@ class FocusedWindowTest(MenuCase):
         self.assertEqual(state.app_name, "org.kde.krita.desktop")
         self.assertFalse(updates.driver_updates_pending())
 
+    def test_the_same_answer_again_does_not_wake_the_input_loop(self):
+        waiting = []
+
+        def taken():
+            waiting.append(state.pending_active_application)
+            state.pending_active_application = None
+
+        self.replace(updates, driver_updates_pending=taken)
+        # The title chooses the profile's context, so a new one counts.
+        self.poll((self.KRITA, "a.kra"), (self.KRITA, "a.kra"), (self.KRITA, "b.kra"), (None, None))
+        self.assertEqual(waiting, [self.KRITA, None, self.KRITA, ""])
+
+    def test_a_reload_applies_where_no_application_is_known(self):
+        config = DialPadConfig(profiles=[Profile(name="Default", segments=[zoom_wheel()])])
+        state.pending_gui_config = (config, shortcuts_from_config(config), "abc")
+        state.pending_config_reload = True
+        self.replace(config_sync, apply_gui_settings=lambda: True)
+        self.replace(virtual_device, enable_config_macro_capabilities=lambda **_kwargs: None)
+        updates.process_pending_driver_updates()
+        self.assertEqual(state.multi_app_mode_titles[0], "Zoom")
+
+    def test_an_endless_application_id_is_cut(self):
+        remote.on_dbus_active_window("x" * 10**6, "y" * 10**6)
+        self.assertEqual((len(state.pending_active_application), len(state.pending_window_title)), (300, 300))
+
     def test_an_answer_without_an_application_replaces_no_change_that_waits(self):
         remote.on_dbus_active_application(self.KRITA)
         self.poll((None, None), loop=False)
@@ -379,7 +405,7 @@ class OwnerTest(MenuCase):
         self.assertEqual(self.ran, ["dialpad_dev", "config.json"])
 
 
-class TouchTest(MenuCase):
+class TouchCase(MenuCase):
     """listen_touchpad_events() with a scripted finger on a DialPad: ring around
     (500, 300), radius 200, centre button radius 50, icon in the top right corner."""
 
@@ -416,6 +442,8 @@ class TouchTest(MenuCase):
         state.stop_threads = False
         loops.listen_touchpad_events()
 
+
+class TouchTest(TouchCase):
     def test_a_tap_on_a_sector_enters_its_function(self):
         self.touch((600, 200), (605, 205), None)
         self.assertEqual((state.title, state.center_activated), ("Zoom", True))

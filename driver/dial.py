@@ -1,7 +1,7 @@
 """The dial: on and off, its menu, the lists of groups and the selected function."""
 
 import logging
-from time import time
+from time import monotonic as time
 
 from config.identity import SLUG
 from config.legacy_adapter import NOTHING_SELECTED, menu_title
@@ -16,6 +16,10 @@ SUBMENU_STEP_DEGREES = 30
 
 
 def activate_dialpad():
+    if state.session_away:
+        log.debug("The session is locked or not in front: the dial stays off")
+        return
+
     # A previous touch session must never leave the next activation in a
     # selected function with no visible way back to the menu.
     reset_center()
@@ -371,6 +375,18 @@ def rotate_menu_highlight(direction):
     if publish.overlay_enabled():
         publish.send_to_socket({"titles": state.multi_app_mode_titles, "icons": state.multi_app_mode_icons, "title": state.title})
     return True
+
+
+def menu_is_highlighted():
+    """Is a sector of the menu itself highlighted (no list, no function)?"""
+    return bool(state.multi_app_mode and state.title and not state.center_activated and not state.submenu)
+
+
+def clear_menu_highlight():
+    """Back to the menu with nothing highlighted: the finger left the dial, so
+    lifting it chooses nothing."""
+    state.title = None
+    show_multifunction_menu()
 
 
 def highlight_menu_slice(slice_idx):

@@ -454,7 +454,8 @@ class TouchLoopTest(DriverTestCase):
         self.assertEqual(calls, [
             "select", ("updates", True),
             # After lost events libevdev may hold some select() does not know of.
-            "select", "events", "sync", "events",
+            # The frame after them looks at the fingers again.
+            "select", "events", "sync", "events", ("updates", True),
             "select", "events",  # the touchpad is gone: the loop ends
         ])
 

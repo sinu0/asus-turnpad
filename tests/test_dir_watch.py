@@ -85,7 +85,7 @@ class DirectoryWatcherTest(unittest.TestCase):
         self.assertIn("", self.events)
 
     def test_rejected_events_change_nothing(self):
-        # The driver rejects its own saves (config_lock held).
+        # The driver rejects its own saves (config_file.config_dir_event()).
         self.accept = False
         self.write("dialpad_dev")
         self.settle()

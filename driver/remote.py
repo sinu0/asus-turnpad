@@ -3,25 +3,32 @@
 import json
 import logging
 import threading
-from time import time
+from time import monotonic as time
 
 import app_suggest
 from app_link import AppLink
 from config.identity import SLUG
 from config.schema import CONFIG_DIR
 from desktop import kwin_script
+from desktop.login_session import LoginSession
 from dialpad_dbus import DialPadDBusService, parse_control
-from driver import config_sync, dial, publish, spacemouse, window, worker
+from driver import config_sync, publish, spacemouse, window
 from driver.state import state
 
 log = logging.getLogger(SLUG)
 
 PENDING_CONTROLS_MAX = 32
+# Longer application ids and window titles are cut: any program can send them.
+WINDOW_TEXT_MAX = 300
+
+
+def normalized_app(app_id):
+    return str(app_id or "")[:WINDOW_TEXT_MAX].strip().lower()
 
 
 def on_dbus_active_application(app_id):
     state.focus_known = True
-    normalized_app_id = str(app_id).strip().lower() if app_id is not None else None
+    normalized_app_id = normalized_app(app_id)
     with state.driver_state_lock:
         state.pending_active_application = normalized_app_id or None
         if normalized_app_id:
@@ -34,11 +41,11 @@ def on_dbus_active_window(app_id, window_title_text):
     """SetActiveWindow: the focused application and the window's title (a KWin
     script that follows caption changes, the Shell extension)."""
     state.focus_known = True
-    normalized_app_id = str(app_id).strip().lower() if app_id is not None else None
+    normalized_app_id = normalized_app(app_id)
     with state.driver_state_lock:
         state.pending_active_application = normalized_app_id or None
         if normalized_app_id:
-            state.pending_window_title = str(window_title_text or "")[:300]
+            state.pending_window_title = str(window_title_text or "")[:WINDOW_TEXT_MAX]
             state.pending_window_title_set = True
 
 
@@ -85,10 +92,16 @@ def on_dbus_cancel_calibration():
     return True
 
 
+def queue_control(command):
+    """Leave a parsed command (dialpad_dbus.parse_control) for the input loop."""
+    with state.driver_state_lock:
+        if len(state.pending_controls) >= PENDING_CONTROLS_MAX:
+            del state.pending_controls[0]
+        state.pending_controls.append(command)
+
+
 def on_dbus_toggle():
-    # The action thread switches, so a shortcut never waits for the touchpad
-    # grab or the pointer setting.
-    worker.enqueue_action(lambda: dial.toggle_top_right_icon(state.dialpad))
+    queue_control(("toggle", None))
     return True
 
 
@@ -105,11 +118,20 @@ def on_dbus_control(command):
         # A lease, not a command for the input loop: it must not wait for a gesture.
         state.spacemouse_mute.grant(parsed[1], time())
         return True
-    with state.driver_state_lock:
-        if len(state.pending_controls) >= PENDING_CONTROLS_MAX:
-            del state.pending_controls[0]
-        state.pending_controls.append(parsed)
+    queue_control(parsed)
     return True
+
+
+def on_session_change(away):
+    """The session was locked or left, or its user is back."""
+    state.session_away = away
+    if away:
+        queue_control(("dial-off", None))
+
+
+def follow_login_session():
+    """Its changes arrive in the D-Bus service's main loop."""
+    state.login_session = LoginSession(on_session_change)
 
 
 def init_dbus():

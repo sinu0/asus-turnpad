@@ -1,7 +1,7 @@
 """What other threads asked for, applied by the input loop between gestures."""
 
 import logging
-from time import time
+from time import monotonic as time
 
 from config.identity import SLUG
 from driver import calibration, config_sync, dial, publish, spacemouse, window
@@ -14,7 +14,8 @@ def driver_updates_pending():
     """Whether process_pending_driver_updates() has something to do."""
     with state.driver_state_lock:
         return bool(state.gesture_running or state.pending_active_application is not None or state.pending_config_reload
-                    or state.pending_file_reload or state.pending_controls or state.pending_context_refresh or dial_is_idle())
+                    or state.pending_file_reload or state.pending_controls or state.pending_context_refresh
+                    or state.pending_calibration or dial_is_idle())
 
 
 def dial_is_idle():
@@ -68,6 +69,9 @@ def process_pending_driver_updates(gesture_idle=True):
     elif calibration_request == "cancel":
         calibration.stop_calibration(cancelled=True)
 
+    # The linked application's mode or a setting of the menu may have changed.
+    refresh_menu = refresh_context or reload_file
+
     if reload_file:
         try:
             config_sync.load_all_config_values()
@@ -77,12 +81,11 @@ def process_pending_driver_updates(gesture_idle=True):
             log.exception("Config directory change handler failed")
 
     if reload_config and prepared is not None:
-        if config_sync.apply_gui_config(prepared):
-            active_application = active_application or state.window_binary
+        refresh_menu = config_sync.apply_gui_config(prepared) or refresh_menu
 
-    if refresh_context:
-        # The linked application's mode changed: the profile's contexts are looked at again.
-        active_application = active_application or state.window_binary
+    if refresh_menu:
+        # The profile and its contexts are looked at again ("" = no application is known).
+        active_application = active_application or state.window_binary or ""
 
     if active_application is not None:
         # After a reload, colours, hints and titles may have changed even

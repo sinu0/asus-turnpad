@@ -202,14 +202,18 @@ def window_was_changed(window_binary_local, force=False):
 
 def apply_polled_window(window_binary_local):
     """The poll's answer (check_window thread). It waits for the input loop like the
-    pushes from D-Bus, so lifting the finger acts on the application it began in."""
+    pushes from D-Bus, so lifting the finger acts on the application it began in.
+    False when it has to be given again."""
     with state.driver_state_lock:
         # An answer without an application must not replace a change that waits.
-        if window_binary_local or state.pending_active_application is None:
-            state.pending_active_application = window_binary_local or ""
+        if not window_binary_local and state.pending_active_application is not None:
+            return False
+        state.pending_active_application = window_binary_local or ""
+        return True
 
 
 def check_window():
+    handed_over = None
     while not state.stop_threads:
         window_binary_local, window_title_local = get_active_window_title()
         if window_binary_local:
@@ -217,8 +221,14 @@ def check_window():
         # Where nothing here names the application, the one from AT-SPI stays.
         if state.focus_known or state.last_app is None:
             state.window_title = window_title_local
-            apply_polled_window(window_binary_local)
-        sleep(0.5)
+            answer = (window_binary_local, window_title_local)
+            # The same answer again would only wake the input loop.
+            if answer != handed_over and apply_polled_window(window_binary_local):
+                handed_over = answer
+        # A notice or a profile offer ends by time, without an event.
+        publish.publish_driver_state()
+        # With a push the poll is only there in case its sender goes away.
+        sleep(0.5 if state.pushed_window_title is None else 2)
 
 
 def _extract_app_info(acc):

@@ -154,6 +154,7 @@ def run():
     # D-Bus startup runs independently so an unavailable session bus cannot delay the driver.
     remote.init_dbus()
     remote.start_app_link()
+    remote.follow_login_session()
 
     # The keyboard brightness key also dims or brightens the DialPad light;
     # changes arrive in the D-Bus service's main loop.

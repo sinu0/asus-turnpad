@@ -1,7 +1,7 @@
 """Guided calibration: whole touch frames for dial_gesture.CalibrationSession."""
 
 import logging
-from time import time
+from time import monotonic as time
 
 from config.identity import SLUG
 from dial_gesture import CalibrationSession
