@@ -235,10 +235,10 @@ class DriverPage:
             alert.add_response("close", "Close")
             alert.present(self._window)
             return
-        if portable_config(merged) == portable_config(self.config):
+        changes = describe_changes(self.config, merged)
+        if not changes:
             self._toast("Nothing to import: these settings are the same")
             return
-        changes = describe_changes(self.config, merged) or ["Profiles: their order or the default profile"]
         body = (
             "This replaces:\n" + "\n".join(f"• {line}" for line in changes)
             + "\n\nThe touchpad, devices and modes of this computer stay as they are."
