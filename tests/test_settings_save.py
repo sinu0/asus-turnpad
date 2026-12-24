@@ -18,6 +18,8 @@ try:
     # config_app exports main(); this is the module.
     app_main = importlib.import_module("config_app.main")
     from gi.repository import GLib
+
+    from config_app import driver_link
 except (ImportError, ValueError):  # pragma: no cover
     app_main = None
 
@@ -71,7 +73,7 @@ class FailedSaveTest(unittest.TestCase):
             systemctl.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 1\n')
             systemctl.chmod(0o755)
             with mock.patch.dict(os.environ, PATH=directory), \
-                    mock.patch.object(app_main, "DRIVER_SERVICE", "turnpad-test.service"):
+                    mock.patch.object(driver_link, "DRIVER_SERVICE", "turnpad-test.service"):
                 self.app._restart_driver()
                 end = time.monotonic() + 5
                 while time.monotonic() < end and "restart" not in (log.read_text() if log.exists() else "").split():

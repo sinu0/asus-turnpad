@@ -15,7 +15,7 @@ def guide(mode, config):
         return "Touchpad mode", [
             ("Switch on or off", corner),
             ("Turn", "Circle a finger anywhere on the touchpad"),
-            ("Choose", "Touch the side of a function and lift the finger; the middle is the centre button"),
+            ("Choose", "Touch where the function is on the dial and lift the finger; the middle is the centre button"),
             ("Go back", "Hold the middle of the touchpad"),
         ]
     if mode == hw.MODE_MOUSE:
@@ -42,7 +42,7 @@ def guide(mode, config):
     return "DialPad mode", [
         ("Switch on or off", "Hold the illuminated top-right corner of the touchpad"),
         ("Turn", "Circle a finger on the printed ring"),
-        ("Choose", "Touch the side of a function and lift the finger; tap the centre for a function's own action"),
+        ("Choose", "Touch the ring where the function is and lift the finger; tap the centre for a function's own action"),
         ("Go back", "Hold the centre button"),
     ]
 

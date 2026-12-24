@@ -26,6 +26,7 @@ from config.skins import (
     user_skins,
     without_private_keys,
 )
+from config_app.editor_dialog import EditorDialog
 from config_app.outline_editor import PRESETS, OutlineEditor
 from config_app.widgets import _combo_row, _icon_button, _spin_row, _switch_row
 from overlay.gtk_icons import draw_icon
@@ -72,7 +73,7 @@ def delete_unused_picture(picture):
         path.unlink()
 
 
-class SkinEditor:
+class SkinEditor(EditorDialog):
     """Edits a user skin (``skin_id``) or creates one (None) from ``draft``.
 
     The draft keeps only what differs from its base skin, so saved files stay
@@ -80,7 +81,9 @@ class SkinEditor:
     far; ``changed`` says the draft holds changes from the start (pasted)."""
 
     def __init__(self, app, skin_id, draft, pictures=(), changed=False):
-        self.app = app
+        super().__init__(app, "Edit skin" if skin_id else "New skin", 640, 820)
+        # "close-attempt" asks about unsaved changes first.
+        self.dialog.set_can_close(False)
         self.skin_id = skin_id
         self.draft = draft
         if not isinstance(draft.get("palette"), dict):
@@ -90,36 +93,23 @@ class SkinEditor:
         self.pictures = list(pictures)
         self.saved = False
 
-        self.dialog = Adw.Dialog(
-            title="Edit skin" if skin_id else "New skin", content_width=640, content_height=820, can_close=False,
-        )
-        view = Adw.ToolbarView()
-        header = Adw.HeaderBar()
         save = Gtk.Button(label="Save")
         save.add_css_class("suggested-action")
         save.connect("clicked", lambda _button: self._save())
-        header.pack_end(save)
-        view.add_top_bar(header)
-        view.add_top_bar(self._previews())
-        page = Adw.PreferencesPage()
+        self.header.pack_end(save)
+        self.view.add_top_bar(self._previews())
         for group in (
             self._general_group(), self._shape_group(), *self._outline_groups(), self._background_group(),
             self._colours_group(), self._sharing_group(),
         ):
-            page.add(group)
+            self.page.add(group)
         if skin_id:
-            page.add(self._delete_group())
-        view.set_content(page)
-        self.dialog.set_child(Adw.ToastOverlay(child=view))
+            self.page.add(self._delete_group())
         self._sync_colours()
         self._sync_shape()
         # Taken last: building the rows fills in what the draft lacks.
         self._unchanged = None if changed else self._snapshot()
         self.dialog.connect("close-attempt", self._on_close_attempt)
-        self.dialog.connect("closed", self._on_closed)
-
-    def present(self):
-        self.dialog.present(self.app._window)
 
     # --- the draft ----------------------------------------------------------------
 
@@ -327,6 +317,8 @@ class SkinEditor:
         Gtk.FileDialog(title="Background picture", filters=filters).open(self.app._window, None, self._on_picture_chosen)
 
     def _on_picture_chosen(self, file_dialog, result):
+        if self.closed:
+            return
         try:
             file = file_dialog.open_finish(result)
         except GLib.Error:
@@ -451,6 +443,8 @@ class SkinEditor:
         self._clipboard().read_text_async(None, self._on_pasted)
 
     def _on_pasted(self, clipboard, result):
+        if self.closed:
+            return
         try:
             text = clipboard.read_text_finish(result) or ""
         except GLib.Error:
@@ -523,7 +517,7 @@ class SkinEditor:
         question.connect("response", answered)
         question.present(self.dialog)
 
-    def _on_closed(self, _dialog):
+    def _on_closed(self):
         kept = (self._background() or {}).get("image") if self.saved else None
         for picture in self.pictures:
             if picture != kept:
