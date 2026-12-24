@@ -47,6 +47,7 @@ import select
 import launch
 import layout_detect
 import physical_dial
+from keyboards import keyboard_nodes
 from dir_watch import DirectoryWatcher
 from mouse_dial import MouseDial, MousePointer, find_mouse
 from spacemouse_dial import ButtonMachine, LayerState, ListStepper, MotionSession, MuteLease, SpaceCap
@@ -789,7 +790,7 @@ keyboard_state = None
 display_wayland_var = None
 keymap_loaded = False
 listening_touchpad_events_started = False
-active_modifiers = set()
+active_modifiers = frozenset()
 modifiers = set()
 coactivator_modifiers = set()
 activation_lock = threading.Lock()
@@ -1065,10 +1066,8 @@ if spacemouse_wanted and not mouse_mode and gui_config.emulation.enabled:
 touchpad: Optional[str] = None
 touchpad_name: Optional[str] = None
 device_id: Optional[str] = None
-keyboard_device_id: Optional[str] = None
 device_addr: Optional[int] = None
 hidraw_path: Optional[str] = None
-keyboard: Optional[str] = None
 
 # Constants
 try_times = 5
@@ -1078,7 +1077,6 @@ try_sleep = 0.1
 while try_times > 0:
 
     touchpad_detected = 0
-    keyboard_detected = 0
 
     with open('/proc/bus/input/devices', 'r') as f:
         lines = f.readlines()
@@ -1123,52 +1121,20 @@ while try_times > 0:
                     touchpad_detected = 2
                     log.info('Set touchpad id %s from %s', touchpad, line.strip())
 
-            # Look for the keyboard
-            if keyboard_detected == 0 and ("Name=\"AT Translated Set 2 keyboard" in line or (("Name=\"ASUE" in line or "Name=\"Asus" in line or "Name=\"ASUP" in line or "Name=\"ASUF" in line) and "Keyboard" in line)):
-                keyboard_detected = 1
-                log.info(
-                    'Detecting keyboard from string: \"%s\"', line.strip())
-
-            # We look for keyboard
-            if keyboard_detected == 1 and "H: " in line:
-                keyboard = line.split("event")[1]
-                keyboard = keyboard.split(" ")[0]
-                keyboard_detected = 2
-                log.info('Set keyboard id %s from %s', keyboard, line.strip())
-
-              # Do not stop looking if touchpad and keyboard have been found
-            # because more drivers can be installed
-            # https://github.com/mohamed-badaoui/asus-touchpad-numpad-driver/issues/87
-            # https://github.com/asus-linux-drivers/asus-numberpad-driver/issues/95
-            #if touchpad_detected == 2 and keyboard_detected == 2:
-            #    break
 
     # The mouse dial needs no touchpad (the mouse is looked for later, and
     # again whenever it is gone).
-    if (touchpad_detected != 2 and not touchpad_optional) or keyboard_detected != 2:
+    if touchpad_detected != 2 and not touchpad_optional:
         try_times -= 1
         if try_times == 0:
-            if touchpad_optional:
-                # Not an error without a touchpad, and nothing to dump.
-                if keyboard_detected != 2:
-                    log.info("No ASUS keyboard; Ctrl/Shift/Alt variants of functions need it")
-            else:
-                with open('/proc/bus/input/devices', 'r') as f:
-                    lines = f.readlines()
-                    for line in lines:
-                        log.error(line)
-            if keyboard_detected != 2 and not touchpad_optional:
-                log.error("Can't find keyboard (code: %s)", keyboard_detected)
-                # keyboard is optional, no sys.exit(1)!
-            if touchpad_detected != 2 and not touchpad_optional:
-                log.error("Can't find touchpad (code: %s)", touchpad_detected)
-                if not emulation:
-                    log.error("No touchpad with a DialPad found; other touchpads need Driver > Touchpad mode in the settings app")
-                sys.exit(1)
-            # The emulation never talks to the touchpad over I2C.
-            if touchpad_detected == 2 and not emulation and not mouse_mode and not device_id.isnumeric():
-                log.error("Can't find device id")
-                sys.exit(1)
+            with open('/proc/bus/input/devices', 'r') as f:
+                lines = f.readlines()
+                for line in lines:
+                    log.error(line)
+            log.error("Can't find touchpad (code: %s)", touchpad_detected)
+            if not emulation:
+                log.error("No touchpad with a DialPad found; other touchpads need Driver > Touchpad mode in the settings app")
+            sys.exit(1)
     else:
         break
 
@@ -1443,7 +1409,8 @@ def load_evdev_keys_for_coactivator_modifiers(coactivator_keys):
     if not coactivator_keys:
         return
 
-    coactivator_modifiers.clear()
+    # Replaced when complete: the keyboard listener reads it meanwhile.
+    found = set()
     for coactivator_key_name in coactivator_keys:
 
         try:
@@ -1452,7 +1419,8 @@ def load_evdev_keys_for_coactivator_modifiers(coactivator_keys):
         except KeyError:
             log.warning("Unknown co-activator key %r; use Control, Shift or Alt", coactivator_key_name)
             continue
-        coactivator_modifiers.add(coactivator_evdev_key)
+        found.add(coactivator_evdev_key)
+    coactivator_modifiers = found
 
     log.debug("Loaded co-activator modifiers succesfully")
 
@@ -4833,51 +4801,95 @@ def mod_name_to_specific_keysym_name(mod_name):
     else:
         return mod_to_specific_keysym_name[mod_name]
 
-def listen_keyboard_events():
-    """
-    Listen for keyboard events to track active modifier keys.
-    """
-    global active_modifiers, modifiers, coactivator_modifiers, keyboard
+# A keyboard can be plugged in, or connect over Bluetooth, at any time.
+KEYBOARD_SEARCH_SECONDS = 2
 
-    if keyboard is None:
-        log.warning("No keyboard detected; skipping keyboard listener.")
-        return
+def listen_keyboard_events():
+    """Follow Ctrl, Shift, Alt and the co-activator keys on every keyboard, also on
+    one that comes later. Never grabs a keyboard."""
+    global active_modifiers
 
     log.info("Listening to keyboard events...")
 
-    try:
-        fd_k = open('/dev/input/event' + str(keyboard), 'rb')
-        d_k = Device(fd_k)
-    except Exception as e:
-        log.error(f"Error opening the keyboard device: {e}")
-        return
-
-    dropped = False
+    # Event node -> (file, Device, the followed keys held on it).
+    opened = {}
+    # What is wrong with the nodes that did not open, to log it once.
+    problems = {}
+    search_at = 0
     while not stop_threads:
+        now = monotonic()
+        if now >= search_at:
+            search_at = now + KEYBOARD_SEARCH_SECONDS
+            open_new_keyboards(opened, problems)
+        files = [handle for handle, _keyboard, _held in opened.values()]
+        # Without a file this only waits.
+        readable, _, _ = select.select(files, [], [], KEYBOARD_SEARCH_SECONDS)
+        if not readable:
+            continue
+        for node, (handle, keyboard, held) in list(opened.items()):
+            if handle not in readable:
+                continue
+            try:
+                follow_keyboard(keyboard, held)
+            except Exception as e:
+                # Unplugged: nobody tells about the release of its keys any more.
+                log.info("Keyboard %s is gone: %s", node, e)
+                handle.close()
+                del opened[node]
+        # Replaced, never changed: other threads read it.
+        active_modifiers = frozenset(key for _handle, _keyboard, held in opened.values() for key in held)
+        log.debug("Active modifiers: %s", set(active_modifiers))
+
+    active_modifiers = frozenset()
+
+def open_new_keyboards(opened, problems):
+    try:
+        with open('/proc/bus/input/devices', 'r') as devices:
+            present = keyboard_nodes(devices.read())
+    except OSError:
+        return
+    if not present and "" not in problems:
+        problems[""] = "none"
+        log.info("No keyboard; Ctrl/Shift/Alt variants of functions need one")
+    for node, name in present.items():
+        if node in opened:
+            continue
+        handle = None
         try:
-            # After lost events a plain sync tells what changed and ends (with
-            # force=True it starts again on every call and never does).
-            for event in d_k.sync() if dropped else d_k.events():
-                if event.type == EV_KEY and (event.code in modifiers or event.code in coactivator_modifiers):
-
-                    if event.value == 1:  # Key Pressed
-                        active_modifiers.add(event.code)
-                    elif event.value == 0:  # Key Released
-                        active_modifiers.discard(event.code)
-
-                    log.debug(f"Active modifiers: {active_modifiers}")
-            if not dropped:
-                break
-            dropped = False
-
-        except device.EventsDroppedException:
-            dropped = True
+            handle = open('/dev/input/' + node, 'rb')
+            os.set_blocking(handle.fileno(), False)
+            opened[node] = (handle, Device(handle), set())
+            problems.pop(node, None)
+            log.info('Set keyboard id %s from "%s"', node.removeprefix("event"), name)
         except Exception as e:
-            log.error(f"Error in listen_keyboard_events: {e}")
-            break
+            if handle is not None:
+                handle.close()
+            if problems.get(node) != str(e):
+                problems[node] = str(e)
+                log.error(f"Error opening the keyboard device: {e}")
 
-    # Nobody tells about their release any more.
-    active_modifiers.clear()
+def follow_keyboard(keyboard, held):
+    """Read what a keyboard sent into its ``held`` keys; raises when it is gone."""
+    def note(event):
+        if event.type != EV_KEY:
+            return
+        if event.value == 0:
+            held.discard(event.code)
+        elif event.value == 1 and (event.code in modifiers or event.code in coactivator_modifiers):
+            held.add(event.code)
+
+    dropped = True
+    while dropped:
+        dropped = False
+        try:
+            for event in keyboard.events():
+                note(event)
+        except device.EventsDroppedException:
+            # A plain sync tells what changed and ends (with force=True it starts
+            # again on every call and never does).
+            for event in keyboard.sync():
+                note(event)
+            dropped = True
 
 # default are for unicode shortcuts + is loaded layout during start (BackSpace, Return - enter, asterisk, minus etc. can be found using xev)
 def set_defaults_keysym_name_associated_to_evdev_key_reflecting_current_layout():
@@ -5729,11 +5741,10 @@ try:
         log.exception("Cannot watch the config dir %s; changes apply after a restart", config_file_dir)
         config_watcher = None
 
-    if keyboard:
-        t = threading.Thread(target=listen_keyboard_events)
-        t.daemon = True
-        threads.append(t)
-        t.start()
+    t = threading.Thread(target=listen_keyboard_events)
+    t.daemon = True
+    threads.append(t)
+    t.start()
 
     t = threading.Thread(target=check_gnome_layout)
     t.daemon = True

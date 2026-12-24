@@ -34,6 +34,7 @@ from config.schema import (  # noqa: E402
     _encoder,
     config_from_text,
 )
+from keyboards import keyboard_nodes  # noqa: E402
 
 QUIET_LOG = SimpleNamespace(**{level: (lambda *a, **k: None) for level in ("info", "debug", "warning", "error", "exception")})
 
@@ -374,46 +375,108 @@ class VirtualDeviceTest(unittest.TestCase):
         self.assertEqual(self.driver["modifiers"], {"LEFTCTRL", "RIGHTCTRL"})
 
 
-class KeyboardListenerTest(unittest.TestCase):
-    """Held keys stay right after lost events, and none stays held at the end."""
+def keyboard_block(node, name, letters="feffffdfffefffff fffffffffffffffe"):
+    return f'N: Name="{name}"\nH: Handlers=sysrq kbd {node} leds\nB: KEY=402000000 3803078f800d001 {letters}\n\n'
 
-    def test_lost_events_are_read_once_and_the_end_releases_all(self):
+
+class KeyboardListenerTest(unittest.TestCase):
+    """Held keys on every keyboard: they stay right after lost events, and none
+    stays held when its keyboard, or the driver, is gone."""
+
+    def test_only_real_keyboards_count(self):
+        listed = (keyboard_block("event3", "AT Translated Set 2 keyboard") + keyboard_block("event9", "ASCF1A00:00 2808:0220 DialPad")
+                  + keyboard_block("event5", "USB Receiver", "0 0") + keyboard_block("event21", "Anne's Keyboard"))
+        self.assertEqual(keyboard_nodes(listed, word_bits=64),
+                         {"event3": "AT Translated Set 2 keyboard", "event21": "Anne's Keyboard"})
+        self.assertEqual(keyboard_nodes("", word_bits=64), {})
+
+    def test_every_keyboard_is_followed_also_one_that_comes_later(self):
         class Dropped(Exception):
             pass
 
-        ctrl, shift = key("KEY_LEFTCTRL"), key("KEY_LEFTSHIFT")
-        held, syncs = [], []
+        ctrl, shift, letter = key("KEY_LEFTCTRL"), key("KEY_LEFTSHIFT"), key("KEY_A")
+        syncs, held, closed, clock = [], [], [], [0.0]
 
         def event(code, value):
             return SimpleNamespace(type="EV_KEY", code=code, value=value)
 
         class Keyboard:
-            def __init__(self, _file):
-                self.reads = 0
+            """events() gives one scripted batch per call, then the queue is empty."""
+
+            def __init__(self, name):
+                self.batches = scripts[name]
 
             def events(self):
-                self.reads += 1
-                if self.reads == 1:
-                    yield event(ctrl, 1)
-                    raise Dropped
-                held.append(set(active))
-                yield event(ctrl, 1)
+                for item in self.batches.pop(0) if self.batches else []:
+                    if isinstance(item, Exception):
+                        raise item
+                    yield item
 
             def sync(self, force=False):
                 syncs.append(force)
                 yield event(ctrl, 0)
                 yield event(shift, 1)
 
-        active = set()
-        driver = driver_functions({"listen_keyboard_events"}, {
-            "active_modifiers": active, "modifiers": {ctrl, shift}, "coactivator_modifiers": set(), "keyboard": 0,
-            "stop_threads": False, "EV_KEY": "EV_KEY", "Device": Keyboard, "open": lambda *_args: None,
-            "device": SimpleNamespace(EventsDroppedException=Dropped),
+        class File(str):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_error):
+                pass
+
+            def read(self):
+                return "".join(keyboard_block(node, node) for node in present)
+
+            def fileno(self):
+                return 0
+
+            def close(self):
+                closed.append(str(self))
+
+        built_in, bluetooth = "/dev/input/event3", "/dev/input/event21"
+        present = ["event3"]
+        scripts = {
+            built_in: [[event(ctrl, 1), Dropped()], [event(letter, 1)], [OSError(19, "No such device")]],
+            bluetooth: [[event(ctrl, 1)], [event(ctrl, 0)]],
+        }
+
+        def step(ready=(), plug=None):
+            def run():
+                if plug:
+                    present.append(plug)
+                return ready
+            return run
+
+        steps = [
+            step([built_in]), step(plug="event21"), step([bluetooth]), step([built_in]), step([bluetooth]), step(),
+        ]
+
+        def wait(files, _write, _error, seconds):
+            held.append({code.name for code in driver["active_modifiers"]})
+            clock[0] += seconds
+            ready = steps.pop(0)()
+            driver["stop_threads"] = not steps
+            return [file for file in files if file in ready], [], []
+
+        driver = driver_functions({"listen_keyboard_events", "open_new_keyboards", "follow_keyboard"}, {
+            "active_modifiers": frozenset(), "modifiers": {ctrl}, "coactivator_modifiers": {shift},
+            "stop_threads": False, "EV_KEY": "EV_KEY", "Device": Keyboard, "open": lambda path, _mode: File(path),
+            "device": SimpleNamespace(EventsDroppedException=Dropped), "os": SimpleNamespace(set_blocking=lambda *_args: None),
+            "keyboard_nodes": lambda text: keyboard_nodes(text, word_bits=64), "monotonic": lambda: clock[0],
+            "select": SimpleNamespace(select=wait), "KEYBOARD_SEARCH_SECONDS": 2,
         })
         driver["listen_keyboard_events"]()
         self.assertEqual(syncs, [False])
-        self.assertEqual(held, [{shift}])
-        self.assertEqual(active, set())
+        self.assertEqual(held, [
+            set(),
+            {"KEY_LEFTSHIFT"},                  # the sync after lost events; a letter is not followed
+            {"KEY_LEFTSHIFT"},                  # another keyboard is plugged in
+            {"KEY_LEFTSHIFT", "KEY_LEFTCTRL"},  # and has Ctrl held
+            {"KEY_LEFTCTRL"},                   # the first one is unplugged
+            set(),
+        ])
+        self.assertEqual(closed, [built_in])
+        self.assertEqual(driver["active_modifiers"], frozenset())
 
 
 class TouchLoopTest(unittest.TestCase):
