@@ -17,10 +17,11 @@ except ImportError:  # pragma: no cover
     gi = None
 
 from config.schema import StepType
+from keyboards import keyboard_nodes
 
 if gi is not None:
     from config_app import recorder
-    from config_app.recorder import Recording, convert, gtk_event, keyboard_nodes
+    from config_app.recorder import Recording, convert, gtk_event
 
 
 def keys_of(steps):
@@ -148,14 +149,13 @@ B: KEY=10000000000000 0
 """
 
 
-@unittest.skipIf(gi is None, "needs PyGObject")
 class KeyboardTest(unittest.TestCase):
     def test_only_real_keyboards_are_read(self):
         # 64-bit words, as on x86-64.
-        self.assertEqual(keyboard_nodes(DEVICES, word_bits=64), ["event3"])
+        self.assertEqual(keyboard_nodes(DEVICES, word_bits=64), {"event3": "AT Translated Set 2 keyboard"})
 
     def test_nothing_listed_means_no_nodes(self):
-        self.assertEqual(keyboard_nodes("", word_bits=64), [])
+        self.assertEqual(keyboard_nodes("", word_bits=64), {})
 
 
 class FakeDevice:

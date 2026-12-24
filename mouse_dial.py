@@ -4,7 +4,7 @@ For a computer without a touchpad. A key the mouse sends switches the dial on
 and off, the wheel turns it (one notch = one step), the middle or left button
 is the centre button, the right button goes back, and optionally moving the
 mouse turns it by its direction of travel (MousePointer).
-``dialpad.py`` reads the evdev events and feeds them to ``MouseDial``; the
+``driver/`` reads the evdev events and feeds them to ``MouseDial``; the
 actions that come back are what the touch loop does with a finger.
 """
 

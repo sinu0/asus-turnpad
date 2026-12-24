@@ -2,10 +2,10 @@
 
 The conversion is pure (``convert()``, unit tested): raw key events of
 ``(name, value, time)`` with value 1 = down, 0 = up, 2 = auto-repeat become the
-macro steps the driver runs. ``keyboard_nodes()`` picks the event nodes of the
-real keyboards out of /proc/bus/input/devices and ``KeyReader`` reads them
-without grabbing (every key still reaches the desktop). Without access to
-/dev/input the dialog records the keys GTK reports (``gtk_event()``).
+macro steps the driver runs. ``KeyReader`` reads the keyboards of
+``keyboards.keyboard_nodes()`` without grabbing them (every key still reaches
+the desktop). Without access to /dev/input the dialog records the keys GTK
+reports (``gtk_event()``).
 """
 
 import os
@@ -14,7 +14,6 @@ import time
 from config.labels import MODIFIER_KEYS, order_keys
 from config.schema import MacroStep, StepType
 from config_app import hardware as hw
-from mouse_dial import LONG_BITS, has_bit
 
 try:
     import libevdev
@@ -27,26 +26,6 @@ PAUSE_THRESHOLD = 0.25
 PAUSE_MAX = 10.0
 # Recording stops by itself after this long without a key.
 IDLE_STOP_SECONDS = 10
-
-# evdev codes of the 26 letters: a keyboard has all of them.
-LETTER_CODES = tuple([*range(16, 26), *range(30, 39), *range(44, 51)])
-
-
-def is_keyboard(device, word_bits=LONG_BITS):
-    """Whether ``device`` (hardware.InputDevice) is a real keyboard: it has every
-    letter key and is not one of the driver's own virtual devices."""
-    if any(word in device.name for word in hw.OWN_DEVICE_WORDS):
-        return False
-    return all(has_bit(device.key_mask, code, word_bits) for code in LETTER_CODES)
-
-
-def keyboard_nodes(devices_text, word_bits=LONG_BITS):
-    """Event nodes ("event3") of the keyboards listed in /proc/bus/input/devices."""
-    nodes = []
-    for device in hw.parse_input_devices(devices_text):
-        if is_keyboard(device, word_bits) and device.node not in nodes:
-            nodes.append(device.node)
-    return nodes
 
 
 def convert(events, keep_pauses=False, pause_threshold=PAUSE_THRESHOLD):

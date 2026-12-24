@@ -36,7 +36,7 @@ the corner LED. Both can be handled without code changes:
 
 If the corner LED does not light up, the touchpad probably needs the other
 I2C address: the driver uses `0x38` for `ASUF1416`, `ASUF1205` and
-`ASUF1204` and `0x15` otherwise (see `device_addr` in `dialpad.py`).
+`ASUF1204` and `0x15` otherwise (see `device_addr` in `driver/`).
 
 ## Touchpad mode: touchpads without a DialPad
 

@@ -477,7 +477,7 @@ class Application(
         def done(connection, result):
             self._on_reload_reply(
                 connection, result,
-                success="The driver takes the configuration with the next touch", unreachable="Driver is not reachable over D-Bus",
+                success="The driver takes the configuration", unreachable="Driver is not reachable over D-Bus",
             )
 
         self._call_driver("ReloadConfig", callback=done)

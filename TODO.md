@@ -51,20 +51,20 @@ Should fix:
 
 Left open by the fixes:
 
-- [ ] Apply D-Bus commands, saved settings and focus changes at once in DialPad and Touchpad mode (they wait for the next touch)
+- [x] Apply D-Bus commands, saved settings and focus changes at once in DialPad and Touchpad mode (they wait for the next touch)
 - [ ] Try the SpaceMouse unplug, the KWin touchpad switch and the setup on sway or Hyprland on real hardware and sessions
 
 ## Second review and refactoring 2026-12-24
 
 Driver (`dialpad.py`):
 
-- [ ] Clean up when a keymap listener ends the driver (SIGUSR1 has no handler)
-- [ ] Give value commands a time limit
-- [ ] Take `/tmp/xauth_*` only from files of the user
-- [ ] Switch the dial off for inactivity on the thread that owns it, not beside a gesture
-- [ ] Follow Ctrl, Shift and Alt on every keyboard, also USB and Bluetooth
-- [ ] Split `dialpad.py` into the package `driver/` with one state object; no side effects on import
-- [ ] Import the driver in the tests instead of cutting functions out with `ast.parse()`
+- [x] Clean up when a keymap listener ends the driver (SIGUSR1 has no handler)
+- [x] Give value commands a time limit
+- [x] Take `/tmp/xauth_*` only from files of the user
+- [x] Switch the dial off for inactivity on the thread that owns it, not beside a gesture
+- [x] Follow Ctrl, Shift and Alt on every keyboard, also USB and Bluetooth
+- [x] Split `dialpad.py` into the package `driver/` with one state object; no side effects on import
+- [x] Import the driver in the tests instead of cutting functions out with `ast.parse()`
 
 Settings app:
 
@@ -89,11 +89,11 @@ Installers and packages:
 
 Checks:
 
-- [ ] Run ruff, mypy (config, overlay, desktop) and shellcheck in CI
+- [x] Run ruff, mypy (config, overlay, desktop) and shellcheck in CI
 - [x] Run the settings app on Ubuntu 24.04 in CI
 - [x] Test the syntax of the whole GNOME extension
 - [x] Run the layout test without `XDG_RUNTIME_DIR`
-- [ ] Narrow the broad `except` clauses
+- [x] Narrow the broad `except` clauses
 
 One source for both dials:
 
@@ -103,7 +103,7 @@ One source for both dials:
 
 Product:
 
-- [ ] Build and publish releases from a tag in CI
+- [x] Build and publish releases from a tag in CI
 - [x] Copy a diagnostic report from the Driver page
 - [ ] Translate the settings app (gettext; about 610 texts to wrap, then packaging)
 - [ ] Decide whether the settings app follows the light style (it is always dark)

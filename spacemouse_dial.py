@@ -4,7 +4,7 @@
 action per button, the dial's "open it while the button is down, release to
 select" behaviour); ``SpaceCap`` reads the cap's six raw axes (tilt, twist,
 push); ``ListStepper`` repeats a list step while the cap stays tilted.
-``dialpad.py`` feeds them from spacenavd's raw events (spacenav_client.py) and
+``driver/`` feeds them from spacenavd's raw events (spacenav_client.py) and
 runs what comes out; this module knows nothing about the dial itself.
 """
 

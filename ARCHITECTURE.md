@@ -21,9 +21,9 @@ Turnpad is a set of separately running parts that talk over the session D-Bus an
 
 | Part | Desktop-specific? | Where |
 |---|---|---|
-| Touch input, gestures, actions | No | `dialpad.py`, `dial_gesture.py` |
-| Mouse-only mode (the mouse as the dial) | No (evdev) | `mouse_dial.py` (pure state machines), `MouseSource` in `dialpad.py` |
-| SpaceMouse mode | No | `spacemouse_dial.py` (pure: buttons, layers, cap axes, motion), `spacenav_client.py` (spacenavd's socket protocol, standard library only), `spacemouse_devices.py` (the device's physical keys and raw indexes), `SpaceMouseSource` in `dialpad.py`; the settings page is `config_app/spacemouse*.py` |
+| Touch input, gestures, actions | No | `dialpad.py` (start and stop), `driver/` (the work: `loops.py` reads the input, `dial.py` changes the dial's state, `state.py` holds it), `dial_gesture.py` |
+| Mouse-only mode (the mouse as the dial) | No (evdev) | `mouse_dial.py` (pure state machines), `MouseSource` in `driver/sources.py` |
+| SpaceMouse mode | No | `spacemouse_dial.py` (pure: buttons, layers, cap axes, motion), `spacenav_client.py` (spacenavd's socket protocol, standard library only), `spacemouse_devices.py` (the device's physical keys and raw indexes), `SpaceMouseSource` in `driver/spacemouse.py`; the settings page is `config_app/spacemouse*.py` |
 | Application link, profile offers | No (Unix socket, D-Bus) | `app_link.py` (the driver is the server; add-on for Blender in `integrations/blender/turnpad/`), `app_suggest.py`, `desktop/notifications.py` |
 | Configuration model, presets, skins | No | `config/` |
 | D-Bus service | No (session bus) | `dialpad_dbus.py` |

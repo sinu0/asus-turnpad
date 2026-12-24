@@ -66,9 +66,9 @@ DESKTOP_PROGRAMS = {"gnome": "gnome-shell", "kde": "plasmashell", "hyprland": "H
 # checks that the driver still says all of them.
 SAFE_INFO = (
     "Accessibility bus not reachable", "App link listening", "Applied configuration", "Can not open", "Clean up",
-    "Detecting keyboard", "Detecting touchpad", "DialPad backlight", "DialPad emulation", "DialPad socket",
+    "Detecting touchpad", "DialPad backlight", "DialPad emulation", "DialPad socket",
     "Emulated dial", "Exiting", "Guided calibration", "Keyboard backlight", "Keyboard layout", "KWin script",
-    "Layout detected", "Listening to", "Loaded GUI configuration", "Mouse dial", "No ASUS keyboard",
+    "Layout detected", "Listening to", "Loaded GUI configuration", "Mouse dial", "No keyboard",
     "No XDG_RUNTIME_DIR", "No touchpad", "Physical ASUS Dial", "Set keyboard", "Set touchpad", "SpaceMouse",
     "The Wayland compositor", "The last run left", "Touchpad min-max", "Virtual device", "Wayland session",
     "X11 detected", "dial-debug: ", "hidraw (", "pywayland",

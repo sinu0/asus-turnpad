@@ -419,8 +419,8 @@ class DriverPage:
         revision = str(status.get("config_revision") or "")
         parts = [f"Applied ({revision})" if revision else "No config.json: the layout's shortcuts"]
         if status.get("config_pending"):
-            # The driver applies it between gestures, on the next touchpad event.
-            parts.append("the newest settings apply with the next touch")
+            # The driver applies it between gestures.
+            parts.append("the newest settings apply when the finger lifts")
         if status.get("config_error"):
             parts.append(f"not applied: {status['config_error']}")
         return " · ".join(parts)

@@ -5,12 +5,13 @@
 ### Feature
 
 - *Copy diagnostic report* on the Driver page collects versions, devices, modes and the driver's log for a GitHub issue, without names, addresses or applications; the same from a terminal when the settings app does not start (`python3 config_app/diagnostics_report.py` in the program directory)
-- Ctrl, Shift and Alt are followed on every keyboard, also USB and Bluetooth ones
+- Ctrl, Shift and Alt are followed on every keyboard, also USB and Bluetooth ones and ones plugged in later
+- Saved settings, D-Bus commands and changes of the application apply at once instead of with the next touch
 
 ### Fixed
 
 - Profiles keep switching after a failed or hanging window lookup (sway, Hyprland, niri, KDE, GNOME); on KDE Plasma the script that reports the focused application is tried again when KWin is busy at login
-- The driver switches the touchpad on and the light off also when the keyboard layout listener ends it, a value command that hangs no longer blocks the dial, and a crash at start leaves its error in the journal
+- The driver switches the touchpad on and the light off also when the display goes away, a value command that hangs no longer blocks the dial, the inactivity time no longer switches the dial off under a finger, and a crash at start leaves its error in the journal
 - Settings can no longer be damaged when the settings app and the SpacePilot Pro's screen save at the same moment; a failed save is reported and tried again
 - Settings app: names with & or < no longer leave a row empty, and pressing Ctrl alone no longer ends recording a shortcut
 - Settings app: it opens and says why when the first start cannot save, a change made just before closing the window restarts the driver, calibration steps are no longer handled twice after importing settings, and bad command line arguments exit with 2

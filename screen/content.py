@@ -3,7 +3,7 @@ effective settings of the active profile. Pure: no hardware, no toolkit.
 
 A key's face says what the key does in the active application: the binding of
 the global map with the profile's over it (``spacemouse_effective_buttons()``
-in dialpad.py), described the way the settings app describes it.
+in driver/), described the way the settings app describes it.
 """
 
 from __future__ import annotations

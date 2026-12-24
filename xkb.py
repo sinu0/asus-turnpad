@@ -3,7 +3,7 @@
 Same names and behaviour as `xkbcommon.xkb` from the python-xkbcommon
 package, so the driver only changes its import; that package is built with
 a compiler at install time and Ubuntu 24.04 has no package for it, while
-libxkbcommon itself is on every desktop. Only what dialpad.py calls is here:
+libxkbcommon itself is on every desktop. Only what the driver calls is here:
 keymaps from RMLVO names or a buffer (the Wayland compositor's keymap),
 keycode iteration, the per-key layout/level/modifier queries, keyboard
 state and keysym names.

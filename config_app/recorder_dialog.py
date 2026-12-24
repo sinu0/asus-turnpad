@@ -10,6 +10,7 @@ from gi.repository import Adw, GLib, Gtk
 from config.labels import describe_step
 from config_app import hardware as hw
 from config_app import recorder as rec
+from keyboards import keyboard_nodes
 
 COUNTDOWN = 3
 
@@ -29,7 +30,7 @@ class MacroRecorderDialog:
         self.timer = 0
         self.closed = False
         if nodes is None:
-            nodes = rec.keyboard_nodes(hw.input_devices_text())
+            nodes = keyboard_nodes(hw.input_devices_text())
         self.reader = rec.KeyReader(nodes, self._from_device)
         self.reading = self.reader.start() > 0
         self._build()
