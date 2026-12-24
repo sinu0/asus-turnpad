@@ -1,0 +1,357 @@
+"""The diagnostic report for a GitHub issue, as text (GTK-free, unit tested).
+
+The Driver page's "Copy diagnostic report" copies it; without the settings app:
+
+    python3 <program dir>/config_app/diagnostics_report.py
+
+Nothing is ever sent: people read the text and paste it themselves. So it says
+"unknown" where something is missing instead of failing, and leaves out who and
+what is not the driver's business: the user's name, host, home, addresses,
+serial numbers, names of Bluetooth devices (people name them after themselves),
+applications, profiles, functions, window titles and keys. ``build_report()``
+takes under 3 s even when the programs it asks hang; call it in a thread.
+"""
+
+import ctypes
+import importlib
+import ipaddress
+import json
+import os
+import platform
+import pwd
+import re
+import socket
+import subprocess
+import sys
+import time
+from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+import physical_dial
+from config.identity import (
+    DBUS_INTERFACE, DBUS_NAME, DBUS_PATH, DRIVER_SERVICE, INSTALL_DIR, OVERLAY_SERVICE, PACKAGE_DIR, SCREEN_SERVICE, SLUG,
+)
+from config.schema import CONFIG_FILE, ConfigError, config_from_text
+from layout_detect import is_touchpad
+from mouse_dial import has_bit
+
+# Run as a program there is no package, whose __init__ needs GTK: the report
+# must also work where the settings app does not start.
+hw = importlib.import_module("config_app.hardware" if __package__ else "hardware")
+
+UNKNOWN = "unknown"
+BUDGET_S = 2.5
+LOG_LINES = 30
+BLUETOOTH = "0005"
+
+# GetStatus() without the application, profile, function and list names.
+STATUS_KEYS = (
+    "enabled", "session_type", "layout", "mode", "touchpad", "touchpad_max_x", "touchpad_max_y", "emulation",
+    "mouse", "mouse_device", "spacemouse", "spacemouse_device", "calibrating",
+    "config_revision", "config_pending", "config_error",
+)
+MODE_NAMES = {hw.MODE_DIALPAD: "DialPad mode", hw.MODE_TOUCHPAD: "Touchpad mode", hw.MODE_MOUSE: "Mouse-only mode"}
+# XDG_CURRENT_DESKTOP -> the program that tells the desktop's version.
+DESKTOP_PROGRAMS = {"gnome": "gnome-shell", "kde": "plasmashell", "hyprland": "Hyprland", "sway": "sway", "niri": "niri"}
+
+# --- The driver's log -------------------------------------------------------------------
+# At INFO the driver also logs every function, key and application, so only
+# messages that start like these are shown; warnings and errors always are,
+# without the values HIDDEN_VALUES names. tests/test_diagnostics_report.py
+# checks that the driver still says all of them.
+SAFE_INFO = (
+    "Accessibility bus not reachable", "App link listening", "Applied configuration", "Can not open", "Clean up",
+    "Detecting keyboard", "Detecting touchpad", "DialPad backlight", "DialPad emulation", "DialPad socket",
+    "Emulated dial", "Exiting", "Guided calibration", "Keyboard backlight", "Keyboard layout", "KWin script",
+    "Layout detected", "Listening to", "Loaded GUI configuration", "Mouse dial", "No ASUS keyboard",
+    "No XDG_RUNTIME_DIR", "No touchpad", "Physical ASUS Dial", "Set keyboard", "Set touchpad", "SpaceMouse",
+    "The Wayland compositor", "The last run left", "Touchpad min-max", "Virtual device", "Wayland session",
+    "X11 detected", "dial-debug: ", "hidraw (", "pywayland",
+)
+HIDDEN_VALUES = tuple((re.compile(pattern), shown) for pattern, shown in (
+    (r"""\b(submenu|function|title)=(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")""", r"\1=<hidden>"),
+    (r"(?s)^Could not start .*", "Could not start <hidden>"),
+    (r"(?s)^.* (exited with status)", r"<hidden> \1"),
+    (r"^App link: .* (sent a line|sent an unusable catalog|does not read)", r"App link: <hidden> \1"),
+    (r"^Control command .* failed", "Control command <hidden> failed"),
+    # The driver's dictionaries are keyed by titles and applications.
+    (r"(?m)^KeyError: .*", "KeyError: <hidden>"),
+    # systemd names programs that outlive the driver.
+    (r"\b(process \d+) \(.*\)", r"\1 (<hidden>)"),
+))
+LEVELS = {"2": "CRITICAL", "3": "ERROR", "4": "WARNING"}
+
+
+def log_lines(journal):
+    """The end of the driver's log from ``journalctl -o json`` output."""
+    lines, left_out = [], 0
+    for entry in journal.splitlines():
+        try:
+            entry = json.loads(entry)
+        except ValueError:
+            continue
+        message = entry.get("MESSAGE")
+        if isinstance(message, list):  # journalctl's form of text with control characters
+            message = bytes(message).decode("utf-8", "replace")
+        if not isinstance(message, str):
+            continue
+        level = LEVELS.get(str(entry.get("PRIORITY")), "INFO")
+        if entry.get("SYSLOG_IDENTIFIER") != "systemd":
+            # Output of other programs, uses of the dial, and the driver's copy
+            # of /proc/bus/input/devices (serial numbers; the report has its own list).
+            if ("LOGGER" not in entry or re.match(r"[A-Z]: \w+=|\s*$", message)
+                    or level == "INFO" and not message.startswith(SAFE_INFO)):
+                left_out += 1
+                continue
+        for pattern, shown in HIDDEN_VALUES:
+            message = pattern.sub(shown, message)
+        when = datetime.fromtimestamp(int(entry.get("__REALTIME_TIMESTAMP") or 0) / 1e6).strftime("%m-%d %H:%M:%S")
+        lines += f"{when} {level} {message.rstrip()}".splitlines()
+    lines = lines[-LOG_LINES:] or [UNKNOWN]
+    if left_out:
+        lines.append(f"({left_out} lines about applications, functions, keys and devices left out)")
+    return lines
+
+
+# --- Anonymising ------------------------------------------------------------------------
+
+def private_words():
+    """{word: what the report shows instead} for this user and computer."""
+    try:
+        account = pwd.getpwuid(os.getuid())
+        login, real_name = account.pw_name, account.pw_gecos.split(",")[0]
+    except KeyError:
+        login, real_name = os.environ.get("USER", ""), ""
+    words = {word: "<name>" for word in re.findall(r"[^\W\d_]{3,}", real_name)}
+    host = socket.gethostname()
+    words.update({host: "<host>", host.split(".")[0]: "<host>", login: "<user>"})
+    return words
+
+
+def _hide_ip(match):
+    try:
+        ipaddress.ip_address(match.group(0))
+    except ValueError:
+        return match.group(0)
+    return "<ip>"
+
+
+def anonymise(text, words, home=None):
+    """``text`` without the home directory, addresses and ``words`` ({word: label})."""
+    home = str(home or Path.home())
+    if len(home) > 1:
+        text = re.sub(re.escape(home) + r"(?![\w.-])", "~", text)
+    text = re.sub(r"/home/[^/\s\"']+", "/home/<user>", text)
+    text = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "<email>", text)
+    text = re.sub(r"(?i)(?<![^\W_])(?:[0-9a-f]{2}[:_-]){5,7}[0-9a-f]{2}(?![^\W_])", "<mac>", text)
+    text = re.sub(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w]|\.\d)", _hide_ip, text)
+    text = re.sub(r"(?i)(?<![\w:])[0-9a-f]*:[0-9a-f]*:[0-9a-f:.]*[0-9a-f:](?![\w:])", _hide_ip, text)
+    labels = {word.lower(): label for word, label in words.items() if len(word) > 1}
+    if labels:
+        longest_first = "|".join(re.escape(word) for word in sorted(labels, key=len, reverse=True))
+        # Whole words only ("_" ends one too), and not the labels put in above.
+        text = re.sub(
+            rf"(?i)(?<![^\W_])(?<!<)(?:{longest_first})(?![^\W_])",
+            lambda match: labels.get(match.group(0).lower(), "<hidden>"), text,
+        )
+    return text
+
+
+# --- What the report asks the computer ------------------------------------------------------
+
+def command_runner(budget=BUDGET_S):
+    """run(*command) -> its output, "" when it is missing, fails or hangs; all
+    commands together take ``budget`` seconds at most."""
+    end = time.monotonic() + budget
+
+    def run(*command):
+        try:
+            result = subprocess.run(
+                command, capture_output=True, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace",
+                timeout=max(0.01, min(1.0, end - time.monotonic())),
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return result.stdout.strip() if result.returncode == 0 else ""
+
+    return run
+
+
+def library_version(library, prefix):
+    """Version of a GTK library by its C functions: also right when PyGObject or
+    a typelib is what is broken."""
+    try:
+        loaded = ctypes.CDLL(library)
+        return ".".join(str(getattr(loaded, f"{prefix}_get_{part}_version")()) for part in ("major", "minor", "micro"))
+    except (OSError, AttributeError):
+        return UNKNOWN
+
+
+def program_version(run, root=PROJECT_ROOT):
+    if (root / ".git").exists():
+        return run("git", "-C", str(root), "describe", "--tags", "--always", "--dirty") or UNKNOWN
+    if str(root) == PACKAGE_DIR:
+        packages = (run(*command, SLUG) for command in (("pacman", "-Q"), ("dpkg-query", "-W"), ("rpm", "-q")))
+        return " ".join(next(filter(None, packages), UNKNOWN).split())
+    try:  # install.sh notes no version; the day helps to find the commit
+        return f"{UNKNOWN}, installed {datetime.fromtimestamp((root / 'dialpad.py').stat().st_mtime):%Y-%m-%d}"
+    except OSError:
+        return UNKNOWN
+
+
+def driver_status(run):
+    """GetStatus() of the running driver, {} without one."""
+    reply = run(
+        "busctl", "--user", "--json=short", "--auto-start=no", "--timeout=1",
+        "call", DBUS_NAME, DBUS_PATH, DBUS_INTERFACE, "GetStatus",
+    )
+    try:
+        return {key: value["data"] for key, value in json.loads(reply)["data"][0].items()}
+    except (ValueError, LookupError, TypeError, AttributeError):
+        return {}
+
+
+def desktop_version(run, desktop):
+    program = next((DESKTOP_PROGRAMS[name] for name in desktop.lower().split(":") if name in DESKTOP_PROGRAMS), None)
+    return ((program and run(program, "--version")) or UNKNOWN).splitlines()[0]
+
+
+def service_lines(run):
+    units = (DRIVER_SERVICE, OVERLAY_SERVICE, SCREEN_SERVICE)
+    fields = ("LoadState", "ActiveState", "SubState", "UnitFileState", "Result", "NRestarts")
+    shown = {}
+    for block in run("systemctl", "--user", "show", *units, "--property=Id," + ",".join(fields)).split("\n\n"):
+        values = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        shown[values.get("Id")] = ", ".join(f"{key} {values[key]}" for key in fields if values.get(key))
+    return [f"{unit}: {shown.get(unit) or UNKNOWN}" for unit in units]
+
+
+def settings_lines(config_text):
+    """The modes config.json asks for (what a driver that does not run would do)
+    and the measured dial, which is what a new laptop model needs."""
+    if not config_text:
+        return [f"Mode in the settings: {UNKNOWN} (no config.json)"]
+    try:
+        config = config_from_text(config_text)
+    except ConfigError as error:
+        return [f"Mode in the settings: {UNKNOWN} (config.json: {error})"]
+    mode = MODE_NAMES[hw.current_main_mode(config)] + (" + SpaceMouse mode" if config.spacemouse.enabled else "")
+    geometry = ", ".join(f"{key} {value}" for key, value in asdict(config.geometry).items())
+    return [f"Mode in the settings: {mode}", f"Geometry in the settings: {geometry} (layout {config.device_name or UNKNOWN})"]
+
+
+def _buses(devices_text):
+    return [(name, bus) for bus, name in re.findall(r'^I: Bus=(\w+).*\nN: Name="(.*)"', devices_text, re.M)]
+
+
+def pointer_lines(devices_text):
+    """Touchpads and mice; keyboards are left out."""
+    buses = dict(_buses(devices_text))
+    lines = [
+        f"{device.name} · bus {buses.get(device.name, UNKNOWN)} {device.vendor}:{device.product}"
+        for device in hw.parse_input_devices(devices_text)
+        if is_touchpad(device.name) or all(has_bit(device.rel_mask, bit, hw.LONG_BITS) for bit in (hw.REL_X, hw.REL_Y))
+    ]
+    return list(dict.fromkeys(lines)) or [UNKNOWN]
+
+
+def hidraw_lines(nodes):
+    lines = []
+    for node, name, hid_id in nodes:
+        bus, vendor, product = (hid_id.split(":") + [""] * 3)[:3]
+        lines.append(f"{os.path.basename(node)}: {name or UNKNOWN} · bus {bus or UNKNOWN} {vendor[-4:]}:{product[-4:]}")
+    return lines or [UNKNOWN]
+
+
+def _os_release():
+    try:
+        return platform.freedesktop_os_release()
+    except OSError:
+        return {}
+
+
+# --- The report ------------------------------------------------------------------------------
+
+def build_report(
+    run=None,
+    status=None,
+    found=None,
+    devices_text=None,
+    hidraw=None,
+    config_text=None,
+    environ=None,
+    os_release=None,
+    library_version=library_version,
+    words=None,
+    home=None,
+    root=PROJECT_ROOT,
+):
+    """The report as plain text. Every source can be given: ``run`` (see
+    ``command_runner()``), ``status`` = the driver's GetStatus(), ``found`` =
+    hardware.Detected, ``devices_text`` = /proc/bus/input/devices, ``hidraw`` =
+    physical_dial.hidraw_nodes(), ``config_text`` = config.json, ``words`` =
+    private_words(); the default is this computer."""
+    run = run or command_runner()
+    environ = os.environ if environ is None else environ
+    if devices_text is None:
+        devices_text = hw.input_devices_text()
+    if hidraw is None:
+        hidraw = physical_dial.hidraw_nodes()
+    if config_text is None:
+        config_text = hw._read(CONFIG_FILE)
+    if status is None:
+        status = driver_status(run)
+    found = found or hw.detect(devices_text, environ=environ, status=status)
+    distribution = (_os_release() if os_release is None else os_release).get("PRETTY_NAME") or UNKNOWN
+    desktop = environ.get("XDG_CURRENT_DESKTOP", "")
+
+    sections = (
+        ("Program", lambda: [
+            f"Version: {program_version(run, root)}",
+            f"Directory: {root if str(root) in (INSTALL_DIR, PACKAGE_DIR) else 'a clone'}",
+            f"Python {platform.python_version()}, GTK {library_version('libgtk-4.so.1', 'gtk')}, "
+            f"Libadwaita {library_version('libadwaita-1.so.0', 'adw')}",
+        ]),
+        ("Computer", lambda: [
+            f"Laptop: {found.vendor or UNKNOWN} · {found.product or UNKNOWN}",
+            f"System: {distribution}, kernel {os.uname().release}",
+            f"Session: {environ.get('XDG_SESSION_TYPE') or UNKNOWN}, {desktop or UNKNOWN}",
+            f"Desktop version: {desktop_version(run, desktop)}",
+        ]),
+        ("Services", lambda: service_lines(run)),
+        ("Driver", lambda: settings_lines(config_text) + (
+            [f"{key}: {status[key]}" for key in STATUS_KEYS if key in status] or ["GetStatus: no answer"])),
+        ("Hardware", lambda: [f"{finding.title}: {finding.detail}" for finding in hw.findings(found)]),
+        ("Pointer devices", lambda: pointer_lines(devices_text)),
+        ("hidraw", lambda: hidraw_lines(hidraw)),
+        ("Log", lambda: log_lines(run(
+            "journalctl", "--user", "--unit", DRIVER_SERVICE, "--lines=2000", "--output=json", "--no-pager",
+            "--output-fields=MESSAGE,PRIORITY,LOGGER,SYSLOG_IDENTIFIER",
+        ))),
+    )
+    text = "Turnpad diagnostic report\n"
+    for title, lines in sections:
+        try:
+            shown = lines()
+        except Exception as error:  # a report with a gap beats none
+            shown = [f"{UNKNOWN} ({type(error).__name__})"]
+        text += f"\n{title}\n" + "".join(f"  {line}\n" for line in shown)
+
+    # A host called "zenbook" or "fedora" gives nobody away, and hiding the
+    # word would hide the laptop's model or the distribution.
+    public = set(re.findall(r"\w+", f"{found.vendor} {found.product} {distribution} {SLUG} localhost root".lower()))
+    words = {word: label for word, label in (private_words() if words is None else words).items() if word.lower() not in public}
+    bluetooth = [name for name, bus in _buses(devices_text) if bus == BLUETOOTH]
+    bluetooth += [name for _node, name, hid_id in hidraw if hid_id.startswith(BLUETOOTH)]
+    for name in bluetooth:
+        words.update({name: "<Bluetooth device>", " ".join(name.split()): "<Bluetooth device>"})
+    return anonymise(text, words, home)
+
+
+if __name__ == "__main__":
+    print(build_report())
