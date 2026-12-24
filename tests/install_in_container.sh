@@ -148,8 +148,8 @@ print("settings app imports ok")
 EOF
 
 echo "== first start of the settings app"
-# From its launcher entry, without a config.json (it migrates the layout's
-# shortcuts then), in a headless mutter. Importing the app is not enough: it
+# From its launcher entry, without a config.json (it takes the layout's
+# geometry then), in a headless mutter. Importing the app is not enough: it
 # once crashed here on python-libevdev 0.5 (sinu0/asus-turnpad#5).
 if command -v apt-get >/dev/null; then
     apt-get install -y -qq --no-install-recommends mutter dbus dbus-daemon >/dev/null

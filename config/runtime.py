@@ -1,45 +1,9 @@
 from __future__ import annotations
 
 from numbers import Real
-from typing import Callable, Literal
+from typing import Callable
 
-from config.schema import DialPadConfig, MacroStep, Profile, Segment, StepType
-
-
-def select_profile(config: DialPadConfig, app_id: str | None) -> Profile | None:
-    """Select the most specific profile available for an application."""
-    for profile in config.profiles:
-        if profile.app_id == app_id and profile.segments:
-            return profile
-    for profile in config.profiles:
-        if profile.app_id is None and profile.segments:
-            return profile
-    return None
-
-
-def get_segment(profile: Profile | None, title: str | None) -> Segment | None:
-    """Select a named segment, falling back to the first available segment."""
-    if profile is None:
-        return None
-    for segment in profile.segments:
-        if segment.title == title:
-            return segment
-    return profile.segments[0] if profile.segments else None
-
-
-def macro_for(
-    segment: Segment | None,
-    trigger: Literal["clockwise", "counterclockwise", "center"],
-) -> list[MacroStep]:
-    """Return a copy of the macro associated with a dial trigger."""
-    if segment is None:
-        return []
-    macros = {
-        "clockwise": segment.macro_cw,
-        "counterclockwise": segment.macro_ccw,
-        "center": segment.macro_center,
-    }
-    return list(macros[trigger])
+from config.schema import MacroStep, StepType
 
 
 class MacroExecutionError(Exception):
