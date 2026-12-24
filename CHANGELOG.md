@@ -1,6 +1,6 @@
 # Changelog
 
-## Fork, next release
+## Fork, v0.r468 (24.12.2026)
 
 To update, install the new version the same way as before. Then install the Blender add-on again (SpaceMouse page › Blender) to get version 1.0.1, and add the profiles for FreeCAD, Shotcut, Audacity and LibreOffice again to get their corrected keys.
 
