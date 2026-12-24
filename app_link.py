@@ -458,25 +458,28 @@ class AppLink:
 
     def _serve(self) -> None:
         try:
-            while not self._stopping:
+            while not self._stopping and self._listener.fileno() >= 0:
                 try:
                     events = self._selector.select(LOOP_SECONDS)
-                except OSError:
+                except (OSError, ValueError) as error:
+                    log.warning("The app link stopped: %s", error)
                     break
-                for key, _mask in events:
-                    if key.data == "listener":
-                        self._accept()
-                    elif key.data == "wake":
-                        try:
-                            self._wake_read.recv(4096)
-                        except OSError:
-                            pass
-                    else:
-                        self._read(key.data)
-                self._flush_all()
-                self._expire()
-        except Exception:
-            log.exception("The app link stopped")
+                try:
+                    for key, _mask in events:
+                        if key.data == "listener":
+                            self._accept()
+                        elif key.data == "wake":
+                            try:
+                                self._wake_read.recv(4096)
+                            except OSError:
+                                pass
+                        else:
+                            self._read(key.data)
+                    self._flush_all()
+                    self._expire()
+                except Exception:
+                    log.exception("App link: going on after an error")
+                    time.sleep(LOOP_SECONDS)  # its cause may still be there
         finally:
             self._close_all()
 
@@ -520,6 +523,10 @@ class AppLink:
             return
         except OSError as error:
             self._drop(client, str(error))
+            return
+        except Exception:  # one client must not end the link of the others
+            log.exception("App link: a message of %s failed, dropped", client.app or "a client")
+            self._drop(client, "error")
             return
         for note in notes:
             self._notify(*note)

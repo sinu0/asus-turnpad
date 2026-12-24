@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -292,6 +293,31 @@ class LimitsTest(ServerCase):
             time.sleep(0.005)
         self.addCleanup(lambda: [item.close() for item in sockets])
         self.assertTrue(all(item.closed(1.0) for item in sockets[-3:]))
+
+
+class ErrorTest(ServerCase):
+    def test_an_error_over_a_message_drops_that_client_only(self):
+        broken, other = self.client(app="krita"), self.client()
+        with mock.patch.object(app_link, "clean_context", side_effect=RuntimeError("bug")), \
+                self.assertLogs("asus-turnpad", level="ERROR"):
+            broken.send({"context": {"mode": "X"}})
+            self.assertTrue(broken.closed())
+        other.send({"context": {"mode": "EDIT_MESH"}})
+        self.assertTrue(wait_for(lambda: [info["context"].get("mode") for info in self.link.clients()] == ["EDIT_MESH"]))
+
+    def test_an_error_outside_a_client_does_not_end_the_link_or_spin(self):
+        with mock.patch.object(self.link, "_expire", side_effect=RuntimeError("bug")) as expire, \
+                self.assertLogs("asus-turnpad", level="ERROR"):
+            self.assertTrue(wait_for(lambda: expire.called))
+            time.sleep(0.3)
+            self.assertLess(expire.call_count, 5)
+        self.client()
+        self.assertTrue(self.link.running)
+
+    def test_a_closed_listening_socket_ends_the_link(self):
+        self.link._listener.close()
+        self.assertTrue(wait_for(lambda: not self.link.running))
+        self.assertFalse(os.path.exists(self.path))
 
 
 class RunTest(ServerCase):
