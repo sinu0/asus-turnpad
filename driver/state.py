@@ -10,6 +10,7 @@ fills in what belongs to this computer.
 import configparser
 import queue
 import threading
+from typing import Any
 
 from dial_gesture import DEFAULT_HYSTERESIS
 from spacemouse_dial import MuteLease
@@ -186,7 +187,7 @@ class State:
         self.app_link = None
         # The last thing worth telling the user on a device screen: a command that could
         # not run. "until" is when it stops counting for the DriverState.
-        self.app_notice = {"id": 0, "text": "", "until": 0.0}
+        self.app_notice: dict[str, Any] = {"id": 0, "text": "", "until": 0.0}
         # The once-per-application offer of a ready profile (app_suggest.py): the pack on offer and until when.
         self.suggester = None
         self.suggestion_shown = ("", 0.0)
@@ -250,15 +251,14 @@ class State:
         self.display_wayland_var = None
         self.keyboard_state = None
         self.keymap_loaded = False
-        self.listening_touchpad_events_started = False
         # The keymap is compiled from layout names instead of read from the compositor.
         self.keymap_from_names = False
         # GNOME's input sources, as last seen on Wayland.
         self.gnome_sources = None
-        # only to avoid first - x11 only
+        # The layout the X server has, as GNOME's input sources name it.
         self.gnome_current_layout = None
-        # only to avoid first - x11 even wayland (e.g. Ubuntu 22.04)
-        self.gnome_current_layout_index = None
+        # Which layout of the Wayland keymap is in use, when GNOME or KWin told.
+        self.layout_index = None
         self.keysym_name_associated_to_evdev_key_reflecting_current_layout = None
         # The keys that type a character in the layout in use (driver/characters.py).
         # Replaced, never changed: other threads read it.

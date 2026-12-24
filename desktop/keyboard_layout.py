@@ -10,7 +10,6 @@ index is its layout index, as the driver's GNOME layout switching expects.
 
 from __future__ import annotations
 
-import ast
 import logging
 import os
 import subprocess
@@ -27,34 +26,20 @@ FALLBACK = {"layout": "us"}
 NAME_KEYS = ("rules", "model", "layout", "variant", "options")
 
 
-def _gvariant_list(text):
-    """A gsettings list ("[('xkb', 'pl')]", "@as []") as Python."""
-    text = (text or "").strip()
-    if text.startswith("@"):
-        text = text.split(" ", 1)[1] if " " in text else ""
-    try:
-        value = ast.literal_eval(text)
-    except (ValueError, SyntaxError):
-        return []
-    return list(value) if isinstance(value, (list, tuple)) else []
-
-
-def from_gnome(sources_text, options_text=""):
-    """Names from `gsettings get org.gnome.desktop.input-sources sources`
-    (and xkb-options); None without an xkb source. Input methods (ibus)
-    keep their place with "us", so indices still match GNOME's."""
-    sources = [s for s in _gvariant_list(sources_text) if isinstance(s, (list, tuple)) and len(s) == 2]
+def from_gnome(sources, options=()):
+    """Names from GNOME's input sources [("xkb", "de+nodeadkeys"), ...] and its
+    xkb-options; None without an xkb source. Input methods (ibus) keep their
+    place with "us", so indices still match GNOME's."""
     if not any(kind == "xkb" for kind, _ in sources):
         return None
     layouts, variants = [], []
     for kind, source_id in sources[:MAX_LAYOUTS]:
-        layout, _, variant = str(source_id).partition("+") if kind == "xkb" else ("us", "", "")
+        layout, _, variant = source_id.partition("+") if kind == "xkb" else ("us", "", "")
         layouts.append(layout)
         variants.append(variant)
     names = {"layout": ",".join(layouts)}
     if any(variants):
         names["variant"] = ",".join(variants)
-    options = [str(o) for o in _gvariant_list(options_text)]
     if options:
         names["options"] = ",".join(options)
     return names
@@ -86,11 +71,11 @@ def _output(command):
         return None
 
 
-def gnome_names():
-    sources = _output(["gsettings", "get", GNOME_SCHEMA, "sources"])
-    if sources is None:
+def gnome_names(environ=None):
+    settings = open_settings(GNOME_SCHEMA, environ)
+    if settings is None:
         return None
-    return from_gnome(sources, _output(["gsettings", "get", GNOME_SCHEMA, "xkb-options"]) or "")
+    return from_gnome(settings.get_value("sources").unpack(), settings.get_value("xkb-options").unpack())
 
 
 def follow_gnome_sources(on_change):
@@ -118,12 +103,39 @@ def follow_gnome_sources(on_change):
     GLib.MainLoop.new(context, False).run()
 
 
+def follow_kwin(on_change):
+    """Call ``on_change(index)`` with the layout KWin uses, now and at every change, on
+    this thread, for ever. KWin has this service only while several layouts are set."""
+    from gi.repository import Gio, GLib
+
+    from desktop.active_window import _session_connection
+
+    name, path, interface = "org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts"
+    # Answers and changes arrive in the context they were asked for in.
+    context = GLib.MainContext.new()
+    context.push_thread_default()
+    bus = _session_connection()
+
+    def answered(_bus, result):
+        try:
+            on_change(bus.call_finish(result).unpack()[0])
+        except Exception:
+            log.exception("Following KWin's keyboard layout failed")
+
+    def ask(*_change):
+        bus.call(name, path, interface, "getLayout", None, None, Gio.DBusCallFlags.NO_AUTO_START, -1, None, answered)
+
+    bus.signal_subscribe(name, interface, None, path, None, Gio.DBusSignalFlags.NONE, ask)
+    Gio.bus_watch_name_on_connection(bus, name, Gio.BusNameWatcherFlags.NONE, ask, None)
+    GLib.MainLoop.new(context, False).run()
+
+
 def rule_names(environ=None):
     """(names, where they came from); names are keyword arguments for
     xkb.Context.keymap_new_from_names()."""
     environ = os.environ if environ is None else environ
     for source, read in (
-        ("GNOME input sources", gnome_names),
+        ("GNOME input sources", lambda: gnome_names(environ)),
         ("localectl", lambda: from_localectl(_output(["localectl", "status"]))),
         ("XKB_DEFAULT_* environment", lambda: from_environment(environ)),
     ):
