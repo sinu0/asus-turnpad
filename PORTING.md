@@ -251,8 +251,9 @@ mode and Mouse-only mode, when switched on, replace the knob.
 
 Please open an issue with:
 
-- the touchpad line from `/proc/bus/input/devices` and the laptop model,
-- the `geometry` section of your `config.json` after calibration,
+- the diagnostic report made after calibration (*Turnpad → Driver → Copy
+  diagnostic report*): it holds the laptop model, the touchpad and the measured
+  geometry,
 - whether the corner LED and activation work.
 
 That is enough to add a row to `laptop_touchpad_dialpad_layouts.csv` and,
