@@ -295,7 +295,7 @@ def send_value_to_touchpad_via_i2c(value):
         ] + hex_data
 
         log.debug("Trying I2C via i2ctransfer: %s", " ".join(cmd))
-        subprocess.run(cmd, check=True, capture_output=True)
+        subprocess.run(cmd, check=True, capture_output=True, timeout=2)
         log.debug("I2C transfer successful via i2ctransfer")
         return True
     except subprocess.CalledProcessError as e:

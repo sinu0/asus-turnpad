@@ -65,7 +65,7 @@ class HeldKeyTest(DriverTestCase):
         self.ran = []
         # The menu, no group's list open.
         set_state(multi_app_mode=True)
-        self.replace(actions, execute_config_macro=lambda steps, _multiplier: self.ran.append(steps[0].title),
+        self.replace(actions, execute_config_macro=lambda steps, *_options: self.ran.append(steps[0].title),
                      execute_command=self.ran.append)
         self.replace(virtual_device, send_key_event=lambda code, value=None: self.ran.append(code))
         config = DialPadConfig(profiles=[Profile(name="Default", segments=[volume_with_ctrl()])])
@@ -451,7 +451,8 @@ class TouchLoopTest(DriverTestCase):
         self.assertEqual(calls, [
             "select", ("updates", True),
             # After lost events libevdev may hold some select() does not know of.
-            "select", "events", "sync", "events",
+            # The frame after them looks at the fingers again.
+            "select", "events", "sync", "events", ("updates", True),
             "select", "events",  # the touchpad is gone: the loop ends
         ])
 

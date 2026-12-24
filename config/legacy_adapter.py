@@ -24,11 +24,15 @@ META_KEY = "_meta"
 CONTEXTS_KEY = "_contexts"
 # The driver's own keys beside the functions of a shortcut set (is_multifunction()).
 DRIVER_KEYS = ("center", "clockwise", "counterclockwise")
+# The overlay's title while nothing is highlighted; no function can have it.
+NOTHING_SELECTED = "Menu"
 
 
-def _menu_title(title: str) -> str:
-    """The function's title, changed where the driver would take it for a key of its own."""
+def menu_title(title: str) -> str:
+    """The function's title, changed where the driver or the overlay would take it for a word of its own."""
     title = title.lstrip("_") or "Function"
+    if title == NOTHING_SELECTED:
+        return title + " "  # looks the same on the dial
     return title.capitalize() if title in DRIVER_KEYS else title
 
 
@@ -98,7 +102,7 @@ def _legacy_group(group: Segment, index: int) -> dict:
         "color": segment_color(group, index),
         "hints": {},
         "items": {
-            item.title: _legacy_segment(item, position)
+            menu_title(item.title): _legacy_segment(item, position)
             for position, item in enumerate(group.active_items())
         },
     }
@@ -142,7 +146,7 @@ def _profile_shortcuts(profile: Profile) -> dict | None:
         segment = profile.single_segment()
         legacy = _legacy_segment(segment, segments.index(segment))
         meta["single"] = {
-            "title": segment.title,
+            "title": menu_title(segment.title),
             **{
                 key: legacy[key]
                 for key in ("icon", "color", "hints", "treshold", "held_tresholds", "value", "unit", "overlay")
@@ -160,7 +164,7 @@ def _profile_shortcuts(profile: Profile) -> dict | None:
         META_KEY: meta,
         "center": [],
         **{
-            _menu_title(segment.title): _legacy_group(segment, index) if segment.is_group else _legacy_segment(segment, index)
+            menu_title(segment.title): _legacy_group(segment, index) if segment.is_group else _legacy_segment(segment, index)
             for index, segment in enumerate(segments)
         },
     }

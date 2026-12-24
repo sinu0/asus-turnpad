@@ -2,7 +2,7 @@
 
 import configparser
 import logging
-from time import sleep
+import os
 
 from config.identity import SLUG
 from driver.state import state
@@ -51,11 +51,21 @@ def parse_value_to_config(value):
         return str(value)
 
 
+def file_version():
+    """Tells one version of the file from the next; None without a file."""
+    try:
+        entry = os.stat(state.config_file_path)
+    except OSError:
+        return None
+    return entry.st_ino, entry.st_mtime_ns, entry.st_size
+
+
 def config_save():
     try:
         with open(state.config_file_path, 'w') as configFile:
             state.config.write(configFile)
             log.debug('Writting to config file: \"%s\"', configFile)
+        state.config_file_seen = file_version()
     except Exception:
         log.error('Error during writting to config file: \"%s\"', state.config_file_path)
         pass
@@ -73,10 +83,6 @@ def config_set(key, value, no_save=False, already_has_lock=False):
 
         if not no_save:
             config_save()
-
-        if not already_has_lock:
-            # keep the lock while the config watcher sees this save (deadlock)
-            sleep(0.1)
     finally:
         if not already_has_lock:
             state.config_lock.release()
@@ -100,18 +106,15 @@ def read_config_file():
         if not state.config.has_section(CONFIG_SECTION):
             state.config.add_section(CONFIG_SECTION)
 
+        state.config_file_seen = file_version()
         state.config.read(state.config_file_path)
     except (configparser.Error, OSError, UnicodeDecodeError) as error:
         log.warning("Cannot read %s: %s", state.config_file_path, error)
 
 
-def config_dir_event(name):
-    """A file in the config dir was written or moved in (config watcher thread).
-
-    The driver's own saves hold config_lock while the event arrives
-    (config_set() keeps it 0.1 s after saving), so they are not read back.
-    """
-    if state.config_lock.locked():
-        log.info("check_config_values_changes: detected internal change of config file -> do nothing -> would be deadlock")
-        return False
-    return True
+def config_dir_event(_name):
+    """A file in the config dir was written or moved in (config watcher thread): is
+    there a dialpad_dev the driver has not seen? Its own saves and the other files
+    of the directory change nothing. The lock lets a save finish first."""
+    with state.config_lock:
+        return file_version() != state.config_file_seen

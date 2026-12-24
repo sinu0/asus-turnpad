@@ -23,7 +23,9 @@
 #   optional   pyatspi (focused window fallback), python-periphery (I2C
 #              fallback when i2ctransfer fails; Debian and Ubuntu only),
 #              the Rsvg typelib on Debian and Ubuntu (SVG icons in the
-#              settings app, overlay/gtk_icons.py; elsewhere librsvg has it)
+#              settings app, overlay/gtk_icons.py; elsewhere librsvg has it),
+#              brightnessctl (the value of Brightness and Keyboard light; not
+#              in Gentoo's main tree)
 #   wayland    pywayland (keyboard layout from the Wayland compositor)
 #              (Debian's and Ubuntu's package lacks its cffi dependency)
 #   x11libs    python-xlib and xcffib (keyboard layout and keys on X11)
@@ -52,7 +54,7 @@ PACKAGES_apt_required="python3 python3-libevdev python3-gi python3-gi-cairo pyth
     gir1.2-gtk-4.0 gir1.2-adw-1 curl gettext-base"
 PACKAGES_apt_x11="xinput"
 PACKAGES_apt_plasma="qdbus-qt$PLASMA_VER"
-PACKAGES_apt_optional="python3-pyatspi python3-periphery gir1.2-rsvg-2.0"
+PACKAGES_apt_optional="python3-pyatspi python3-periphery gir1.2-rsvg-2.0 brightnessctl"
 PACKAGES_apt_wayland="python3-pywayland python3-cffi-backend"
 PACKAGES_apt_x11libs="python3-xlib python3-xcffib"
 PACKAGES_apt_systemd="python3-systemd"
@@ -66,7 +68,7 @@ PACKAGES_dnf_required="python3 python3-libevdev python3-gobject python3-cairo go
     gtk4 libadwaita librsvg2 gettext-envsubst"
 PACKAGES_dnf_x11="xinput"
 PACKAGES_dnf_plasma="qt$PLASMA_VER-qttools"
-PACKAGES_dnf_optional="python3-pyatspi"
+PACKAGES_dnf_optional="python3-pyatspi brightnessctl"
 PACKAGES_dnf_wayland="python3-pywayland"
 PACKAGES_dnf_x11libs="python3-xlib python3-xcffib"
 PACKAGES_dnf_systemd="python3-systemd"
@@ -79,7 +81,7 @@ PACKAGES_pacman_required="python python-libevdev python-gobject python-cairo lib
     gtk4 libadwaita librsvg gettext"
 PACKAGES_pacman_x11="xorg-xinput"
 PACKAGES_pacman_plasma="qt$PLASMA_VER-tools"
-PACKAGES_pacman_optional="python-atspi"
+PACKAGES_pacman_optional="python-atspi brightnessctl"
 PACKAGES_pacman_wayland="python-pywayland"
 PACKAGES_pacman_x11libs="python-xlib python-xcffib"
 PACKAGES_pacman_systemd="python-systemd"
@@ -92,7 +94,7 @@ PACKAGES_zypper_required="python3 python3-libevdev python3-gobject python3-gobje
     typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 typelib-1_0-Rsvg-2_0 envsubst"
 PACKAGES_zypper_x11="xinput"
 PACKAGES_zypper_plasma="qt$PLASMA_VER-tools-qdbus"
-PACKAGES_zypper_optional="python3-atspi"
+PACKAGES_zypper_optional="python3-atspi brightnessctl"
 PACKAGES_zypper_wayland="python3-pywayland"
 PACKAGES_zypper_x11libs="python3-python-xlib python3-xcffib"
 PACKAGES_zypper_systemd="python3-systemd"
@@ -105,7 +107,7 @@ PACKAGES_xbps_required="python3 python3-libevdev python3-gobject python3-cairo l
     gtk4 libadwaita librsvg gettext"
 PACKAGES_xbps_x11="xinput"
 PACKAGES_xbps_plasma="qt$PLASMA_VER-tools"
-PACKAGES_xbps_optional="python3-atspi"
+PACKAGES_xbps_optional="python3-atspi brightnessctl"
 PACKAGES_xbps_wayland=""
 PACKAGES_xbps_x11libs="python3-xlib python3-xcffib"
 PACKAGES_xbps_systemd=""

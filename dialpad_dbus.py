@@ -24,6 +24,9 @@ BUS_NAME = DBUS_NAME
 OBJECT_PATH = DBUS_PATH
 INTERFACE_NAME = DBUS_INTERFACE
 _STARTUP_TIMEOUT_SECONDS = 2.0
+# GLib's idle priority is below that of incoming calls: a program that calls without
+# a pause would hold up the signals.
+SIGNAL_PRIORITY = GLib.PRIORITY_DEFAULT
 _INT32_MIN = -(2**31)
 _INT32_MAX = 2**31 - 1
 _INT64_MIN = -(2**63)
@@ -354,7 +357,8 @@ class DialPadDBusService:
                 state["titles"] = self._as_text_list(data["titles"])
             if "icons" in data:
                 state["icons"] = self._as_text_list(data["icons"])
-            if "value" in data:
+            # A centre message's value says whether the button is down (below).
+            if "value" in data and data.get("input") != "center":
                 state["value"] = self._as_int32(data["value"])
             if "value_angle_start" in data:
                 state["value_angle_start"] = self._as_float(data["value_angle_start"])
@@ -396,7 +400,7 @@ class DialPadDBusService:
             return
 
         try:
-            GLib.idle_add(self._emit_overlay_state, connection, values, details_json)
+            GLib.idle_add(self._emit_overlay_state, connection, values, details_json, priority=SIGNAL_PRIORITY)
         except Exception:
             LOG.exception("Failed to schedule the DialPad overlay state signal")
 
@@ -426,7 +430,7 @@ class DialPadDBusService:
             return GLib.SOURCE_REMOVE
 
         try:
-            GLib.idle_add(emit)
+            GLib.idle_add(emit, priority=SIGNAL_PRIORITY)
         except Exception:
             LOG.exception("Failed to schedule the driver state signal")
             return False
@@ -463,7 +467,7 @@ class DialPadDBusService:
                     LOG.exception("Failed to emit the calibration progress signal")
             return GLib.SOURCE_REMOVE
 
-        GLib.idle_add(emit)
+        GLib.idle_add(emit, priority=SIGNAL_PRIORITY)
 
     def _run_main_loop(self) -> None:
         connection: Gio.DBusConnection | None = None

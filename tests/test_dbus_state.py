@@ -110,6 +110,12 @@ class OverlayStateTest(unittest.TestCase):
         self.assertFalse(state["center_pressed"])
         self.assertFalse(state["touching"])
 
+    def test_the_centre_button_keeps_the_shown_value(self):
+        self.service.emit_overlay_state({"title": "Volume", "value": "55", "unit": "%"})
+        for pressed in (True, False):
+            self.service.emit_overlay_state({"input": "center", "value": int(pressed), "title": "Volume"})
+            self.assertEqual((self.state()["center_pressed"], self.state()["value"]), (pressed, 55))
+
     def test_values_are_coerced(self):
         values = DialPadDBusService._normalize_overlay_payload({
             "value": "42",

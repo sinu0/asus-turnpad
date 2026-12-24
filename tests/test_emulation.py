@@ -12,7 +12,7 @@ sys.path.insert(0, ROOT)
 import layout_detect  # noqa: E402
 from config.schema import DialPadConfig, EmulationConfig, _decoder, _encoder  # noqa: E402
 from dial_gesture import EMULATED_CORNER_MM, emulated_dial  # noqa: E402
-from driver import config_file, dial, hardware, pointer_hold, publish, remote, worker  # noqa: E402
+from driver import config_file, dial, hardware, pointer_hold, publish, remote, updates, worker  # noqa: E402
 from driver.state import state  # noqa: E402
 from tests.driver_case import DriverTestCase, set_state  # noqa: E402
 
@@ -175,15 +175,15 @@ class DriverSwitchingTest(DriverTestCase):
         self.assertEqual(state.d_t.calls, [])
         self.assertEqual(send_events, [])
 
-    def test_toggle_over_dbus_runs_on_the_action_thread(self):
+    def test_toggle_over_dbus_is_left_to_the_input_loop(self):
         _sent, queued, _send_events = self.load_switching(emulation=True)
-        self.assertTrue(remote.on_dbus_toggle())
-        self.assertFalse(state.dialpad)
-        self.run_queue(queued)
-        self.assertTrue(state.dialpad)
-        remote.on_dbus_toggle()
-        self.run_queue(queued)
-        self.assertFalse(state.dialpad)
+        for dial_is_on in (True, False):
+            self.assertTrue(remote.on_dbus_toggle())
+            self.assertEqual((state.dialpad, queued), (not dial_is_on, []))  # no action before it can hold it up
+            self.assertTrue(updates.driver_updates_pending())
+            updates.process_pending_driver_updates()
+            self.assertEqual(state.dialpad, dial_is_on)
+            self.run_queue(queued)
 
     def test_no_calibration_for_the_emulated_dial(self):
         self.load_switching(emulation=True)

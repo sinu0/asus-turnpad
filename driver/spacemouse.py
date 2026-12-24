@@ -580,7 +580,7 @@ class SpaceMouseSource(sources.InputSource):
             binding = spacemouse_binding(index, self.layers.active)
             # A latched layer is for this one press.
             self.layers.consume()
-            if binding is None:
+            if binding is None or state.session_away:
                 return
             self.run_buttons(self.buttons.press(index, now, binding, dial_on))
         else:

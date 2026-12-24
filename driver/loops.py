@@ -4,9 +4,10 @@ import logging
 import math
 import os
 import select
-from time import sleep, time
+from itertools import chain
+from time import monotonic as time, sleep
 
-from libevdev import EV_ABS, EV_SYN, device
+from libevdev import EV_ABS, EV_SYN, InputEvent, device
 
 import physical_dial
 from config.identity import SLUG
@@ -19,6 +20,9 @@ log = logging.getLogger(SLUG)
 # The input loops wake this often without an event: for updates from D-Bus and the
 # other threads, and for the hold of the mouse's middle button.
 INPUT_POLL_SECONDS = 0.05
+# A finger this far outside the ring (in its radius) chooses nothing in the menu;
+# lifting it nearer to the edge still does.
+LEAVE_RADIUS = 1.15
 
 
 def update_touch_slots(slots, current_slot, event):
@@ -60,6 +64,8 @@ def physical_dial_event(steps, gesture, down=False):
         # The knob is always there, as on Windows: using it switches the dial on.
         log.info("dial-debug: knob used while the dial was off, switching it on")
         dial.activate_dialpad()
+        if not state.dialpad:
+            return
     if publish.overlay_enabled():
         publish.send_to_socket({"touching": True})
     log.info("dial-debug: steps=%d gesture=%s before: %s", steps, gesture, physical_dial_state())
@@ -220,9 +226,11 @@ def listen_touchpad_events():
                 if not state.physical_dial_path and updates.driver_updates_pending():
                     updates.process_pending_driver_updates(gesture_idle=not prev_finger_down)
                 continue
+            # The fingers may have moved or lifted among the lost events: a frame for that.
+            frame = [InputEvent(EV_SYN.SYN_REPORT, 0)] if resynchronised else []
             resynchronised = False
 
-            for event in state.d_t.events():
+            for event in chain(frame, state.d_t.events()):
 
                 state.last_event_time = time()
 
@@ -410,6 +418,11 @@ def listen_touchpad_events():
                             if first_touch_outside:
                                 log.debug("Touch outside the circle for first time. Ignoring.")
                                 first_touch_outside = None
+                            # touching_sent: this touch was on the dial before.
+                            if touching_sent and distance > circle_radius * LEAVE_RADIUS and dial.menu_is_highlighted():
+                                last_slice = None
+                                last_pointer_angle = None
+                                dial.clear_menu_highlight()
 
                     elif not finger_down and prev_finger_down:
                         # Finger lifted — handle release cleanup
@@ -424,7 +437,7 @@ def listen_touchpad_events():
                             publish.send_details(pointer=-1)
                         if center_button_triggered:
                             dial.release_center(duration_held, center_hold_fired)
-                        elif state.multi_app_mode and not state.center_activated and state.title and not state.submenu:
+                        elif dial.menu_is_highlighted():
                             # A tap on an outer menu sector selects it
                             # directly; in a list, lifting after turning
                             # only leaves the highlight where it is.

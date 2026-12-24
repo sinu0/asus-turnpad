@@ -505,18 +505,16 @@ class AppLink:
     def _read(self, client: AppClient) -> None:
         notes = []
         try:
-            while True:
-                try:
-                    chunk = client.connection.recv(65536)
-                except (BlockingIOError, InterruptedError):
-                    break
-                if not chunk:
-                    self._drop(client, "closed")
-                    return
-                for message in client.buffer.feed(chunk):
-                    notes.extend(self._handle(client, message))
-                if len(chunk) < 65536:
-                    break
+            # One chunk: the selector names the client again when there is more, and
+            # one that never pauses does not keep the others waiting.
+            chunk = client.connection.recv(65536)
+            if not chunk:
+                self._drop(client, "closed")
+                return
+            for message in client.buffer.feed(chunk):
+                notes.extend(self._handle(client, message))
+        except (BlockingIOError, InterruptedError):
+            return
         except LineTooLong as error:
             log.warning("App link: %s sent a line that is too long (%s), dropped", client.app or "a client", error)
             self._drop(client, "line too long")

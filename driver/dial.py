@@ -1,9 +1,10 @@
 """The dial: on and off, its menu, the lists of groups and the selected function."""
 
 import logging
-from time import time
+from time import monotonic as time
 
 from config.identity import SLUG
+from config.legacy_adapter import NOTHING_SELECTED, menu_title
 from dial_gesture import SCROLL_TRIGGER_DEGREES, scroll_acceleration_multiplier
 from driver import actions, config_file, hardware, profile, publish, worker
 from driver.state import state
@@ -15,6 +16,10 @@ SUBMENU_STEP_DEGREES = 30
 
 
 def activate_dialpad():
+    if state.session_away:
+        log.debug("The session is locked or not in front: the dial stays off")
+        return
+
     # A previous touch session must never leave the next activation in a
     # selected function with no visible way back to the menu.
     reset_center()
@@ -120,7 +125,7 @@ def show_multifunction_menu():
         publish.send_to_socket({
             "titles": state.multi_app_mode_titles,
             "icons": state.multi_app_mode_icons,
-            "title": "Menu",
+            "title": NOTHING_SELECTED,
         })
 
 
@@ -251,7 +256,7 @@ def select_multifunction_segment():
     """Select the highlighted radial-menu segment or invoke an action-only one."""
     # A final touch-release frame can arrive after the DialPad was disabled.
     # It must not select a function in the next session.
-    if not state.dialpad or not state.multi_app_mode or not state.title or state.title == "Menu":
+    if not state.dialpad or not state.multi_app_mode or not state.title:
         return False
 
     # A group opens its list at once; one level only, so not inside a list.
@@ -358,7 +363,7 @@ def rotate_selected_function(direction):
 def rotate_menu_highlight(direction):
     """One step along the radial menu, wrapping around; empty sectors are skipped."""
     titles = state.multi_app_mode_titles or []
-    filled = [index for index, menu_title in enumerate(titles) if menu_title]
+    filled = [index for index, title in enumerate(titles) if title]
     if not filled:
         return False
     step = 1 if direction == "clockwise" else -1
@@ -370,6 +375,18 @@ def rotate_menu_highlight(direction):
     if publish.overlay_enabled():
         publish.send_to_socket({"titles": state.multi_app_mode_titles, "icons": state.multi_app_mode_icons, "title": state.title})
     return True
+
+
+def menu_is_highlighted():
+    """Is a sector of the menu itself highlighted (no list, no function)?"""
+    return bool(state.multi_app_mode and state.title and not state.center_activated and not state.submenu)
+
+
+def clear_menu_highlight():
+    """Back to the menu with nothing highlighted: the finger left the dial, so
+    lifting it chooses nothing."""
+    state.title = None
+    show_multifunction_menu()
 
 
 def highlight_menu_slice(slice_idx):
@@ -483,6 +500,7 @@ def open_group_list(group_title=None):
     """Open the list of a group of the current profile's menu (the first one by default)."""
     if not (state.dialpad and state.multi_app_mode):
         return False
+    group_title = menu_title(group_title) if group_title else None
     groups = [entry for entry in (state.multi_app_mode_titles or []) if entry and profile.is_group(entry)]
     target = group_title if group_title in groups else (groups[0] if groups and not group_title else None)
     if target is None:
@@ -502,6 +520,8 @@ def enter_named_function(function_title=None, slot=None):
         if slot is None or slot >= len(titles):
             return False
         function_title = titles[slot]
+    else:
+        function_title = menu_title(function_title)
     if function_title in titles:
         reset_center()
         state.title = function_title

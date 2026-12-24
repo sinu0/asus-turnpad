@@ -35,6 +35,10 @@ class State:
         self.stop_threads = False
         # The service is being stopped (SIGTERM), the driver did not fail.
         self.stopping = False
+        # Nobody of ours is at this session: it is locked, or another user's is in front.
+        # The dial stays off then (desktop/login_session.py tells, on the D-Bus service's thread).
+        self.session_away = False
+        self.login_session = None
         # The legacy window's Unix socket and the D-Bus service.
         self.sock = None
         self.dbus_service = None
@@ -95,6 +99,8 @@ class State:
         # The dialpad_dev file of the config dir.
         self.config_file_dir = ""
         self.config_file_path = None
+        # Which version of it the driver last read or wrote (config_file.file_version()).
+        self.config_file_seen = None
         self.config = configparser.ConfigParser()
         self.config_lock = threading.Lock()
         self.config_watcher = None
@@ -127,6 +133,8 @@ class State:
 
     def _dial(self):
         self.dialpad = False
+        # time.monotonic() of the last use of the dial; 0 = never. A wall clock that is set
+        # back would keep it on, and stop turning until it has caught up.
         self.last_event_time = 0
         # A finger, a button or the knob is in the middle of a gesture
         # (process_pending_driver_updates() was last called with gesture_idle False).
