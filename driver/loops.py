@@ -510,7 +510,7 @@ def listen_input_sources():
                     except OSError as error:
                         source.lost(error)
 
-            handles = [source.handle for source in connected if source.connected]
+            handles = [handle for source in connected for handle in source.handles]
             if handles:
                 readable, _, _ = select.select(handles, [], [], INPUT_POLL_SECONDS)
             else:

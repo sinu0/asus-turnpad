@@ -15,7 +15,7 @@ from collections import deque, namedtuple
 
 from dial_gesture import touch_angle
 
-REL_WHEEL = 8
+REL_X, REL_Y, REL_WHEEL = 0, 1, 8
 
 CLOCKWISE = "clockwise"
 COUNTERCLOCKWISE = "counterclockwise"
@@ -27,6 +27,11 @@ LONG_BITS = struct.calcsize("l") * 8
 # "center_press", "center_hold", "center_release" (duration, hold_fired),
 # "back".
 MouseAction = namedtuple("MouseAction", "kind direction duration hold_fired", defaults=(None, 0.0, False))
+
+InputNode = namedtuple("InputNode", "event name phys key_mask rel_mask")
+# The event nodes ("event2") of a mouse: the one with the wheel and the one
+# that sends the toggle key (the same one, another one, or None).
+MouseNodes = namedtuple("MouseNodes", "wheel key")
 
 
 def has_bit(mask_text, bit, word_bits=LONG_BITS):
@@ -41,18 +46,29 @@ def has_bit(mask_text, bit, word_bits=LONG_BITS):
     return bool(words[len(words) - 1 - index] >> offset & 1)
 
 
-def find_mouse(devices_text, name, key_code, word_bits=LONG_BITS):
-    """Event node ("event2") of the first mouse that has the key and a wheel.
+def device_port(phys):
+    """The device behind a "P: Phys=" text: its port and, behind a wireless
+    receiver, its number there; None when the text does not say."""
+    port, found, interface = phys.partition("/input")
+    return (port, interface.partition(":")[2]) if port and found else None
 
-    ``devices_text`` is /proc/bus/input/devices. ``name`` is part of the
-    device name (any case); "" takes any. The driver's own virtual devices
-    (their names end in "DialPad") never match.
-    """
+
+def same_device(phys, other):
+    """Whether two event nodes are parts of one device (a mouse and its keyboard part)."""
+    return device_port(phys) is not None and device_port(phys) == device_port(other)
+
+
+def _input_nodes(devices_text):
+    """The event nodes of /proc/bus/input/devices, without the driver's own
+    virtual devices (their names end in "DialPad")."""
+    nodes = []
     for block in re.split(r"\n\s*\n", devices_text):
-        device_name, handlers, key_mask, rel_mask = "", "", "", ""
+        name, phys, handlers, key_mask, rel_mask = "", "", "", "", ""
         for line in block.splitlines():
             if line.startswith("N: Name="):
-                device_name = line.split("=", 1)[1].strip().strip('"')
+                name = line.split("=", 1)[1].strip().strip('"')
+            elif line.startswith("P: Phys="):
+                phys = line.split("=", 1)[1].strip()
             elif line.startswith("H: Handlers="):
                 handlers = line.split("=", 1)[1]
             elif line.startswith("B: KEY="):
@@ -60,13 +76,35 @@ def find_mouse(devices_text, name, key_code, word_bits=LONG_BITS):
             elif line.startswith("B: REL="):
                 rel_mask = line.split("=", 1)[1]
         node = re.search(r"\bevent\d+\b", handlers)
-        if not node or "DialPad" in device_name:
-            continue
-        if name and name.lower() not in device_name.lower():
-            continue
-        if has_bit(key_mask, key_code, word_bits) and has_bit(rel_mask, REL_WHEEL, word_bits):
-            return node.group(0)
-    return None
+        if node and "DialPad" not in name:
+            nodes.append(InputNode(node.group(0), name, phys, key_mask, rel_mask))
+    return nodes
+
+
+def find_mouse(devices_text, name, key_code, word_bits=LONG_BITS):
+    """The MouseNodes of the first mouse that has the key and a wheel, or None.
+
+    ``devices_text`` is /proc/bus/input/devices. ``name`` is part of the
+    device name (any case); "" takes any. The key may come from the mouse's
+    keyboard part, an event node of its own. A mouse asked for by name is found
+    without the key too: the dial can be switched another way.
+    """
+    nodes = _input_nodes(devices_text)
+
+    def moves(node, *axes):
+        return all(has_bit(node.rel_mask, axis, word_bits) for axis in axes)
+
+    named = [node for node in nodes if name.lower() in node.name.lower() and moves(node, REL_WHEEL)]
+    with_key = [node for node in nodes if has_bit(node.key_mask, key_code, word_bits)]
+    for mouse in named:
+        if mouse in with_key:
+            return MouseNodes(mouse.event, mouse.event)
+    pointers = [node for node in named if moves(node, REL_X, REL_Y)]
+    for mouse in pointers:
+        for part in with_key:
+            if same_device(mouse.phys, part.phys):
+                return MouseNodes(mouse.event, part.event)
+    return MouseNodes(pointers[0].event, None) if name and pointers else None
 
 
 class MousePointer:
@@ -157,9 +195,6 @@ class MouseDial:
     def __init__(self, hold_time=0.5):
         self.hold_time = hold_time
         self.active = False
-        # The toggle key is held; the driver grabs the mouse only after its
-        # release so the desktop never sees a key that stays down.
-        self.toggle_down = False
         # The button that is the centre button right now ("middle", "left").
         self.center_button = None
         self.center_since = None
@@ -179,11 +214,8 @@ class MouseDial:
     def toggle_key(self, value):
         """The toggle key: 1 press, 0 release, 2 auto-repeat (ignored)."""
         if value == 1:
-            self.toggle_down = True
             self.set_active(not self.active)
             return [MouseAction("toggle")]
-        if value == 0:
-            self.toggle_down = False
         return []
 
     def wheel(self, value):

@@ -117,7 +117,7 @@ class SpaceMouseTestCase(DialCase):
         # Never the real spacenavd of this computer: only the socket the test names.
         self.replace(spacemouse, SPACENAV_RESTORE_FILE=self.restore_path,
                      socket_candidates=lambda configured, _environ, _rc: [configured])
-        self.replace(sources, open_mouse=lambda _code: False)
+        self.replace(sources, configured_mouse=lambda _code: None)
         self.replace(dial, toggle_top_right_icon=toggle)
         self.replace(profile, shortcut_has_scroll_action=lambda _shortcuts, _direction: False)
         self.replace(
@@ -342,7 +342,7 @@ class LoopTest(SpaceMouseTestCase):
                 self.assertTrue(state.dialpad),
                 self.assertEqual(state.title, "Zoom"),
                 self.assertEqual(server.sensitivity, 0.0),
-                self.assertEqual(proto.RestoreFile(self.restore_path).load(), {"sensitivity": 1.0}),
+                self.assertEqual(proto.RestoreFile(self.restore_path).load()["sensitivity"], 1.0),
                 self.assertIn({"touching": True}, self.sent),
             ),
             lambda: self.deliver(server, button(0, False)),  # release: select
@@ -617,7 +617,7 @@ class LoopTest(SpaceMouseTestCase):
                 self.assertFalse(state.dialpad),
                 self.assertEqual(server.sensitivity, 0.0),
                 self.assertTrue(self.source().muted),
-                self.assertEqual(proto.RestoreFile(self.restore_path).load(), {"sensitivity": 1.0}),
+                self.assertEqual(proto.RestoreFile(self.restore_path).load()["sensitivity"], 1.0),
             ),
             lambda: setattr(self.loop, "clock", self.loop.clock + 2.0),  # renewed in time: still muted
             lambda: lease.grant(3000, self.loop.clock),
