@@ -462,12 +462,12 @@ class Application(
             self._toast("Driver restarted")
             GLib.timeout_add(1500, lambda: self._refresh_diagnostics() or GLib.SOURCE_REMOVE)
 
-        failed = f"Restart {DRIVER_SERVICE} to apply the change"
         # Without a DialPad touchpad the driver kept failing until now; a
         # unit past its start limit only starts again after reset-failed.
+        # One process for both, so it also ends well when the window closes meanwhile.
         self._spawn(
-            ["systemctl", "--user", "reset-failed", DRIVER_SERVICE], failed,
-            lambda _ok: self._spawn(["systemctl", "--user", "restart", DRIVER_SERVICE], failed, finished),
+            ["sh", "-c", 'systemctl --user reset-failed "$0"; exec systemctl --user restart "$0"', DRIVER_SERVICE],
+            f"Restart {DRIVER_SERVICE} to apply the change", finished,
         )
 
     def _reload_driver(self):
