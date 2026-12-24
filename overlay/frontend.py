@@ -326,8 +326,11 @@ class _Layer:
         key = (width, height, scale)
         if self._image is None or self._key != key:
             image = cairo.ImageSurface(cairo.FORMAT_ARGB32, math.ceil(width * scale), math.ceil(height * scale))
+            context = cairo.Context(image)
+            # Not a device scale, with which Pango measures letters in whole logical pixels.
+            context.scale(scale, scale)
+            self._paint(context)
             image.set_device_scale(scale, scale)
-            self._paint(cairo.Context(image))
             self._image, self._key = image, key
         cr.set_source_surface(self._image, 0, 0)
         cr.paint()

@@ -79,7 +79,9 @@ session_has_target() {
 # lingering up to a restart of the computer.
 driver_groups_active() {
     local active group
-    active=$(systemd-run --user --pipe --quiet id -nG 2>/dev/null) || active=$(id -nG)
+    # Not its status: id fails for a group without a name, like the removed dialpad.
+    active=$(systemd-run --user --pipe --quiet id -nG 2>/dev/null)
+    active=${active:-$(id -nG)}
     for group in "${DRIVER_GROUPS[@]}"; do
         [[ " $active " == *" $group "* ]] || return 1
     done
