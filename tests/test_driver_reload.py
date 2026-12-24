@@ -31,6 +31,7 @@ from driver import (  # noqa: E402
     actions, config_file, config_sync, dial, keymap, loops, profile, publish, remote, updates, virtual_device, window,
 )
 from driver.state import state  # noqa: E402
+from desktop import xauthority  # noqa: E402
 from keyboards import keyboard_nodes  # noqa: E402
 from tests.driver_case import DriverTestCase, set_state  # noqa: E402
 
@@ -523,8 +524,8 @@ class XauthFileTest(DriverTestCase):
             def lstat(path):
                 return SimpleNamespace(st_uid=owners.get(path, 1000), st_mtime=os.stat(path).st_mtime)
 
-            self.replace(dialpad, os=SimpleNamespace(lstat=lstat, getuid=lambda: 1000))
-            newest = lambda: dialpad.newest_xauth_file(directory + "/xauth_*")  # noqa: E731
+            self.replace(xauthority, os=SimpleNamespace(lstat=lstat, getuid=lambda: 1000))
+            newest = lambda: xauthority.newest_xauth_file(directory + "/xauth_*")  # noqa: E731
             self.assertEqual(newest(), newer)
             owners[newer] = 1001  # planted by someone else
             self.assertEqual(newest(), older)
