@@ -18,6 +18,7 @@ import os
 import sys
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -28,7 +29,7 @@ from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 from config.profile_share import profile_json  # noqa: E402
 from config.schema import MacroStep, Profile, Segment, SpaceMouseAction, SpaceMouseButton, StepType  # noqa: E402
-from config_app import blender_addon, hardware  # noqa: E402
+from config_app import blender_addon, diagnostics_report, hardware  # noqa: E402
 from config_app import spacemouse_extra as sx  # noqa: E402
 from config_app.function_dialogs import ACTION_TYPES  # noqa: E402
 from spacemouse_devices import SPACEPILOT_PRO, PresentScreen  # noqa: E402
@@ -424,6 +425,37 @@ def show_foreign_texts(app):
     app._on_calibration_progress(None, None, None, None, None, GLib.Variant("(s)", (json.dumps({"error": text}),)))
 
 
+def report_faults(app, result):
+    """Copy diagnostic report: the text reaches the clipboard, and a report that
+    fails gives the button back. No command of this computer runs."""
+    def broken():
+        raise RuntimeError("R&D <x>")
+
+    toasts, copied = [], []
+    app._toast = toasts.append
+    # Without a focused window the compositor refuses the real clipboard.
+    clipboard = SimpleNamespace(set=copied.append)
+    app._window.get_display = lambda: SimpleNamespace(get_clipboard=lambda: clipboard)
+    build_report = diagnostics_report.build_report
+    button = next(button for button in demo._descendants(app._page_bins["diagnostics"], Gtk.Button)
+                  if button.get_label() == "Copy diagnostic report")
+    for source in (lambda: "a report", broken):
+        diagnostics_report.build_report = source
+        button.emit("clicked")
+        if button.get_sensitive():
+            result.append("the report can be asked for twice at once")
+        for _tick in range(20):
+            yield
+            if button.get_sensitive():
+                break
+    diagnostics_report.build_report = build_report
+    del app._toast, app._window.get_display
+    if copied != ["a report"] or not button.get_sensitive():
+        result.append(f"the clipboard has {copied} instead of the report")
+    if len(toasts) != 2 or "Read it" not in toasts[0] or "R&D <x>" not in toasts[1]:
+        result.append(f"the toasts about the report are {toasts}")
+
+
 def visibility_faults(app):
     """Pages the hardware does not need are hidden, Show all pages brings them back."""
     faults = []
@@ -479,6 +511,7 @@ def steps(app, result, size_names):
     result.extend(visibility_faults(app))
     result.extend(editing_faults(app))
     show_foreign_texts(app)
+    yield from report_faults(app, result)
     app._select_profile(profile)
     for size_name in size_names:
         width, height = SIZES[size_name]
