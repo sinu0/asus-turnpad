@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import screenshot_settings as demo  # noqa: E402
+from dialog_steps import close, opened, until  # noqa: E402
 from gi.repository import Adw, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 from config import schema  # noqa: E402
@@ -81,24 +82,29 @@ class Probe:
             except Exception:
                 self.faults.append(f"{step.__name__} failed:\n{traceback.format_exc()}")
             while self.dialog is not None:
-                self.dialog.force_close()
+                yield from close(self.dialog)
+            yield
+
+    def steps(self):
+        """run(), but a dialog that has come up is open before it is used."""
+        for _ in self.run():
+            if self.dialog is not None:
+                yield from opened(self.dialog)
             yield
 
     def driver_banner(self):
         banner = self.app._driver_watch.banner
         # On a busy computer the bus answers late, and only then the wait begins.
-        for _ in range(4):
-            if not banner.get_revealed():
-                yield from ticks(GRACE_MS)
+        yield from until(banner.get_revealed)
         self.check(banner.get_revealed(), "no banner without a driver")
         rows = self.app._diagnostics_rows
         self.check("GDBus.Error" not in rows["service"].get_subtitle() and not rows["profile"].get_visible(),
                    "the Driver page does not say in words that the driver is not running")
         owner = Gio.bus_own_name(Gio.BusType.SESSION, DBUS_NAME, Gio.BusNameOwnerFlags.NONE, None, None, None)
-        yield from ticks(300)
+        yield from until(lambda: not banner.get_revealed())
         self.check(not banner.get_revealed(), "the banner stays when the driver runs")
         Gio.bus_unown_name(owner)
-        yield from ticks(GRACE_MS + 300)
+        yield from until(banner.get_revealed)
         self.check(banner.get_revealed(), "no banner after the driver went away")
         banner.emit("button-clicked")
         self.check(len(self.spawned) == 1 and "restart" in self.spawned[0][2], "the banner's button does not start the driver")
@@ -181,13 +187,13 @@ class Probe:
         dialog = yield from edit()
         next(demo._descendants(dialog, Adw.EntryRow)).set_text("Mine")
         button(dialog, "Save").emit("clicked")
-        yield
+        yield from until(lambda: self.dialog is None)
         self.check(self.dialog is None, "Save asks whether to discard the changes")
         self.check([path.name for path in SKINS_DIR.glob("*.json")] == ["mine.json"], "Save stores no skin")
         self.check(self.app.config.overlay.skin == "mine", "the saved skin is not used")
         closed = dialog.weak_ref()
         del dialog
-        yield from ticks(600)
+        yield from until(lambda: closed() is None)
         self.check(closed() is None, "a closed skin editor stays in memory")
 
     def pasted_picture(self):
@@ -364,6 +370,7 @@ def main():
     schema.save_config(demo.demo_config())
     demo.demo_hardware()
     Adw.init()
+    Gtk.Settings.get_default().set_property("gtk-enable-animations", False)
     app = demo.app_main.Application()
     app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
     probe = Probe(app)
@@ -380,7 +387,7 @@ def main():
     app._toast = toast
 
     def start(_app):
-        runner = probe.run()
+        runner = probe.steps()
 
         def tick():
             try:

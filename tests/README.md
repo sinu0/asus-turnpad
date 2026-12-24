@@ -14,8 +14,9 @@
 `headless.py` starts a probe in a headless mutter with a D-Bus session of its own; no window appears.
 
 - `layout_probe.py` (by `test_settings_layout.py`): visits every page and dialog at the window sizes of monitors from 1080p to 4K and half of the PX13's screen, and fails on widgets past the edge, a window that cannot shrink, or GTK warnings. Add new pages to `PAGES` and new dialogs to `dialogs()`. It also opens the setup assistant and the key capture and checks *Show all pages* (`visibility_faults()`). `TURNPAD_PROBE_TRACE=1` prints which dialogs it opened.
-- `settings_actions_probe.py` (by `test_settings_actions.py`): uses the editors like a user. Names of single checks can be given as arguments. It waits for events instead of a fixed time; Libadwaita 1.5 does not close a dialog that is not up yet.
+- `settings_actions_probe.py` (by `test_settings_actions.py`): uses the editors like a user. Names of single checks can be given as arguments.
 - `shell_probe.py` (by `test_settings_shell.py`): the banner, skins, imports, setup and saving, with an empty HOME.
+- `dialog_steps.py`: both wait for events with it instead of a fixed time. Libadwaita 1.5 does not close a dialog that is not up yet, and can crash.
 - `test_settings_handlers.py` tests handlers without a window. `test_app_names.py` checks that every `self` name of the mixins exists.
 - The probes and `tools/screenshot_settings.py` use `demo_hardware()`: a computer with every device, no files written.
 - Without mutter: `gtk4-broadwayd` with `GDK_BACKEND=broadway BROADWAY_DISPLAY=:N dbus-run-session -- python3 tests/layout_probe.py out.json "4K"`. The window is then 1029 px wide whatever was asked, which the probe reports as its only fault.

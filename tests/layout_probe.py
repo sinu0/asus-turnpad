@@ -92,10 +92,12 @@ def overflowing(window):
 
 
 def check(app, result, where):
-    """Report what reaches past the edge once the window has settled; a busy
-    machine may need the time twice."""
+    """Report what reaches past the edge once the window has settled; on a busy
+    machine a widget that has just appeared may wait long for its place."""
     yield
-    if overflowing(app._window):
+    for _ in range(10):
+        if not overflowing(app._window):
+            return
         yield
     result.extend(f"{where}: {fault}" for fault in overflowing(app._window))
 

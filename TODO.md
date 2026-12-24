@@ -213,13 +213,14 @@ Tests:
 
 - [x] Test the touch loop, start and stop, and applying `config.json`; plain mistakes there pass today
 - [x] Type-check `driver/` and `screen/` in CI
-- [ ] Run Tests on master again; the run of `0eaea5f` hit the time limit
+- [x] Run Tests on master again; the run of `0eaea5f` hit the time limit
 
 Before the next push and release:
 
 - [x] Run `python3 tools/update_previews.py` and commit the pictures; CI fails while the overlay ones are old
 - [ ] Put the tag into the top heading of `CHANGELOG.md` before tagging (see `packaging/README.md`)
-- [ ] Watch the first run of the workflows: `deb-update`, and `tests.yml` called by `release.yml`
+- [x] Watch the first run of `deb-update`
+- [ ] Watch the first run of `tests.yml` called by `release.yml`
 
 Try on real hardware and sessions:
 
