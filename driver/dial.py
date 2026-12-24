@@ -17,7 +17,7 @@ SUBMENU_STEP_DEGREES = 30
 
 def activate_dialpad():
     if state.session_away:
-        log.debug("The session is locked or not in front: the dial stays off")
+        log.info("The session is locked or not in front: the dial stays off")
         return
 
     # A previous touch session must never leave the next activation in a
@@ -74,12 +74,11 @@ def deactivate_dialpad(stay_enabled=False):
 # Function to enable/disable the DialPad
 def toggle_top_right_icon(current_state_is_enabled):
 
+    log.info(f"Toggling top-right icon: {'Disabling' if current_state_is_enabled else 'Enabling'}")
     if current_state_is_enabled:
         deactivate_dialpad()
     else:
         activate_dialpad()
-
-    log.info(f"Toggling top-right icon: {'Disabling' if current_state_is_enabled else 'Enabling'}")
 
 
 def reset_center():

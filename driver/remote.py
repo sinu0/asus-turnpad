@@ -125,6 +125,7 @@ def on_dbus_control(command):
 def on_session_change(away):
     """The session was locked or left, or its user is back."""
     state.session_away = away
+    log.info("The session is locked or not in front: the dial stays off" if away else "The user is back at the session")
     if away:
         queue_control(("dial-off", None))
 

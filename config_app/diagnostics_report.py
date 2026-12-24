@@ -71,7 +71,8 @@ SAFE_INFO = (
     "Emulated dial", "Exiting", "Guided calibration", "Keyboard backlight", "Keyboard layout", "KWin script",
     "Layout detected", "Listening to", "Loaded GUI configuration", "Mouse dial", "No keyboard",
     "No XDG_RUNTIME_DIR", "No touchpad", "Physical ASUS Dial", "Set keyboard", "Set touchpad", "SpaceMouse",
-    "The Wayland compositor", "The last run left", "Touchpad min-max", "Virtual device", "Wayland session",
+    "The Wayland compositor", "The last run left", "The lock screen", "The session is", "The user is back",
+    "Touchpad min-max", "Virtual device", "Wayland session",
     "X11 detected", "dial-debug: ", "hidraw (", "pywayland",
 )
 HIDDEN_VALUES = tuple((re.compile(pattern), shown) for pattern, shown in (
