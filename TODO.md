@@ -111,10 +111,10 @@ Product:
 Left for later:
 
 - [ ] Try the split driver by hand: centre hold, Ctrl variants, calibration, sleep and wake, X11, StudioBook knob, SpaceMouse
-- [ ] Read the settings again only when `dialpad_dev` changes, not for every file in the config directory (`config_dir_event()`)
+- [x] Read the settings again only when `dialpad_dev` changes, not for every file in the config directory (`config_dir_event()`)
 - [ ] Lock `config.json` while the settings app or the screen service reads, changes and writes it
 - [ ] Keep the app link quiet when no file descriptor is free (`app_link._accept()`)
-- [ ] Follow keymap changes after the start on X11 (`listening_touchpad_events_started` is never set)
+- [x] Follow keymap changes after the start on X11 (`listening_touchpad_events_started` is never set)
 - [ ] List the layouts next to `dialpad.py`, not in the working directory, when the layout is unknown
 
 ## Blender add-on
@@ -125,92 +125,121 @@ Left for later:
 
 Fix first:
 
-- [ ] Refresh the "Layer", "Dark style" and "Light style" lists after their selection signal; choosing an entry crashes the settings app
-- [ ] Save Scroll, Volume and Brightness actions (`Adw.SpinRow` has no `get_value_as_int()`), with the amount reset in `refresh_fields()`
-- [ ] Press every Save and pick every list entry in a test of the settings app
-- [ ] Store a value command only when it is confirmed; in single mode the driver runs half-typed ones
-- [ ] Start new users with `_default_config()` instead of the layout's example shortcuts, in the app and in the driver
-- [ ] Give Blender commands an undo step (`runner.py`) and raise the add-on's version
-- [ ] Move `gnome-shell` from Recommends to Suggests in the .deb and .rpm; on KDE it brings gdm3
-- [ ] Send letters and punctuation of shortcuts by character, not by US key position
+- [x] Refresh the "Layer", "Dark style" and "Light style" lists after their selection signal; choosing an entry crashes the settings app
+- [x] Save Scroll, Volume and Brightness actions (`Adw.SpinRow` has no `get_value_as_int()`), with the amount reset in `refresh_fields()`
+- [x] Press every Save and pick every list entry in a test of the settings app
+- [x] Store a value command only when it is confirmed; in single mode the driver runs half-typed ones
+- [x] Start new users with `_default_config()` instead of the layout's example shortcuts, in the app and in the driver
+- [x] Give Blender commands an undo step (`runner.py`) and raise the add-on's version
+- [x] Move `gnome-shell` from Recommends to Suggests in the .deb and .rpm; on KDE it brings gdm3
+- [x] Send letters and punctuation of shortcuts by character, not by US key position
 
 Driver:
 
-- [ ] Give the touchpad back its own setting, keep the marker over a reboot, and go on after one failed `gsettings` call
-- [ ] Follow the keyboard layout with `Gio.Settings` instead of four `gsettings` processes a second
-- [ ] Call `pyatspi.Registry.start(gil=False)`; it wakes the driver 99 times a second
-- [ ] Keep the shown value while the centre is touched ("Volume 55%" becomes "1%")
-- [ ] Show no value instead of "0%" when a value command gives none; recommend brightnessctl
-- [ ] Drop a value that arrives after its function was left
-- [ ] Choose nothing when the finger leaves the menu ring
-- [ ] Send D-Bus `Toggle` through `pending_controls` like `Control("toggle")`
-- [ ] End a calibration when the settings app closes or its time is up
-- [ ] Use a monotonic clock for gestures, inactivity and device searches
-- [ ] Extend the PATH of dial commands and show when a command is not found
-- [ ] Hold the pointer still on sway and Hyprland in DialPad mode; name niri and COSMIC in INSTALL.md
+- [x] Give the touchpad back its own setting, keep the marker over a reboot, and go on after one failed `gsettings` call
+- [x] Follow the keyboard layout with `Gio.Settings` instead of four `gsettings` processes a second
+- [x] Call `pyatspi.Registry.start(gil=False)`; it wakes the driver 99 times a second
+- [x] Keep the shown value while the centre is touched ("Volume 55%" becomes "1%")
+- [x] Show no value instead of "0%" when a value command gives none; recommend brightnessctl
+- [x] Drop a value that arrives after its function was left
+- [x] Choose nothing when the finger leaves the menu ring
+- [x] Send D-Bus `Toggle` through `pending_controls` like `Control("toggle")`
+- [x] End a calibration when the settings app closes or its time is up
+- [x] Use a monotonic clock for gestures, inactivity and device searches
+- [x] Extend the PATH of dial commands and show when a command is not found
+- [x] Hold the pointer still on sway and Hyprland in DialPad mode; name niri and COSMIC in INSTALL.md
 
 Mouse and SpaceMouse:
 
-- [ ] Let the built-in Scroll go down when the dial turns clockwise
-- [ ] Use the resync events of the mouse instead of dropping them
-- [ ] Say on the SpaceMouse page and the screen that the mode is ignored beside a touchpad
-- [ ] Find a toggle key on the mouse's keyboard node; recommend BTN_SIDE before F13
+- [x] Let the built-in Scroll go down when the dial turns clockwise
+- [x] Use the resync events of the mouse instead of dropping them
+- [x] Say on the SpaceMouse page and the screen that the mode is ignored beside a touchpad
+- [x] Find a toggle key on the mouse's keyboard node; recommend BTN_SIDE before F13
 
 Focused application:
 
-- [ ] Send the focused window to a driver that has just started (GNOME extension)
-- [ ] Match profiles by app id or window class, exact before partial, on sway, niri, Hyprland and X11
-- [ ] Offer the ready profile for the focused application, not for the pack's own id
-- [ ] Ignore the X11 poll once the GNOME extension has named the window
-- [ ] Say that profiles do not switch by themselves on COSMIC
-- [ ] Send no App command when two Blenders are open; let a Flatpak Blender reach the app link
+- [x] Send the focused window to a driver that has just started (GNOME extension)
+- [x] Match profiles by app id or window class, exact before partial, on sway, niri, Hyprland and X11
+- [x] Offer the ready profile for the focused application, not for the pack's own id
+- [x] Ignore the X11 poll once the GNOME extension has named the window
+- [x] Say that profiles do not switch by themselves on COSMIC
+- [x] Send no App command when two Blenders are open; let a Flatpak Blender reach the app link
 
 Profiles and import:
 
-- [ ] Ask before every file import: name replaced profiles and list all commands
-- [ ] Name every profile that "Import settings" removes
-- [ ] Add "Use as default" to default profiles
-- [ ] Correct Redo (Audacity, Shotcut, FreeCAD), Shotcut's zoom, and zoom in LibreOffice and the "Documents" group
-- [ ] Choose the keys of "Workspaces" and "Overview" by desktop
+- [x] Ask before every file import: name replaced profiles and list all commands
+- [x] Name every profile that "Import settings" removes
+- [x] Add "Use as default" to default profiles
+- [x] Correct Redo (Audacity, Shotcut, FreeCAD), Shotcut's zoom, and zoom in LibreOffice and the "Documents" group
+- [x] Choose the keys of "Workspaces" and "Overview" by desktop
 
 Settings app:
 
-- [ ] Keep the scroll position and the focus after a function changes
-- [ ] Offer Undo after removing a function, action or context
-- [ ] Ask before the skin editor drops changes
-- [ ] Let Tab, Esc and Enter leave the shortcut field
-- [ ] Refuse a shortcut with an unknown key; keep a typed toggle key
-- [ ] Show messages of a dialog inside the dialog
-- [ ] Show on every page that the driver is not running, and whether the on-screen dial is
-- [ ] End the setup assistant with how to use the dial, reachable later
-- [ ] Choose skins with the keyboard
-- [ ] Add Help, About and Ctrl+Q
-- [ ] Let the window fit half a laptop screen
-- [ ] Free closed editors (about 2.4 MB each)
+- [x] Keep the scroll position and the focus after a function changes
+- [x] Offer Undo after removing a function, action or context
+- [x] Ask before the skin editor drops changes
+- [x] Let Tab, Esc and Enter leave the shortcut field
+- [x] Refuse a shortcut with an unknown key; keep a typed toggle key
+- [x] Show messages of a dialog inside the dialog
+- [x] Show on every page that the driver is not running, and whether the on-screen dial is
+- [x] End the setup assistant with how to use the dial, reachable later
+- [x] Choose skins with the keyboard
+- [x] Add Help, About and Ctrl+Q
+- [x] Let the window fit half a laptop screen
+- [x] Free closed editors (about 2.4 MB each)
 
 On-screen dial:
 
-- [ ] Draw text with Pango, so Chinese, Hebrew and emoji show
-- [ ] Make the value readable on the Frost skin; enlarge the 8.5 px texts
-- [ ] Show PNG icons on the layer-shell dial and in the previews
-- [ ] Decide whether the X11 window is repaired (sectors, restart, blocking socket) or dropped
+- [x] Draw text with Pango, so Chinese, Hebrew and emoji show
+- [x] Make the value readable on the Frost skin; enlarge the 8.5 px texts
+- [x] Show PNG icons on the layer-shell dial and in the previews
+- [x] Decide whether the X11 window is repaired (sectors, restart, blocking socket) or dropped
 
 Installing and documents:
 
-- [ ] Keep changed layouts and the 2.7.0 settings of the original driver in `install.sh`
-- [ ] Stop `asus-turnpad-setup` when the original driver is installed
-- [ ] Explain what the group `input` allows, and how to leave it, in the installers and README
-- [ ] Check the groups of the running user manager before "Driver started"
-- [ ] Change to the script's folder in `install.sh` and `uninstall.sh`; stop on unknown options
-- [ ] Source `install_common.sh` in `install_device_check.sh`
-- [ ] Correct the promise about NoNewPrivileges in README and AGENTS.md
-- [ ] Accept journal output in the bug form until the next release
-- [ ] Put the dial's picture, supported machines and Install first in README
-- [ ] Correct the wrong statements in AGENTS.md and shorten it
-- [ ] Remove `SESSION_SUMMARY.md`
+- [x] Keep changed layouts and the 2.7.0 settings of the original driver in `install.sh`
+- [x] Stop `asus-turnpad-setup` when the original driver is installed
+- [x] Explain what the group `input` allows, and how to leave it, in the installers and README
+- [x] Check the groups of the running user manager before "Driver started"
+- [x] Change to the script's folder in `install.sh` and `uninstall.sh`; stop on unknown options
+- [x] Source `install_common.sh` in `install_device_check.sh`
+- [x] Correct the promise about NoNewPrivileges in README and AGENTS.md
+- [x] Accept journal output in the bug form until the next release
+- [x] Put the dial's picture, supported machines and Install first in README
+- [x] Correct the wrong statements in AGENTS.md and shorten it
+- [x] Remove `SESSION_SUMMARY.md` (it was never in the repository)
 
 Tests:
 
-- [ ] Test the touch loop, start and stop, and applying `config.json`; plain mistakes there pass today
-- [ ] Type-check `driver/` and `screen/` in CI
+- [x] Test the touch loop, start and stop, and applying `config.json`; plain mistakes there pass today
+- [x] Type-check `driver/` and `screen/` in CI
 - [ ] Run Tests on master again; the run of `0eaea5f` hit the time limit
+
+Before the next push and release:
+
+- [ ] Run `python3 tools/update_previews.py` and commit the pictures; CI fails while the overlay ones are old
+- [ ] Put the tag into the top heading of `CHANGELOG.md` before tagging (see `packaging/README.md`)
+- [ ] Watch the first run of the workflows: `deb-update`, and `tests.yml` called by `release.yml`
+
+Try on real hardware and sessions:
+
+- [ ] Leave the ring with a real finger and tune `LEAVE_RADIUS`; lock and unlock the screen
+- [ ] Hold the pointer on GNOME, KWin, sway and Hyprland, also after killing the driver
+- [ ] Type shortcuts and record keys on German and French keyboards and with two layouts
+- [ ] Use a gaming mouse with a keyboard part, restart spacenavd, and block the SpacePilot Pro's screen
+- [ ] Check the focused application on live sway, niri and Hyprland, and the window in an X11 session
+- [ ] Connect a Blender from Flathub; check the GNOME dial on Shell 45 to 50 and at 200 % text size
+- [ ] Update the package and restart the computer with a real driver; run `asus-turnpad toggle` and `status`
+
+Left open by the third review:
+
+- [ ] Switch the touchpad off with xinput first on Xfce, i3 and Cinnamon (GNOME's key is there but nobody reads it)
+- [ ] Follow the layout in use on sway and niri; use Plasma's own layout settings without pywayland
+- [ ] Name the focused application on COSMIC (`zcosmic_toplevel_info_v1`)
+- [ ] Match OBS on X11 (class `obs`), and stop "code" from matching inside words such as "Decoder"
+- [ ] Give LibreOffice Calc its own font size keys
+- [ ] Show "Nothing recorded yet" again after the recorder's steps are cleared
+- [ ] Tell two equal profiles apart on the SpaceMouse page
+- [ ] Ask about an outside change of `config.json` also while the window closes
+- [ ] Decide: dial on again after unlocking, a typed value command without Enter, Basic as the default pack, access without the group `input`
+- [ ] Decide on a COPR and an apt repository, and on attested releases

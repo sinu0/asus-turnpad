@@ -28,6 +28,7 @@ from config_app import contexts as cx
 
 if gi is not None:
     from config_app import spacemouse as sm
+    from config_app import spacemouse_extra as sx
 
 
 CATALOG = json.dumps({
@@ -204,11 +205,10 @@ class ScopeTest(unittest.TestCase):
         self.config.profiles.remove(self.blender)
         self.assertFalse(cx.scope_alive(self.config, self.blender))
 
+    @unittest.skipIf(gi is None, "needs PyGObject")
     def test_button_maps_cover_contexts(self):
         self.sculpt.spacemouse_buttons["1"] = SpaceMouseButton(press=SpaceMouseAction("none"))
-        maps = cx.button_maps(self.config)
-        self.assertEqual(len(maps), 4)
-        self.assertIn({"1": self.sculpt.spacemouse_buttons["1"]}, maps)
+        self.assertIn(self.sculpt.spacemouse_buttons, sx.all_maps(self.config))
 
     @unittest.skipIf(gi is None, "needs PyGObject")
     def test_a_contexts_binding_lies_over_the_profiles_over_all_applications(self):

@@ -83,7 +83,9 @@ RESTART=0
 # The user's service manager starts the driver and keeps the groups it began
 # with: up to a new login, with lingering up to a restart of the computer.
 JOINED=$(id -nG "$USER")
-ACTIVE=$(systemd-run --user --pipe --quiet id -nG 2>/dev/null) || ACTIVE=$(id -nG)
+# Not its status: id fails for a group that was removed meanwhile.
+ACTIVE=$(systemd-run --user --pipe --quiet id -nG 2>/dev/null)
+ACTIVE=${ACTIVE:-$(id -nG)}
 for GROUP in input i2c uinput; do
     [[ " $JOINED " == *" $GROUP "* ]] || MISSING+=("$GROUP")
     [[ " $ACTIVE " == *" $GROUP "* ]] || RESTART=1
@@ -139,6 +141,7 @@ elif (( WAYLAND )); then
     fi
 else
     echo "Not a Wayland session: the driver works, the on-screen dial needs GNOME Shell 45 or newer or a Wayland desktop with layer-shell (KDE Plasma 6, Hyprland, sway, niri, COSMIC)."
+    echo "The window for X11 sessions comes only with install.sh and needs PySide6 (Ubuntu 24.04 does not have it)."
 fi
 
 # The screen of a SpacePilot Pro (USB 046d:c629): the udev rule starts its unit

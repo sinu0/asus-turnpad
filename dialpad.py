@@ -5,7 +5,6 @@ it, the package driver/ does the work."""
 import importlib
 import logging
 import os
-import shutil
 import signal
 import sys
 import threading
@@ -125,7 +124,6 @@ def prepare():
     state.active_window = ActiveWindow(ActiveWindowContext(
         session_type=state.xdg_session_type,
         x11_display=lambda: state.display,
-        qdbus=shutil.which("qdbus") or shutil.which("qdbus6") or shutil.which("qdbus-qt6"),
     ))
 
 
@@ -198,7 +196,7 @@ def run():
         state.config_watcher = None
 
     start_thread(keymap.listen_keyboard_events)
-    start_thread(keymap.follow_gnome_layout)
+    start_thread(keymap.follow_layout)
 
     desktop_by_pyatspi = window.connect_pyatspi()
 

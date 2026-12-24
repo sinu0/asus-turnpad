@@ -5,6 +5,7 @@ import logging
 
 from config.identity import SLUG
 from config.legacy_adapter import shortcuts_from_config
+from config.migrate import layout_geometry
 from config.schema import CONFIG_FILE, _default_config, config_from_text
 from driver import config_file, dial, hardware, keymap, profile, virtual_device, worker
 from driver.state import state
@@ -92,9 +93,11 @@ def apply_gui_settings():
     if state.emulation:
         # The emulated dial follows the touchpad, not a calibrated geometry.
         hardware.apply_emulated_geometry()
-    # A configuration created for another laptop model (for example an
-    # imported file) must not move the dial away from this touchpad's ring.
-    elif state.gui_config.device_name and state.model and state.gui_config.device_name != state.model:
+    # The file values of another layout must not move the dial away from this
+    # touchpad's ring. A measured ring stays, also when a newer laptop table
+    # names another layout for this laptop.
+    elif (state.gui_config.device_name and state.model and state.gui_config.device_name != state.model
+          and geometry == layout_geometry(state.gui_config.device_name)):
         log.warning(
             "config.json geometry is for layout %s, the driver runs %s; using the layout geometry",
             state.gui_config.device_name, state.model,
@@ -135,7 +138,6 @@ def load_all_config_values():
         config_file.read_config_file()
 
         state.disable_due_inactivity_time = float(config_file.config_get(config_file.CONFIG_DISABLE_DUE_INACTIVITY_TIME, config_file.CONFIG_DISABLE_DUE_INACTIVITY_TIME_DEFAULT))
-        config_file.config_get(config_file.CONFIG_TOUCHPAD_DISABLES_DIALPAD, config_file.CONFIG_TOUCHPAD_DISABLES_DIALPAD_DEFAULT)
         state.activation_time = float(config_file.config_get(config_file.CONFIG_ACTIVATION_TIME, config_file.CONFIG_ACTIVATION_TIME_DEFAULT))
         enabled = config_file.config_get(config_file.CONFIG_ENABLED, config_file.CONFIG_ENABLED_DEFAULT)
         state.slices_minimum_count = int(config_file.config_get(config_file.CONFIG_SLICES_MINIMUM_COUNT, config_file.CONFIG_SLICES_MINIMUM_COUNT_DEFAULT))

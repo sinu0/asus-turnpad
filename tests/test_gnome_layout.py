@@ -1,9 +1,11 @@
-"""Following the keyboard layout GNOME switches to, and the driver on after a lost bus."""
+"""Following the keyboard layout GNOME or KWin switches to, and the driver on after a lost bus."""
 
 import os
+import shutil
 import subprocess
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,6 +44,32 @@ gnome.set_value("mru-sources", GLib.Variant("a(ss)", [("xkb", "de"), ("xkb", "pl
 wait(3)
 """
 
+# Prints what follow_kwin() reports while this process plays KWin, with a second
+# layout added after the driver's start.
+FOLLOW_KWIN = """
+import threading, time
+from gi.repository import Gio, GLib
+from desktop import keyboard_layout
+seen, now = [], [0]
+node = Gio.DBusNodeInfo.new_for_xml('<node><interface name="org.kde.KeyboardLayouts"><method name="getLayout">'
+    '<arg type="u" direction="out"/></method><signal name="layoutChanged"><arg type="u"/></signal></interface></node>')
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+threading.Thread(target=keyboard_layout.follow_kwin, args=(seen.append,), daemon=True).start()
+def wait(count):
+    end = time.monotonic() + 10
+    while len(seen) < count and time.monotonic() < end:
+        GLib.MainContext.default().iteration(False)
+        time.sleep(0.005)
+time.sleep(0.3)
+bus.register_object("/Layouts", node.interfaces[0], lambda *call: call[-1].return_value(GLib.Variant("(u)", tuple(now))), None, None)
+Gio.bus_own_name_on_connection(bus, "org.kde.keyboard", Gio.BusNameOwnerFlags.NONE, None, None)
+wait(1)
+now[0] = 1
+bus.emit_signal(None, "/Layouts", "org.kde.KeyboardLayouts", "layoutChanged", GLib.Variant("(u)", (1,)))
+wait(2)
+print(seen)
+"""
+
 
 def schema_installed():
     source = Gio.SettingsSchemaSource.get_default()
@@ -52,7 +80,7 @@ class WaylandLayoutTest(DriverTestCase):
     def setUp(self):
         super().setUp()
         self.loads, self.compiled = [], []
-        self.replace(keymap, wl_load_keymap_state=lambda: self.loads.append(state.gnome_current_layout_index),
+        self.replace(keymap, wl_load_keymap_state=lambda: self.loads.append(state.layout_index),
                      load_keymap_from_rule_names=lambda: self.compiled.append(state.gnome_sources))
         self.replace(keymap.subprocess, call=lambda *_a, **_k: self.fail("no program is started on Wayland"))
         set_state(keyboard_state=object())
@@ -73,8 +101,33 @@ class WaylandLayoutTest(DriverTestCase):
         keymap.take_gnome_layout([DE], [], 0)
         self.assertEqual(self.compiled, [[DE]])
 
+    def test_plasma_asks_kwin(self):
+        followed = []
+        self.replace(keymap.keyboard_layout, follow_kwin=followed.append, follow_gnome_sources=followed.append)
+        for desktop, session, follower in (
+            ("KDE", "wayland", keymap.use_layout), ("KDE", "x11", keymap.take_gnome_layout), ("GNOME", "wayland", keymap.take_gnome_layout),
+        ):
+            state.xdg_session_type = session
+            with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": desktop}):
+                keymap.follow_layout()
+            self.assertEqual(followed.pop(), follower)
+
 
 class X11LayoutTest(DriverTestCase):
+    def test_a_new_layout_after_the_start_counts(self):
+        codes = SimpleNamespace(MappingNotify=34, MappingKeyboard=1)
+        loads, events = [], [SimpleNamespace(type=codes.MappingNotify, count=1, request=codes.MappingKeyboard)]
+
+        def next_event():
+            state.stop_threads = len(events) == 1
+            return events.pop()
+
+        self.replace(keymap, load_evdev_keys_for_x11=lambda: loads.append(True))
+        set_state(keymap_loaded=True, display=SimpleNamespace(next_event=next_event, refresh_keyboard_mapping=lambda _event: None))
+        with mock.patch.object(keymap, "Xlib", SimpleNamespace(X=codes), create=True):  # not there without python-xlib
+            keymap.load_keymap_listener_x11()
+        self.assertEqual(loads, [True])
+
     def test_setxkbmap_runs_once_per_change(self):
         ran = []
         self.replace(keymap.subprocess, call=lambda command: ran.append(command[1]))
@@ -84,6 +137,14 @@ class X11LayoutTest(DriverTestCase):
         keymap.take_gnome_layout([PL, DE], [DE, PL], 1)
         keymap.take_gnome_layout([PL, DE], [PL, DE], 1)
         self.assertEqual(ran, ["de", "pl"])
+
+
+class KWinTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("dbus-run-session"), "dbus-run-session is not installed")
+    def test_the_layout_now_and_after_a_switch(self):
+        done = subprocess.run(["dbus-run-session", "--", sys.executable, "-c", FOLLOW_KWIN], env={**os.environ, "PYTHONPATH": ROOT},
+                              capture_output=True, text=True, timeout=40, check=True)
+        self.assertEqual(done.stdout.splitlines()[-1], "[0, 1]")
 
 
 class GnomeSettingsTest(unittest.TestCase):

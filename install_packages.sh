@@ -85,7 +85,7 @@ PACKAGES_pacman_optional="python-atspi brightnessctl"
 PACKAGES_pacman_wayland="python-pywayland"
 PACKAGES_pacman_x11libs="python-xlib python-xcffib"
 PACKAGES_pacman_systemd="python-systemd"
-PACKAGES_pacman_ui="pyside6"
+PACKAGES_pacman_ui="pyside6 qt6-svg"
 PACKAGES_pacman_layershell="gtk4-layer-shell"
 PACKAGES_pacman_screen="python-pyusb"
 

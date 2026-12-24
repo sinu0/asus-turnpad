@@ -46,8 +46,8 @@ other makes) can emulate the DialPad: open *Turnpad → Driver* and switch on
 
 - **Switching on and off:** hold the top-right corner of the touchpad (about
   1.5 cm, the hold time and co-activator keys of the *Behaviour* page apply),
-  or use a keyboard shortcut: *Keyboard shortcut → copy* puts the command in
-  the clipboard; add it as a custom shortcut in GNOME Settings (*Keyboard →
+  or use a keyboard shortcut: *Switch the dial on → Keyboard shortcut* on the
+  *Driver* page copies the command (`asus-turnpad toggle` does the same); add it as a custom shortcut in GNOME Settings (*Keyboard →
   View and Customise Shortcuts → Custom Shortcuts*). The corner can be
   switched off so that only the shortcut switches. After the inactivity time
   of the *Behaviour* page the dial switches off by itself.
@@ -71,14 +71,18 @@ set the toggle key by pressing the mouse button; the typed key name is the
 advanced way. While the dial is on, the driver grabs the mouse: the pointer and
 the clicks stand still and the wheel does not scroll the window.
 
-- **Switching on and off:** a key the mouse sends. Map a side button of the
-  mouse to **F13** (Logitech G mice: Piper; others: the manufacturer's
+- **Switching on and off:** a button or key the mouse sends. The simplest is
+  a side button as it is: *Press the key…* and press it. Or map one to **F13** (Logitech G mice: Piper; others: the manufacturer's
   software or the mouse's onboard memory); F13 is the default *Toggle key*. A
   button that already sends a key such as `3` works too (enter `KEY_3`), but
   that key still types in the focused window when the dial is switched on,
-  because the mouse is grabbed only after it. A mouse button name such as
-  `BTN_SIDE` is accepted as well. The D-Bus method `Toggle` and the
-  inactivity time of the *Behaviour* page switch the dial like everywhere else.
+  because the mouse is grabbed only when all its keys and buttons are up. The
+  key may come from the mouse itself or from its keyboard part (a wired
+  Logitech G502, for example); the driver finds both. A plain side button
+  (`BTN_SIDE`) or the middle button works without any mapping. A mouse with
+  no spare button works too: choose it in the *Mouse* list and switch the dial
+  with a keyboard shortcut (`asus-turnpad toggle`). The inactivity time of the
+  *Behaviour* page switches the dial off like everywhere else.
 - **Wheel:** down turns the dial clockwise, up counterclockwise, one notch is
   one step (one sector of the menu, one item of a list, one step of the
   selected function).
@@ -100,8 +104,7 @@ the clicks stand still and the wheel does not scroll the window.
   dial is switched on and after you enter or leave a function or a list. The
   wheel keeps working.
 - **Which mouse:** by default the first input device that has the toggle key
-  and a wheel. To pick one, enter a part of its name (`grep -A1 Name
-  /proc/bus/input/devices`), e.g. `G604`. A mouse that is not plugged in
+  and a wheel. To use another, choose it in the *Mouse* list. A mouse that is not plugged in
   yet (a wireless receiver) is looked for every 2 seconds.
 
 Nothing is sent to a touchpad and calibration is not available. If Touchpad
@@ -121,7 +124,7 @@ Enable it on the *SpaceMouse* page of the settings app (a switch, the device
 status, the buttons with their press and hold actions, per-application
 overrides, and the cap's axes) or in `~/.config/asus-turnpad/config.json`
 (`"spacemouse": {"enabled": true}`), then restart the driver. With a touchpad
-mode on the computer (a DialPad, or Touchpad mode) SpaceMouse mode is not supported yet and is ignored with a warning. The
+mode on the computer (a DialPad, or Touchpad mode) SpaceMouse mode is not supported yet and is ignored; the settings app and the log say so. The
 driver takes any touchpad named like an ASUS one (`ASUE`, `ELAN`, `ASUP`,
 `ASUF`, `ASCE`, `ASCF`, `ASCP` with `Touchpad`) for a DialPad, so on such a
 laptop (an ELAN touchpad included) SpaceMouse mode is ignored too, even if the
@@ -175,7 +178,8 @@ combined.
   for other programs until the cap moves again, so switch the dial on with the
   cap at rest. The old value is also saved in
   `~/.config/asus-turnpad/spacenav-restore.json` and restored at the next
-  start if the driver was killed. Another program can do the same for a while
+  start if the driver was killed; if spacenavd was started again in the
+  meantime, it keeps its own settings and the saved ones are dropped. Another program can do the same for a while
   with the D-Bus command `Control` `mute:MS` (at most 5 s, renewed by the
   sender; it works with `mute_others` off too). `hide_buttons` (off by
   default) can additionally hide the buttons Turnpad binds (in the focused

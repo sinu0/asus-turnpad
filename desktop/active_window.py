@@ -50,7 +50,7 @@ class Context:
     # Returns the driver's current Xlib display (it is reopened when the
     # keyboard layout changes), or None.
     x11_display: Callable[[], Any] = lambda: None
-    qdbus: str | None = field(default_factory=lambda: shutil.which("qdbus") or shutil.which("qdbus6"))
+    qdbus: str | None = field(default_factory=lambda: shutil.which("qdbus") or shutil.which("qdbus6") or shutil.which("qdbus-qt6"))
 
 
 @dataclass

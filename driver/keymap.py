@@ -13,7 +13,7 @@ from libevdev import Device, EV_KEY, device
 
 import xkb
 from config.identity import SLUG
-from desktop import keyboard_layout
+from desktop import keyboard_layout, kwin_script
 from keyboards import input_devices_text, keyboard_nodes
 from driver import characters, virtual_device
 from driver.state import state
@@ -149,8 +149,8 @@ def mod_name_to_specific_keysym_name(mod_name):
             key_layouts_count = keymap.num_layouts_for_key(keycode)
             for layout in range(key_layouts_count):
 
-                if state.gnome_current_layout_index is not None:
-                    layout_is_active = state.gnome_current_layout_index % key_layouts_count == layout
+                if state.layout_index is not None:
+                    layout_is_active = state.layout_index % key_layouts_count == layout
                 else:
                     layout_is_active = state.keyboard_state.layout_index_is_active(layout, xkb.StateComponent.XKB_STATE_LAYOUT_EFFECTIVE)
 
@@ -341,8 +341,8 @@ def load_evdev_key_for_wayland(char, keyboard_state):
                         key = EV_KEY.codes[int(keycode - 8)]
 
 
-                    if state.gnome_current_layout_index is not None:
-                        layout_is_active = state.gnome_current_layout_index % key_layouts_count == layout
+                    if state.layout_index is not None:
+                        layout_is_active = state.layout_index % key_layouts_count == layout
                     else:
                         layout_is_active = keyboard_state.layout_index_is_active(layout, xkb.StateComponent.XKB_STATE_LAYOUT_EFFECTIVE)
 
@@ -366,7 +366,7 @@ def wl_load_keymap_state():
 
     for char in get_keysym_name_associated_to_evdev_key_reflecting_current_layout().copy():
         load_evdev_key_for_wayland(char, state.keyboard_state)
-    use_characters(characters.table_from_keymap(state.keyboard_state.get_keymap(), state.gnome_current_layout_index or 0))
+    use_characters(characters.table_from_keymap(state.keyboard_state.get_keymap(), state.layout_index or 0))
 
     # one or more changed to something not enabled yet to send using udev device? -> udev device has to be re-created
     # (at the start there is none yet)
@@ -537,10 +537,8 @@ def load_keymap_listener_x11():
         event = state.display.next_event()
         if event.type == Xlib.X.MappingNotify and event.count > 0 and event.request == Xlib.X.MappingKeyboard:
 
-          if state.listening_touchpad_events_started or not state.keymap_loaded:
-            state.display.refresh_keyboard_mapping(event)
-            load_evdev_keys_for_x11()
-            #raise Xlib.error.ConnectionClosedError("fd") # testing purpose only
+          state.display.refresh_keyboard_mapping(event)
+          load_evdev_keys_for_x11()
     except Exception:
       if state.stop_threads:
         return
@@ -548,9 +546,20 @@ def load_keymap_listener_x11():
       os.kill(os.getpid(), signal.SIGUSR1)
 
 
-def follow_gnome_layout():
-    """GNOME switches layouts without a new keymap: its settings tell the one in use."""
-    keyboard_layout.follow_gnome_sources(take_gnome_layout)
+def follow_layout():
+    """Desktops switch layouts without a new keymap, and Wayland tells only the
+    focused window: GNOME's settings or KWin tell the one in use. Elsewhere the first counts."""
+    if state.xdg_session_type == "wayland" and kwin_script.is_kde():
+        keyboard_layout.follow_kwin(use_layout)
+    else:
+        keyboard_layout.follow_gnome_sources(take_gnome_layout)
+
+
+def use_layout(index):
+    """Shortcuts from now on press the keys of this layout of the Wayland keymap."""
+    if index != state.layout_index and state.keyboard_state and not state.stop_threads:
+        state.layout_index = index
+        wl_load_keymap_state()
 
 
 def take_gnome_layout(sources, mru_sources, current):
@@ -572,9 +581,8 @@ def take_gnome_layout(sources, mru_sources, current):
     state.gnome_sources = sources
     if sources_changed and state.keymap_from_names:
         load_keymap_from_rule_names()
-    if used is not None and sources.index(used) != state.gnome_current_layout_index and state.keyboard_state:
-        state.gnome_current_layout_index = sources.index(used)
-        wl_load_keymap_state()
+    if used is not None:
+        use_layout(sources.index(used))
 
 
 def xkb_layout(source):

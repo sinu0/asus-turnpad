@@ -8,7 +8,7 @@ It was written and tested with a SpacePilot Pro (USB `046d:c629`), spacenavd 1.3
 
 - **`spacenavd` 1.3 or newer, running.** AUR `spacenavd` on Arch, a package of the same name on most other distributions. Check with `systemctl status spacenavd`. Turnpad finds its socket by itself (see [Troubleshooting](#troubleshooting)).
 - **Turnpad's driver running** as a user service, as for every mode.
-- **No DialPad or Touchpad mode on the same computer.** SpaceMouse mode runs alone or together with Mouse-only mode. With a DialPad (the driver takes any ASUS-named touchpad, ELAN ones included, for one) or Touchpad mode it is ignored with a warning in the log.
+- **No DialPad or Touchpad mode on the same computer.** SpaceMouse mode runs alone or together with Mouse-only mode. With a DialPad (the driver takes any ASUS-named touchpad, ELAN ones included, for one) or Touchpad mode it is ignored; the *SpaceMouse* and *Driver* pages of the settings app and the log say so.
 - **`pyusb`, optional**, only for the SpacePilot Pro's screen (`python-pyusb` on Arch, `python3-usb` on Debian and Ubuntu, `python3-pyusb` on Fedora and openSUSE). See [INSTALL.md](INSTALL.md#the-screen-of-a-spacepilot-pro).
 
 Open the settings app (**Turnpad**). On the first start the setup assistant offers SpaceMouse mode when it finds `spacenavd`'s socket or a SpaceMouse on USB; later, Driver → *Set up…* does it again. Or open the *SpaceMouse* page and switch the mode on. The driver restarts when the mode changes. The *SpaceMouse* page is hidden while there is no device, no `spacenavd` and the mode is off; Driver → *Show all pages* shows it anyway.
@@ -79,7 +79,7 @@ A profile can bind buttons itself. Its entry for a button replaces the global bi
 - **`mute_others`** (on): while the dial is on, Turnpad sets `spacenavd`'s sensitivity to 0 so a CAD program stands still when you steer the dial, and gives it back when the dial is off. A motion that was already running at that moment may continue until the cap moves again, so switch the dial on with the cap at rest.
 - **`hide_buttons`** (off, experimental): the buttons Turnpad binds in the focused application's profile (and its layers) are hidden from other programs; buttons set to `none` pass through. It follows the focus and gives the buttons back when you switch. A button held down at that moment changes when it is let go. Turn it on when a button of the dial, such as Menu, is also bound in the 3D program.
 
-Both put things back on exit and, if the driver was killed, at the next start, from `~/.config/asus-turnpad/spacenav-restore.json`.
+Both put things back on exit and, if the driver was killed, at the next start, from `~/.config/asus-turnpad/spacenav-restore.json`. After a restart of spacenavd nothing is put back: it starts with its own settings.
 
 ## Layers
 
@@ -142,8 +142,8 @@ Applications can tell the driver what commands they have and what the user is do
 
 The **Blender add-on** (`integrations/blender/turnpad`, Blender 4.2 or newer) gives Blender a curated list of commands (view, selection, modes, pie menus; no code and no operator names cross the socket) and reports the mode (Object, Edit Mesh, Sculpt, …) and, in Edit Mesh, the select mode.
 
-- **Install** from the settings app: *SpaceMouse* page › *Blender* › *Install the Blender add-on*. It builds the extension with `blender --command extension build` and installs it with `blender --command extension install-file`. Without Blender on the path, or when a command fails, it writes the zip and shows the manual steps (Edit › Preferences › Get Extensions › Install from Disk). Then enable *Turnpad* in Blender.
-- **Use**: the *App command* action of a SpaceMouse button picks a command from the add-on's list, grouped by category, with Blender's default keys as the fallback (macro steps of type `app` in a profile file do the same). With Blender closed or not linked the keys are pressed instead.
+- **Install** from the settings app: *SpaceMouse* page › *Blender* › *Install the Blender add-on*. It builds the extension with `blender --command extension build` and installs it with `blender --command extension install-file`. Without Blender on the path, or when a command fails, it writes the zip and shows the manual steps (Edit › Preferences › Get Extensions › Install from Disk). Then enable *Turnpad* in Blender. A Blender from Flathub needs [one more step](INSTALL.md#spacemouse-mode). Install the add-on again after an update of Turnpad to get its newest version.
+- **Use**: the *App command* action of a SpaceMouse button picks a command from the add-on's list, grouped by category, with Blender's default keys as the fallback (macro steps of type `app` in a profile file do the same). With Blender closed or not linked the keys are pressed instead. Commands act on the view under the pointer, as Blender's own shortcuts do, or on the largest one when the pointer is elsewhere; each change is one undo step. With Blender open more than once Turnpad cannot tell which one has the focus: the fallback keys are pressed instead, and a command without keys is skipped.
 - **Modes**: the mode becomes a condition of a [context](#contexts), so the dial menu and the buttons follow what you are doing in Blender.
 
 ### Blender 5.2 notes
@@ -178,15 +178,17 @@ When you focus an application that has no profile but has a pack, a notification
 
 ## Scripting
 
-Another program can steer the dial through the driver's D-Bus method `Control` (for example `button:12`, `function:2`, `rotate:1`, `select`, `back`, `dial-on`, `mute:2000`); `DriverState` is a signal with the current profile, layer, motion and more. Both are described in [AGENTS.md](AGENTS.md#d-bus-contract).
+Another program can steer the dial through the driver's D-Bus method `Control` (for example `button:12`, `function:2`, `rotate:1`, `select`, `back`, `dial-on`, `mute:2000`); `DriverState` is a signal with the current profile, layer, motion and more. Both are described in [driver/README.md](driver/README.md#d-bus-contract).
 
 ## Troubleshooting
 
 - **No SpaceMouse found**: the page shows the device and the socket. Turnpad looks for `spacenavd`'s socket in `$SPNAV_SOCKET`, `socket =` in `/etc/spnavrc`, `$XDG_RUNTIME_DIR/spnav.sock` and `/var/run/spnav.sock`; set `spacemouse.socket` in `config.json` to use another. Check that `spacenavd` runs and sees the device (`spnav_ex` or `spacenavd -d`).
+- **Connected to spacenavd, but it names no SpaceMouse**: spacenavd runs and no device is plugged in, or it is a very old spacenavd that cannot tell the name.
+- **The buttons do nothing**: while the screen is locked or another user's session is in front, the dial stays off and the buttons do nothing.
 - **Nothing happens when the dial is on, or tilt is wrong**: the axis defaults are measured on a SpacePilot Pro. Another model may need other `tilt_axes`, `twist_axis` or `*_invert` values in the `spacemouse` section of `config.json`.
 - **The mode does not start**: a DialPad, an ELAN or ASUS-named touchpad or Touchpad mode on the same computer makes the driver ignore it (see the log: `journalctl --user -u asus-turnpad.service`). After changing the mode the driver needs a restart; the settings app does it.
 - **Other programs stay still or buttons stopped working after a crash**: the driver may have left `spacenavd` muted (sensitivity 0), with changed motion or with remapped buttons (index 63). The next driver start gives everything back from `~/.config/asus-turnpad/spacenav-restore.json`, even with the mode off. Restarting the driver (`systemctl --user restart asus-turnpad.service`) is enough. Also do not save `spacenavd`'s configuration in `spnavcfg` while the dial is on.
-- **The screen stays dark**: check `systemctl --user status asus-turnpad-screen.service` and `journalctl --user -u asus-turnpad-screen.service`. The service stops quietly (exit 3) when `pyusb` is missing, no screen is found or the screen is switched off in the settings; the *Screen* page shows which. The udev rule that starts it and gives your session access to the device (`uaccess`) comes with the installer and the packages; after installing it, unplug and plug the device back in or log in again.
+- **The screen stays dark**: check `systemctl --user status asus-turnpad-screen.service` and `journalctl --user -u asus-turnpad-screen.service`. The service stops quietly (exit 3) when `pyusb` is missing, no screen is found or the screen is switched off in the settings; the *Screen* page shows which. While the screen is plugged in but cannot be opened, the service ends with status 1 and systemd starts it again every 2 s (at most 20 times in 5 minutes). The udev rule that starts it and gives your session access to the device (`uaccess`) comes with the installer and the packages; after installing it, unplug and plug the device back in or log in again.
 - **Settings in `config.json`**: the `spacemouse` and `screen` sections hold everything the page shows, `buttons` and `layers` the maps. Export all settings (Driver page) moves the portable parts, such as buttons, layers, motion and hold time, to another computer; the device, socket and raw axes stay on each machine.
 
-See also [PORTING.md](PORTING.md#spacemouse-mode-a-3dconnexion-spacemouse) for the settings and protocol details, and [GALLERY.md](GALLERY.md) for pictures.
+See also [PORTING.md](PORTING.md#spacemouse-mode-a-3dconnexion-spacemouse) for the settings, [driver/spacemouse.md](driver/spacemouse.md) for the protocol, and [GALLERY.md](GALLERY.md) for pictures.

@@ -16,7 +16,7 @@ from spacenav_client import RestoreFile
 
 log = logging.getLogger(SLUG)
 
-# What must survive a reboot. Not the config dir: every write there reloads the settings.
+# Survives a reboot, as the desktop's setting does.
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), SLUG)
 # After a failure; one hiccup must not end the switching for the whole session.
 RETRY_SECONDS = 10

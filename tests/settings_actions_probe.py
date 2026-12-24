@@ -13,6 +13,7 @@ import copy
 import inspect
 import json
 import sys
+import time
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,12 +41,10 @@ from config_app.function_library import FunctionLibrary  # noqa: E402
 from config_app.spacemouse_button_dialog import SpaceMouseButtonDialog  # noqa: E402
 from config_app.step_dialog import ACTION_TYPES, StepDialog  # noqa: E402
 
-# Between two steps: long enough for idle callbacks and a layout.
-TICK_MS = 30
-# Ticks until a dialog is up: Libadwaita 1.5 does not close it before.
-OPENING = 3
-# Ticks until a closed dialog is gone.
-CLOSING = 4
+# Between two steps. Idle callbacks run before the next one; what needs a frame is waited for.
+TICK_MS = 10
+# A slow computer gets this long; the check then says what is missing.
+PATIENCE_SECONDS = 5
 KEY = "KEY_LEFTCTRL"
 
 
@@ -56,6 +55,32 @@ def find(widget, kind, text):
             if getattr(found, name, lambda: None)() == text:
                 return found
     raise LookupError(f"no {kind.__name__} “{text}”")
+
+
+def until(ready):
+    end = time.monotonic() + PATIENCE_SECONDS
+    while not ready() and time.monotonic() < end:
+        yield
+
+
+def settled():
+    """Time for GTK to lay the rows out and scroll to the focus."""
+    for _tick in range(6):
+        yield
+
+
+def opened(dialog):
+    """Libadwaita 1.5 does not close a dialog before it is up, which is when it gives out
+    the focus. A question has the focus at once."""
+    yield from until(dialog.get_focus)
+    if isinstance(dialog, Adw.AlertDialog):
+        yield from settled()
+
+
+def close(dialog):
+    yield from opened(dialog)
+    dialog.force_close()
+    yield from until(lambda: dialog.get_parent() is None)
 
 
 class Checks:
@@ -79,8 +104,7 @@ class Checks:
     @staticmethod
     def show(editor):
         editor.present()
-        for _tick in range(OPENING):
-            yield
+        yield from opened(editor.dialog)
 
     def undo(self):
         self.toasts[-1][1]()
@@ -212,9 +236,9 @@ class Checks:
         yield from self.show(editor)
         find(find(editor.page, Adw.ActionRow, "One"), Gtk.Button, "Remove function").emit("clicked")
         assert group.items == items[1:], group.items
-        editor.dialog.force_close()
-        for _tick in range(CLOSING):
-            yield
+        yield from close(editor.dialog)
+        yield
+        assert not hasattr(editor, "dialog"), "the closed editor still holds its widgets"
         self.undo()
         assert group.items == items, group.items
 
@@ -222,9 +246,9 @@ class Checks:
         self.use()
         library = FunctionLibrary(self.app, self.profile)
         yield from self.show(library)
+        library_dialog = library.dialog
         find(library.page, Adw.ActionRow, "Blank function").emit("activated")
-        yield
-        yield
+        yield from until(lambda: self.app._window.get_visible_dialog() not in (None, library_dialog))
         dialog = self.app._window.get_visible_dialog()
         assert dialog is not None and dialog.get_title() == "Custom", dialog
 
@@ -279,18 +303,18 @@ class Checks:
 
     def the_place_is_kept_after_a_change(self):
         self.use(*(Segment(title=f"F{number}") for number in range(12)))
+        window = self.app._window
         self.app._view_stack.set_visible_child_name("actions")
         yield
         scroll = self.app._actions_box.get_ancestor(Gtk.ScrolledWindow).get_vadjustment()
         button = find(find(self.app._actions_box, Adw.ActionRow, "F4"), Gtk.Button, "Move later on the dial")
         button.grab_focus()
-        yield
-        yield
+        yield from settled()
         before = scroll.get_value()
         for _move in range(2):
-            self.app._window.get_focus().emit("clicked")
-            for _tick in range(4):
-                yield
+            window.get_focus().emit("clicked")
+            yield from until(window.get_focus)
+        yield from settled()
         assert self.profile.segments[6].title == "F4", [item.title for item in self.profile.segments]
         assert before > 0 and abs(scroll.get_value() - before) < 120, f"scrolled from {before} to {scroll.get_value()}"
         find(self.app._actions_box, Adw.ActionRow, "F5").grab_focus()
@@ -299,21 +323,38 @@ class Checks:
         yield
         before = scroll.get_value()
         self.app._show_function_editor(self.profile, self.profile.segments[4])
-        for _tick in range(OPENING):
-            yield
-        demo.close_dialogs(self.app)
-        for _tick in range(CLOSING):
-            yield
+        yield from close(window.get_visible_dialog())
+        yield from settled()
         assert abs(scroll.get_value() - before) < 5, f"closing an editor scrolls from {before} to {scroll.get_value()}"
-        focus = self.app._window.get_focus()
+        focus = window.get_focus()
         assert getattr(focus, "item", None) is self.profile.segments[4], f"closing an editor leaves the focus on {focus}"
+
+    def adding_a_function_keeps_the_focus(self):
+        group = Segment(title="Tools", items=[Segment(title="Pen")])
+        self.use(group)
+        window = self.app._window
+        self.app._view_stack.set_visible_child_name("actions")
+        yield
+        editor = FunctionEditor(self.app, self.profile, group)
+        for place, container in (("page", self.app._actions_box), ("group editor", editor.page)):
+            if place == "group editor":
+                yield from self.show(editor)
+            add = find(container, Adw.ButtonContent, "Add function").get_ancestor(Gtk.Button)
+            add.grab_focus()
+            add.emit("clicked")
+            library = window.get_visible_dialog()
+            yield from opened(library)
+            find(library, Adw.ActionRow, "Zoom").emit("activated")
+            yield from until(lambda library=library: library.get_parent() is None)
+            yield from settled()
+            focus = window.get_focus()
+            assert focus is not None and isinstance(focus.get_child(), Adw.ButtonContent), f"{place}: focus on {focus}"
 
     def replaced_rows_are_freed(self):
         self.use(Segment(title="A"))
         look = find(self.app._actions_box, Adw.ExpanderRow, "On-screen dial").weak_ref()
         self.app._changed()
-        yield
-        yield
+        yield from until(lambda: look() is None)
         assert look() is None, "the dial look row of the page before stays in memory"
 
     def closed_editors_are_freed(self):
@@ -330,10 +371,7 @@ class Checks:
             yield from self.show(editor)
             editor.dialog.force_close()
             del editor
-            for _tick in range(2 * CLOSING):
-                yield
-                if dialog() is None:
-                    break
+            yield from until(lambda: dialog() is None)
             assert dialog() is None, f"a closed {kind} stays in memory"
 
     # --- contexts -------------------------------------------------------------------------
@@ -378,8 +416,9 @@ class Checks:
             row.set_selected((number + 1) % 4)
             yield
             if (number + 1) % 4 == 3:
-                assert app._window.get_visible_dialog() is not None, "New layer… asks for no name"
-                demo.close_dialogs(app)
+                dialog = app._window.get_visible_dialog()
+                assert dialog is not None, "New layer… asks for no name"
+                yield from close(dialog)
                 continue
             wanted = [None, *labels][(number + 1) % 4]
             assert app._sm_layer == wanted, f"layer {app._sm_layer} instead of {wanted}"
@@ -412,6 +451,19 @@ class Checks:
         assert stored.press is not None, stored
         app.config.spacemouse.layers = {}
         app._sm_scope = None
+
+    def undo_works_while_the_editor_of_a_key_closes(self):
+        steps = [MacroStep(StepType.DELAY, duration=1.0), MacroStep(StepType.DELAY, duration=2.0)]
+        self.use(spacemouse_buttons={"13": SpaceMouseButton(press=SpaceMouseAction("macro", macro=steps))})
+        self.app._sm_scope = self.profile
+        editor = SpaceMouseButtonDialog(self.app, 13)
+        yield from self.show(editor)
+        find(editor.page, Gtk.Button, "Remove action").emit("clicked")
+        assert len(self.profile.spacemouse_buttons["13"].press.macro) == 1, "nothing was removed"
+        editor.dialog.force_close()
+        self.undo()
+        assert self.profile.spacemouse_buttons["13"].press.macro == steps, self.profile.spacemouse_buttons
+        self.app._sm_scope = None
 
     def an_ignored_spacemouse_is_called_that(self):
         settings, row = self.app.config.spacemouse, self.app._sm_status_row
@@ -467,7 +519,15 @@ class Checks:
         app._apply_calibration(measured, "proartp16")
         app._calibration_keep.emit("clicked")
         assert app.config.geometry.circle_diameter == 999, app.config.geometry
-        app._restore_geometry(geometry, app.config.device_name)
+        app._apply_calibration(measured, "proartp16")
+        saved = copy.deepcopy(app.config)
+        saved.geometry = geometry
+        app._stored.outside_change = lambda: saved
+        app._outside_change_waits()
+        question = app._window.get_visible_dialog()
+        yield from opened(question)
+        question.emit("response", "file")
+        assert app._calibration_start.get_visible(), "the settings of the file count as a measurement to keep"
         yield
 
 
@@ -480,9 +540,8 @@ def run(app, result):
         except Exception as error:
             where = traceback.extract_tb(error.__traceback__)[-1]
             result[name] = f"{type(error).__name__}: {error} (line {where.lineno})"
-        while app._window.get_visible_dialog() is not None:
-            demo.close_dialogs(app)
-            yield
+        while (dialog := app._window.get_visible_dialog()) is not None:
+            yield from close(dialog)
         yield
     app.quit()
 

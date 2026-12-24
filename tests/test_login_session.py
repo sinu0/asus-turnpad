@@ -15,28 +15,30 @@ except ImportError:
     GLib = None
 
 SESSION = "/org/freedesktop/login1/session/_38"
-SESSION_INTERFACE = "org.freedesktop.login1.Session"
 
 
 class FakeLogind:
-    """The connection to a system bus whose logind has one session of the user."""
+    """The connection to a system bus whose logind has one graphical session of the user."""
 
     def __init__(self, **properties):
-        self.properties = {"Active": GLib.Variant("b", True), "LockedHint": GLib.Variant("b", False),
-                           "Display": GLib.Variant("(so)", ("8", SESSION))}
-        self.properties.update({name: GLib.Variant("b", value) for name, value in properties.items()})
-        self.subscribed = None
+        self.sessions = {SESSION: {"Active": True, "LockedHint": False, **properties}}
+        self.display = SESSION
 
-    def call_sync(self, _service, _path, _interface, _method, parameters, *_rest):
-        return GLib.Variant("(v)", (self.properties[parameters.unpack()[1]],))
+    def call_sync(self, _service, path, _interface, _method, parameters, *_rest):
+        name = parameters.unpack()[1]
+        value = GLib.Variant("(so)", ("8", self.display)) if name == "Display" else GLib.Variant("b", self.sessions[path][name])
+        return GLib.Variant("(v)", (value,))
 
     def signal_subscribe(self, _service, _interface, _signal, path, _arg, _flags, callback):
-        self.subscribed = (path, callback)
+        self.path, self.callback = path, callback
 
-    def change(self, interface=SESSION_INTERFACE, **values):
-        path, callback = self.subscribed
-        changed = {name: GLib.Variant("b", value) for name, value in values.items()}
-        callback(self, "", path, "", "PropertiesChanged", GLib.Variant("(sa{sv}as)", (interface, changed, [])))
+    def change(self, path=SESSION, **values):
+        self.sessions.setdefault(path, {}).update(values)
+        self.tell(path)
+
+    def tell(self, path):
+        if self.path in (None, path):
+            self.callback(self, "", path, "", "PropertiesChanged", None)
 
 
 @unittest.skipIf(GLib is None, "PyGObject is not installed")
@@ -49,14 +51,25 @@ class LoginSessionTest(DriverTestCase):
     def test_locking_and_switching_users_are_told_once(self):
         logind = FakeLogind()
         seen = self.follow(logind)
-        self.assertEqual((seen, logind.subscribed[0]), ([], SESSION))
+        self.assertEqual(seen, [])
         logind.change(LockedHint=True)
         logind.change(Active=False)
         logind.change(LockedHint=False)
         self.assertEqual(seen, [True])
         logind.change(Active=True)
         logind.change(IdleHint=True)
-        logind.change(interface="org.example.Other", Active=False)
+        logind.change(path="/another/users/session", Active=False)
+        self.assertEqual(seen, [True, False])
+
+    def test_the_next_login_counts_not_a_session_that_ended_locked(self):
+        logind = FakeLogind(Active=False, LockedHint=True)
+        seen = self.follow(logind)
+        logind.display = "/the/new/session"
+        logind.change(path=logind.display, Active=True, LockedHint=False)
+        self.assertEqual(seen, [True, False])
+        # Logged out: the user has no graphical session.
+        logind.display = "/"
+        logind.tell("/org/freedesktop/login1/user/_1000")
         self.assertEqual(seen, [True, False])
 
     def test_a_session_left_before_the_start_is_told_at_once(self):

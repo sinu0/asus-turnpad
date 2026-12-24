@@ -5,7 +5,7 @@ import copy
 import itertools
 import json
 
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
 from config.presets import pack_for_app, profile_for_app, variant_summary
 from config.profile_share import ProfileTextError, profile_data, profile_json, profiles_from_text
@@ -241,7 +241,6 @@ class ProfilesPage:
         listbox.add_css_class("boxed-list")
         nothing = Gtk.Label(label="No application found", margin_top=24, margin_bottom=24)
         nothing.add_css_class("dim-label")
-        listbox.set_placeholder(nothing)
         scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
         scroll.set_child(listbox)
@@ -259,6 +258,7 @@ class ProfilesPage:
 
         def rebuild():
             _clear_children(listbox)
+            listbox.set_placeholder(nothing)  # cleared with the rows
             query = search.get_text().strip().lower()
             for app in apps:
                 if query and query not in app.get_display_name().lower() and query not in app.get_id().lower():
@@ -399,8 +399,10 @@ class ProfilesPage:
             command for command in shell_commands(profiles, spacemouse_buttons, spacemouse_layers)
             if command not in known_commands
         ]
-        parts = [body, pl.KEYS_NOTE] + ([pl.commands_text(commands)] if commands else [])
-        alert = Adw.AlertDialog(heading=heading, body="\n\n".join(parts))
+        listing = f"{body}\n\n{pl.commands_text(commands)}" if commands else body
+        # The dialog centres its own text, which makes lists hard to read.
+        details = Gtk.Label(label=listing, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
+        alert = Adw.AlertDialog(heading=heading, body=pl.KEYS_NOTE, extra_child=details)
         alert.add_response("cancel", "Cancel")
         for response, label in responses.items():
             alert.add_response(response, label)

@@ -269,12 +269,3 @@ def scope_alive(config, scope) -> bool:
     if isinstance(scope, ContextScope):
         return scope.parent in config.profiles and scope.context in scope.parent.contexts
     return scope in config.profiles
-
-
-def button_maps(config) -> list[dict]:
-    """The buttons maps of every profile and context (the page sizes its list by them)."""
-    maps = []
-    for profile in config.profiles:
-        maps.append(profile.spacemouse_buttons)
-        maps.extend(context.spacemouse_buttons for context in profile.contexts)
-    return maps

@@ -14,7 +14,7 @@
 #                           rules and module lists under the old names; the
 #                           old Python environment and services that ran it;
 #                           the legacy window's service on Wayland; the group
-#                           dialpad. Changed layouts are copied first.
+#                           dialpad. The old layouts are copied first.
 
 source install_paths.sh
 
@@ -60,7 +60,6 @@ remove_legacy_venv() {
 keep_legacy_layouts() {
     local old="$LEGACY_INSTALL_DIR_PATH/layouts" kept="$CONFIG_FILE_DIR_PATH/old-layouts"
     [ -d "$old" ] || return 0
-    diff -rq -x __pycache__ layouts "$old" >/dev/null 2>&1 && return 0
     mkdir -p "$kept" && cp -R "$old/." "$kept/" || return 1
     echo "Copied the layouts of asus-dialpad-driver to $kept (Turnpad does not read them)"
 }

@@ -36,7 +36,7 @@ def lookup(xkb_module, layout, layout_index=None):
     compiled = xkb_module.Context(no_environment_names=True).keymap_new_from_names(layout=layout).state_new()
 
     def find(name):
-        set_state(keyboard_state=compiled, gnome_current_layout_index=layout_index)
+        set_state(keyboard_state=compiled, layout_index=layout_index)
         # EV_KEY.codes[code] is the code itself here
         with mock.patch.multiple(keymap, xkb=xkb_module, EV_KEY=SimpleNamespace(codes=range(1024)),
                                  set_evdev_key_for_char=lambda char, key: None), \

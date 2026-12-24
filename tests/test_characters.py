@@ -41,7 +41,7 @@ class CharacterTest(DriverTestCase):
 
     def use(self, layout, active=0):
         compiled = xkb.Context(no_environment_names=True).keymap_new_from_names(layout=layout)
-        set_state(keyboard_state=compiled.state_new(), gnome_current_layout_index=active)
+        set_state(keyboard_state=compiled.state_new(), layout_index=active)
         keymap.wl_load_keymap_state()
 
     def pressed(self, *names):

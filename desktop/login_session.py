@@ -45,21 +45,20 @@ class LoginSession:
     def __init__(self, on_change: Callable[[bool], None], connection_factory=system_connection):
         self.away = False
         self._on_change = on_change
-        self._values: dict[str, Any] = {"Active": True, "LockedHint": False}
-        # A change that arrives during the first reading applies after it.
+        # Changes arrive on another thread, also during the first look.
         self._lock = threading.Lock()
         try:
             from gi.repository import Gio
 
             self._bus = connection_factory()
-            path = self._get(USER_PATH, USER_INTERFACE, "Display")[1]
-            with self._lock:
-                self._bus.signal_subscribe(
-                    SERVICE, PROPERTIES, "PropertiesChanged", path, None, Gio.DBusSignalFlags.NONE, self._changed,
-                )
-                self._apply({name: self._get(path, SESSION_INTERFACE, name) for name in self._values})
+            # Of every object of logind: after the next login the user's session is another one.
+            self._bus.signal_subscribe(
+                SERVICE, PROPERTIES, "PropertiesChanged", None, None, Gio.DBusSignalFlags.NONE, lambda *_signal: self._look(),
+            )
         except Exception as error:
             log.info("The lock screen and other users' sessions are not followed: %s", error)
+            return
+        self._look()
 
     def _get(self, path: str, interface: str, name: str) -> Any:
         from gi.repository import Gio, GLib
@@ -69,15 +68,14 @@ class LoginSession:
             GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, TIMEOUT_MS, None,
         ).unpack()[0]
 
-    def _changed(self, _connection, _sender, _path, _interface, _signal, parameters):
-        interface, changed, _invalidated = parameters.unpack()
-        if interface == SESSION_INTERFACE:
-            with self._lock:
-                self._apply({name: value for name, value in changed.items() if name in self._values})
-
-    def _apply(self, values: dict[str, Any]) -> None:
-        self._values.update(values)
-        away = bool(self._values["LockedHint"] or not self._values["Active"])
-        if away != self.away:
-            self.away = away
-            self._on_change(away)
+    def _look(self) -> None:
+        with self._lock:
+            try:
+                session = self._get(USER_PATH, USER_INTERFACE, "Display")[1]
+                away = self._get(session, SESSION_INTERFACE, "LockedHint") or not self._get(session, SESSION_INTERFACE, "Active")
+            except Exception as error:
+                log.debug("logind tells no session of the user: %s", error)
+                away = False
+            if away != self.away:
+                self.away = away
+                self._on_change(away)

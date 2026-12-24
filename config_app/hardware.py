@@ -11,22 +11,20 @@ of the Driver page build on it. Also here: the app-only preferences file.
 import copy
 import json
 import os
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import physical_dial
 from config.labels import EVDEV_CODE_NAMES, format_keys
 from config.schema import CONFIG_DIR
+from keyboards import LONG_BITS, has_bit, own_device, parse_input_devices
 from layout_detect import TABLE, choose_layout, is_touchpad, touchpad_ids
-from mouse_dial import LONG_BITS, REL_WHEEL, REL_X, REL_Y, find_mouse, has_bit, same_device
+from mouse_dial import REL_WHEEL, REL_X, REL_Y, find_mouse, same_device
 from spacemouse_devices import screens_present, spacemice_present
 from spacenav_client import socket_candidates
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-# The driver's own virtual devices are named "... DialPad"; never offered as a mouse.
-OWN_DEVICE_WORDS = ("DialPad", "Turnpad")
 # Touchpad names the driver takes for a DialPad (dialpad.py): the prefixes of
 # ASUS's (and ELAN's) touchpads; the two product ids are other devices.
 DIALPAD_PREFIXES = ("ASUE", "ELAN", "ASUP", "ASUF", "ASCE", "ASCF", "ASCP")
@@ -37,49 +35,6 @@ MAIN_MODES = (MODE_DIALPAD, MODE_TOUCHPAD, MODE_MOUSE)
 # What else can open the dial: a SpaceMouse beside the main mode, and the knob
 # of the StudioBook, which DialPad mode uses when it is there.
 MODE_SPACEMOUSE, MODE_KNOB = "spacemouse", "knob"
-
-
-# --- /proc/bus/input/devices -----------------------------------------------------------
-
-@dataclass(frozen=True)
-class InputDevice:
-    name: str
-    node: str
-    vendor: str = ""
-    product: str = ""
-    key_mask: str = ""
-    rel_mask: str = ""
-    phys: str = ""
-
-
-def parse_input_devices(text):
-    """The devices of /proc/bus/input/devices that have an event node."""
-    devices = []
-    for block in re.split(r"\n\s*\n", text or ""):
-        name = vendor = product = phys = handlers = key_mask = rel_mask = ""
-        for line in block.splitlines():
-            if line.startswith("N: Name="):
-                name = line.split("=", 1)[1].strip().strip('"')
-            elif line.startswith("I: "):
-                found = re.search(r"Vendor=([0-9a-fA-F]+) Product=([0-9a-fA-F]+)", line)
-                if found:
-                    vendor, product = found.group(1).lower(), found.group(2).lower()
-            elif line.startswith("P: Phys="):
-                phys = line.split("=", 1)[1].strip()
-            elif line.startswith("H: Handlers="):
-                handlers = line.split("=", 1)[1]
-            elif line.startswith("B: KEY="):
-                key_mask = line.split("=", 1)[1]
-            elif line.startswith("B: REL="):
-                rel_mask = line.split("=", 1)[1]
-        node = re.search(r"\bevent\d+\b", handlers)
-        if node and name:
-            devices.append(InputDevice(name, node.group(0), vendor, product, key_mask, rel_mask, phys))
-    return devices
-
-
-def _own_device(name):
-    return any(word in name for word in OWN_DEVICE_WORDS)
 
 
 # --- Mice ---------------------------------------------------------------------------------
@@ -101,7 +56,7 @@ def list_mice(text, word_bits=LONG_BITS):
     X and Y plus REL_WHEEL. Same names are one entry; the driver's own virtual
     devices are left out."""
     found = {}
-    devices = [device for device in parse_input_devices(text) if not _own_device(device.name)]
+    devices = [device for device in parse_input_devices(text) if not own_device(device.name)]
     for device in devices:
         if not all(has_bit(device.rel_mask, bit, word_bits) for bit in (REL_X, REL_Y, REL_WHEEL)):
             continue
@@ -122,7 +77,7 @@ def mouse_choices(mice, stored):
     ``mouse.device``; it selects the first mouse it is part of the name of, and
     one that matches none stays selectable as "<value> (not connected)".
     """
-    labels = ["Automatic (first mouse with this key and a wheel)"]
+    labels = ["Automatic"]
     values = [""]
     for mouse in mice:
         labels.append(mouse.label)
@@ -300,7 +255,7 @@ def dialpad_touchpad(devices):
             device.name.startswith(DIALPAD_PREFIXES)
             and "Touchpad" in device.name
             and not any(word in device.name for word in DIALPAD_EXCLUDED)
-            and not _own_device(device.name)
+            and not own_device(device.name)
         ):
             return device.name
     return ""
@@ -375,7 +330,7 @@ def detect(
         # The touchpad of a game controller ("DualSense Wireless Controller Touchpad").
         if "wireless controller" in device.name.lower():
             continue
-        if is_touchpad(device.name) and not _own_device(device.name) and device.name != dialpad:
+        if is_touchpad(device.name) and not own_device(device.name) and device.name != dialpad:
             if device.name not in touchpads:
                 touchpads.append(device.name)
 

@@ -114,9 +114,6 @@ if ask "Do you want install systemctl service(s)?" y; then
        { [[ ":$XDG_CURRENT_DESKTOP:" == *:KDE:* ]] || [[ "$DESKTOP_SESSION" == plasma* ]]; }; then
         SESSION_KIND=plasma-wayland
     fi
-    if [ "$XDG_SESSION_TYPE" != "x11" ]; then
-        echo "Unfortunatelly you will not be able use feature: Disabling Touchpad (e.g. Fn+special key) disables DialPad aswell, at this moment is supported only X11"
-    fi
 
     mkdir -p "$SERVICE_INSTALL_DIR_PATH"
     install_unit "$SLUG.$SESSION_KIND.service" "$DRIVER_SERVICE" || { echo "Something went wrong when placing $DRIVER_SERVICE"; exit 1; }

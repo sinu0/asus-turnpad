@@ -245,7 +245,7 @@ class InstallHelpersTest(unittest.TestCase):
         # swaymsg finds sway through SWAYSOCK.
         command = (r"systemctl --user set-environment XDG_SESSION_TYPE=wayland && systemctl --user import-environment WAYLAND_DISPLAY%s"
                    r" && systemctl --user restart asus-turnpad asus-turnpad-overlay")
-        for path, variables in (("INSTALL.md", "( SWAYSOCK)?"), ("install_layer_shell_overlay.sh", " SWAYSOCK"),
+        for path, variables in (("INSTALL.md", " SWAYSOCK"), ("install_layer_shell_overlay.sh", " SWAYSOCK"),
                                 ("packaging/asus-turnpad-setup", " SWAYSOCK")):
             with self.subTest(path=path):
                 self.assertRegex((ROOT / path).read_text(), command % variables)
@@ -504,6 +504,10 @@ class DistributionPackagesTest(unittest.TestCase):
             for group in names:
                 with self.subTest(manager=manager, group=group):
                     self.assertIn((manager, group), groups)
+
+    def test_the_legacy_window_gets_qt_svg(self):
+        # Arch only suggests it with pyside6, and dialpad_ui.py imports QtSvg.
+        self.assertIn("qt6-svg", package_groups()[("pacman", "ui")])
 
     def test_the_program_behind_the_brightness_value_is_recommended(self):
         groups = package_groups()

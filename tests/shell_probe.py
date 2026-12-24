@@ -73,8 +73,8 @@ class Probe:
     def run(self):
         for step in (
             self.driver_banner, self.sidebar, self.menu, self.toasts, self.style_rows, self.skin_gallery,
-            self.skin_editor, self.pasted_picture, self.unwritable_skins, self.profile_import, self.default_profiles,
-            self.settings_import, self.assistant, self.behaviour, self.restarts, self.outside_changes,
+            self.skin_editor, self.pasted_picture, self.unwritable_skins, self.profile_import, self.app_picker,
+            self.default_profiles, self.settings_import, self.assistant, self.behaviour, self.restarts, self.outside_changes,
         ):
             try:
                 yield from step()
@@ -100,10 +100,8 @@ class Probe:
         Gio.bus_unown_name(owner)
         yield from ticks(GRACE_MS + 300)
         self.check(banner.get_revealed(), "no banner after the driver went away")
-        asked = []
-        self.app._driver_watch.banner.emit("button-clicked")
-        asked.extend(self.spawned)
-        self.check(len(asked) == 1 and "restart" in asked[0][2], "the banner's button does not start the driver")
+        banner.emit("button-clicked")
+        self.check(len(self.spawned) == 1 and "restart" in self.spawned[0][2], "the banner's button does not start the driver")
 
     def sidebar(self):
         window, split = self.app._window, self.app._window._split
@@ -187,6 +185,10 @@ class Probe:
         self.check(self.dialog is None, "Save asks whether to discard the changes")
         self.check([path.name for path in SKINS_DIR.glob("*.json")] == ["mine.json"], "Save stores no skin")
         self.check(self.app.config.overlay.skin == "mine", "the saved skin is not used")
+        closed = dialog.weak_ref()
+        del dialog
+        yield from ticks(600)
+        self.check(closed() is None, "a closed skin editor stays in memory")
 
     def pasted_picture(self):
         SKINS_DIR.mkdir(parents=True, exist_ok=True)
@@ -195,13 +197,14 @@ class Probe:
         editor = skin_editor.SkinEditor(self.app, None, self.app._new_skin_draft("glass"))
         editor.present()
         yield
+        dialog = self.dialog
         chosen = SimpleNamespace(open_finish=lambda _result: Gio.File.new_for_path(str(source)))
         editor._on_picture_chosen(chosen, None)
         text = json.dumps(editor._snapshot())
         self.check((SKINS_DIR / "photo.png").exists(), "the picture is not imported")
         editor._on_pasted(SimpleNamespace(read_text_finish=lambda _result: text), None)
         yield
-        self.check(self.dialog not in (None, editor.dialog), "the pasted skin opens no editor")
+        self.check(self.dialog not in (None, dialog), "the pasted skin opens no editor")
         self.check((SKINS_DIR / "photo.png").exists(), "pasting a skin deletes its picture")
         self.dialog.close()
         yield
@@ -229,13 +232,19 @@ class Probe:
         krita = schema.Profile(name="Other Krita", app_id="org.kde.krita.desktop", segments=[schema.Segment(title="Size")])
         self.app._offer_profiles([mine, krita])
         yield
-        body = self.dialog.get_body()
-        self.check("replaces your “Krita”" in body and "presses keys" in body, f"the import does not say what it does: {body}")
+        text = f"{self.dialog.get_body()}\n{self.dialog.get_extra_child().get_label()}"
+        self.check("replaces your “Krita”" in text and "presses keys" in text, f"the import does not say what it does: {text}")
         self.check(config.profiles == before, "the import does not wait for the answer")
         self.answer("default")
         self.check(config.profiles[0] is mine and krita in config.profiles, "the import does not add the profiles")
         self.undo()
         self.check([id(item) for item in config.profiles] == [id(item) for item in before], "Undo keeps the import")
+
+    def app_picker(self):
+        self.app._show_app_picker("no such application")
+        yield
+        shown = [label_of(label) for label in demo._descendants(self.dialog, Gtk.Label) if label.get_mapped()]
+        self.check("No application found" in shown, "an empty list of applications says nothing")
 
     def default_profiles(self):
         config = self.app.config
@@ -328,13 +337,14 @@ class Probe:
         write("From outside")
         yield from ticks(700)
         self.check(self.app.config.profiles[0].name == "From outside", "a change of config.json is not shown")
-        for response, expected in (("window", "Mine"), ("file", "Theirs")):
+        for response, expected in (("window", "Mine"), ("file", "Newest")):
             self.app.config.profiles[0].name = "Mine"
             self.app._schedule_save()
             write("Theirs")
             self.app._save_config()
             yield
             self.check(json.loads(schema.CONFIG_FILE.read_text())["profiles"][0]["name"] == "Theirs", "nobody was asked")
+            write("Newest")
             self.answer(response)
             yield from ticks(700)
             names = (self.app.config.profiles[0].name, json.loads(schema.CONFIG_FILE.read_text())["profiles"][0]["name"])

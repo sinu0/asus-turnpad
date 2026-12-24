@@ -1482,6 +1482,9 @@ def settings_from_text(text: str) -> dict:
             raise ConfigError(f"unknown settings format {version!r}")
         if version > SETTINGS_FORMAT:
             raise ConfigError("these settings were exported by a newer version of Turnpad")
+        if "profiles" in data:
+            # An export from before this setting names key positions, like a config.json.
+            data.setdefault("shortcuts_by_character", False)
         return {name: data[name] for name in (*PORTABLE_SECTIONS, "spacemouse") if name in data}
     if "profiles" in data and "geometry" in data:
         # A whole config.json: take its portable parts.

@@ -17,6 +17,7 @@ sys.path.insert(0, ROOT)
 
 import dialpad  # noqa: E402
 from config.legacy_adapter import shortcuts_from_config  # noqa: E402
+from config.migrate import layout_geometry  # noqa: E402
 from config.schema import (  # noqa: E402
     DialPadConfig,
     MacroStep,
@@ -213,6 +214,24 @@ class ReloadTest(DriverTestCase):
         self.assertFalse(config_sync.load_gui_shortcuts())
         self.assertEqual(state.app_shortcuts, shortcuts_from_config(_default_config()))
         self.assertIsNone(state.gui_config)  # the geometry stays the layout's
+
+
+class GeometryTest(DriverTestCase):
+    """A config.json made with another layout than the driver runs."""
+
+    def ring(self, **values):
+        config = DialPadConfig(device_name="asusvivobook16x", geometry=layout_geometry("asusvivobook16x"))
+        for name, value in values.items():
+            setattr(config.geometry, name, value)
+        set_state(model="zenbookpro14", gui_config=config, circle_diameter=919, circle_center_x=586)
+        config_sync.apply_gui_settings()
+        return state.circle_diameter, state.circle_center_x
+
+    def test_the_values_of_the_other_layout_file_are_not_used(self):
+        self.assertEqual(self.ring(), (919, 586))
+
+    def test_a_measured_ring_stays_when_the_laptop_table_changes(self):
+        self.assertEqual(self.ring(circle_diameter=1322, center_x=801), (1322, 801))
 
 
 class FakeUinput:

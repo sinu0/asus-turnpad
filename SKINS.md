@@ -69,7 +69,7 @@ A skin is one JSON object:
 - `outline`: the custom outline, `{"points": [...], "smooth": true}`: 3 to 24 distances from the centre (fractions of the radius) at equal angles, clockwise from the top. 0.5 to 1.08, and up to 1.5 towards the corners: `[1, 1.41, 1, 1.41, 1, 1.41, 1, 1.41]` with `"smooth": false` is a square.
 - `tile`: shape of each function in the bubble menu: `"circle"`, `"square"`, `"diamond"` or `"hexagon"`.
 - `tileSize`: 0.75 to 1.25; 1 is the standard size.
-- `background`: `{"image": "name.png", "opacity": 0.6}`, a PNG next to the skin file; `null` removes the base skin's picture.
+- `background`: `{"image": "name.png", "opacity": 0.6}`, a PNG next to the skin file; `null` removes the base skin's picture. Pictures of more than 16.7 million pixels (4096 × 4096) are not shown.
 - `palette`: colours as `"#rrggbb"`, `"#rrggbbaa"` (`aa` = opacity, `00`–`ff`) or `[r, g, b, a]` with channels from 0 to 1.
 
 | Key | Paints |
