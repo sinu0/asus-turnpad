@@ -609,6 +609,9 @@ class DialPadConfig:
     # new configuration starts with False; a config.json without the key
     # (written before the assistant existed) counts as done.
     setup_done: bool = False
+    # Letters and punctuation of shortcuts: True = the key that gives the character
+    # in the current keyboard layout, False = its position on a US keyboard.
+    shortcuts_by_character: bool = False
 
 
 def _steps_commands(steps) -> list[str]:
@@ -714,6 +717,7 @@ def _default_config() -> DialPadConfig:
             ),
             darktable_profile(),
         ],
+        shortcuts_by_character=True,
     )
 
 
@@ -784,6 +788,7 @@ def _encoder(obj):
             "screen": _encoder(obj.screen),
             "profiles": [_encoder(p) for p in obj.profiles],
             "setup_done": obj.setup_done,
+            "shortcuts_by_character": obj.shortcuts_by_character,
         }
     if isinstance(obj, (TouchGeometry, ActivationConfig, GestureConfig, OverlayConfig, BacklightConfig, EmulationConfig, MouseConfig, ScreenConfig)):
         return {item.name: getattr(obj, item.name) for item in fields(obj)}
@@ -908,6 +913,8 @@ def _decoder(d: dict, cls: type):
             screen=_decoder(d.get("screen"), ScreenConfig),
             profiles=_decoded(d.get("profiles"), Profile, "\"profiles\""),
             setup_done=bool(d.get("setup_done", True)),
+            # A file from before this setting keeps the keys its user has tuned.
+            shortcuts_by_character=bool(d.get("shortcuts_by_character", False)),
         )
     if cls is TouchGeometry:
         usual = DialPadConfig().geometry
@@ -1393,14 +1400,15 @@ def config_from_text(text: str) -> DialPadConfig:
 #                           (what spacenavd reports for the device on this computer)
 # and travels: the profiles (with their SpaceMouse buttons, screen and dial
 # look), the overlay look, the gesture feel (thresholds in degrees, hysteresis,
-# timings: independent of the touchpad's resolution), the screen's look and
+# timings: independent of the touchpad's resolution), how shortcuts name their
+# keys (shortcuts_by_character: the profiles depend on it), the screen's look and
 # pages, and the SpaceMouse behaviour (hold_ms, twist_speed, mute_others,
 # hide_buttons, the global button map). User skin files are not included.
 MACHINE_SECTIONS = ("version", "device_name", "geometry", "activation", "backlight", "emulation", "mouse", "setup_done")
 SPACEMOUSE_MACHINE_FIELDS = (
     "enabled", "socket", "axis_max", "tilt_axes", "tilt_invert", "twist_axis", "twist_invert", "push_axis", "push_invert",
 )
-PORTABLE_SECTIONS = ("gesture", "overlay", "screen", "profiles")
+PORTABLE_SECTIONS = ("gesture", "overlay", "screen", "shortcuts_by_character", "profiles")
 SPACEMOUSE_PORTABLE_FIELDS = ("hold_ms", "twist_speed", "mute_others", "hide_buttons", "buttons", "layers", "motion")
 SETTINGS_MARKER = "turnpad_settings"
 SETTINGS_FORMAT = 1
@@ -1489,6 +1497,7 @@ def describe_changes(before: DialPadConfig, after: DialPadConfig) -> list[str]:
         ("overlay", "Dial look on the screen"),
         ("gesture", "Gesture feel"),
         ("screen", "SpaceMouse screen"),
+        ("shortcuts_by_character", "Letters of shortcuts by keyboard layout"),
         ("spacemouse", "SpaceMouse buttons and behaviour"),
     ):
         if old[section] != new[section]:

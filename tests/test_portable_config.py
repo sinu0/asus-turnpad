@@ -226,5 +226,19 @@ class SetupDoneTest(unittest.TestCase):
             self.assertEqual(config_from_text(json.dumps(_encoder(config))).setup_done, value)
 
 
+class ShortcutsByCharacterTest(unittest.TestCase):
+    def test_new_configurations_use_characters(self):
+        self.assertTrue(_default_config().shortcuts_by_character)
+
+    def test_an_older_file_keeps_its_key_positions(self):
+        data = _encoder(_default_config())
+        del data["shortcuts_by_character"]
+        self.assertFalse(config_from_text(json.dumps(data)).shortcuts_by_character)
+
+    def test_it_travels_with_the_profiles(self):
+        merged = merge_portable(DialPadConfig(), portable_config(_default_config()))
+        self.assertTrue(merged.shortcuts_by_character)
+
+
 if __name__ == "__main__":
     unittest.main()
