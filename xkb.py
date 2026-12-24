@@ -11,7 +11,6 @@ state and keysym names.
 
 import ctypes
 import enum
-import sys
 
 _lib = ctypes.CDLL("libxkbcommon.so.0")
 
@@ -74,14 +73,6 @@ _keysym_get_name = _function("xkb_keysym_get_name", ctypes.c_int, _uint32, ctype
 _keysym_from_name = _function("xkb_keysym_from_name", _uint32, ctypes.c_char_p, ctypes.c_int)
 
 
-# python-xkbcommon keeps the pre-3.11 IntFlag behaviour (str() names the flag).
-if sys.version_info < (3, 11):
-    _IntFlag = enum.IntFlag
-else:
-    class _IntFlag(int, enum.Flag, boundary=enum.KEEP):
-        pass
-
-
 class XKBError(Exception):
     """Base for all XKB exceptions"""
 
@@ -112,7 +103,7 @@ class KeyDirection(enum.IntEnum):
     XKB_KEY_DOWN = 1
 
 
-class StateComponent(_IntFlag):
+class StateComponent(enum.IntFlag):
     XKB_STATE_MODS_DEPRESSED = 1 << 0
     XKB_STATE_MODS_LATCHED = 1 << 1
     XKB_STATE_MODS_LOCKED = 1 << 2

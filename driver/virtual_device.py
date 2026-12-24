@@ -39,39 +39,13 @@ def create_virtual_device():
         sys.exit(1)
 
 
-def isEvent(event):
-    if hasattr(event, "name") and (event in EV_KEY.codes or event in EV_REL.codes):
-        return True
-    else:
-        return False
-
-
-def isEventList(events):
-    if type(events) is list:
-        for event in events:
-            if not isEvent(event):
-                return False
-        return True
-    else:
-        return False
-
-
-def enable_key(key_or_key_combination, reset_udev = False):
-    enabled_keys_count = len(state.enabled_evdev_keys)
-
-    if isEvent(key_or_key_combination):
-      if key_or_key_combination not in state.enabled_evdev_keys:
-          state.enabled_evdev_keys.append(key_or_key_combination)
-          state.dev.enable(key_or_key_combination)
-    elif isEventList(key_or_key_combination):
-      for key in key_or_key_combination:
-        if key not in state.enabled_evdev_keys:
-          state.enabled_evdev_keys.append(key)
-          state.dev.enable(key)
-
-    # one or more changed to something not enabled yet to send using udev device? -> udev device has to be re-created
-    if len(state.enabled_evdev_keys) > enabled_keys_count and reset_udev:
-      reset_udev_device()
+def enable_key(key_or_keys):
+    """Give the described device a key or a list of them; the made one gets it from reset_udev_device()."""
+    for key in key_or_keys if isinstance(key_or_keys, list) else [key_or_keys]:
+        # A modifier the keyboard layout does not have is None, not a key.
+        if hasattr(key, "type") and key not in state.enabled_evdev_keys:
+            state.enabled_evdev_keys.append(key)
+            state.dev.enable(key)
 
 
 def enable_config_macro_capabilities(reset_udev=False):
@@ -286,53 +260,20 @@ def send_wheel(codes, notches, high_resolution):
             log.error(f"Error sending scroll event: {e}")
 
 
-def send_key_event(key_code, key_value=None, log_event=True):
+def send_key_event(key_or_keys):
+    """Tap a key, or a list of keys pressed in their order and let go together."""
     # Ctrl still held for zoom scrolling must not join this key, and the next zoom
     # step has to press it again. Before uinput_lock: that is the lock order.
     release_scroll_modifiers()
+    keys = key_or_keys if isinstance(key_or_keys, list) else [key_or_keys]
     with state.uinput_lock:
-        _send_key_event(key_code, key_value, log_event)
-
-
-def _send_key_event(key_code, key_value, log_event):
-    if not state.udev:
-        log.error("Virtual device is not initialized. Cannot send key events.")
-        return
-
-    try:
-        if isinstance(key_code, list):
-            if key_code and key_value:
-                for c, v in zip(key_code, key_value):
-                    if c.type == EV_REL:
-                        state.udev.send_events([
-                            InputEvent(c, v),
-                            InputEvent(EV_SYN.SYN_REPORT, 0)
-                        ])
-            elif key_code:
-                for c in key_code:
-                    if c.type == EV_KEY:
-                        state.udev.send_events([
-                            InputEvent(c, 1),
-                            InputEvent(EV_SYN.SYN_REPORT, 0)
-                        ])
-                for c in key_code:
-                    if c.type == EV_KEY:
-                        state.udev.send_events([
-                            InputEvent(c, 0),
-                            InputEvent(EV_SYN.SYN_REPORT, 0)
-                        ])
-        else:
-            state.udev.send_events([
-                InputEvent(key_code, 1),
-                InputEvent(EV_SYN.SYN_REPORT, 0)
-            ])
-            state.udev.send_events([
-                InputEvent(key_code, 0),
-                InputEvent(EV_SYN.SYN_REPORT, 0)
-         ])
-
-        if log_event:
-            log.info(f"Sent key {key_code, key_value}")
-
-    except Exception as e:
-        log.error(f"Error sending key event: {e}")
+        if not state.udev:
+            log.error("Virtual device is not initialized. Cannot send key events.")
+            return
+        try:
+            for pressed in (1, 0):
+                for key in keys:
+                    state.udev.send_events([InputEvent(key, pressed), InputEvent(EV_SYN.SYN_REPORT, 0)])
+            log.info("Sent key %s", key_or_keys)
+        except Exception as e:
+            log.error(f"Error sending key event: {e}")

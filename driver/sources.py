@@ -75,14 +75,20 @@ class InputSource:
     again when it is gone."""
 
     name = ""
-    # The file object to select on; None while the device is not there.
-    handle = None
-    center_held = False
 
     def __init__(self, center):
         self.center = center
         self.next_search = 0
         self.reported_missing = False
+
+    @property
+    def handle(self):
+        """The file object to select on; None while the device is not there."""
+        return None
+
+    @property
+    def center_held(self):
+        return False
 
     @property
     def connected(self):

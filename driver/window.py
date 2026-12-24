@@ -8,9 +8,9 @@ from time import monotonic, sleep
 
 import launch
 from config.identity import APP_ID, SLUG
-from config.legacy_adapter import shortcuts_for_context
+from config.legacy_adapter import DRIVER_KEYS, shortcuts_for_context
 from desktop import kwin_script, notifications
-from driver import actions, dial, profile, publish
+from driver import dial, profile, publish
 from driver.state import state
 
 PYATSPI_AVAILABLE = False
@@ -84,33 +84,11 @@ def polled_application(info):
     return info.app_id or info.binary
 
 
-def is_multifunction(app_config):
-
-    standard_keys = {"center", "clockwise", "counterclockwise"}
-
-    non_standard_keys = []
-    non_standard_keys_icons = []
-
-    for key, value in app_config.items():
-        if key in standard_keys or str(key).startswith("_"):
-            continue
-
-        non_standard_keys.append(key)
-
-        # Keep icons index-aligned with titles; segments without an icon
-        # get an empty entry instead of shifting the following icons.
-        icon = ""
-        if isinstance(value, dict):
-            icon = value.get("icon") or ""
-            icons = value.get("icons")
-            if icons and value.get("value"):
-                try:
-                    icon = icons[actions.get_current_value(value)]
-                except (KeyError, IndexError, TypeError):
-                    pass
-        non_standard_keys_icons.append(icon)
-
-    return bool(len(non_standard_keys)), non_standard_keys, non_standard_keys_icons
+def is_multifunction(shortcuts):
+    """(is it a radial menu, its titles, their icons); an entry without an icon has
+    "", so the icons keep the places of the titles."""
+    functions = {title: entry for title, entry in shortcuts.items() if title not in DRIVER_KEYS and not title.startswith("_")}
+    return bool(functions), list(functions), [entry["icon"] or "" for entry in functions.values()]
 
 
 def select_profile_context(window_binary_local, shortcuts):
@@ -224,7 +202,8 @@ def check_window():
                 handed_over = answer
         # A notice or a profile offer ends by time, without an event.
         publish.publish_driver_state()
-        # Once the desktop pushes the window, only the line above is left to do.
+        # A push names the window at once; the poll then gives only the title, to callers
+        # of SetActiveApplication, who send none.
         sleep(2 if state.focus_pushed else 0.5)
 
 

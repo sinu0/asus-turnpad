@@ -72,8 +72,9 @@ def execute_command(command, wait=launch.WAIT_SECONDS):
 def run_app_command(command, fallback_keys=None):
     """An app step (action thread): ask the focused application's add-on to run
     ``command``. Without a connected add-on, when it does not know the command or with
-    several copies of the application open the fallback keys are pressed; without those the failure is logged and shown
-    on the screens. True when the command was handed to the add-on."""
+    several copies of the application open the fallback keys are pressed; without those
+    the failure is logged and shown on the screens. True when the command was handed to
+    the add-on."""
     outcome, linked = state.app_link.run(state.window_binary, command) if state.app_link is not None else (NO_CLIENT, "")
     if outcome == SENT:
         return True
@@ -169,25 +170,16 @@ def run_shortcut(shortcuts, direction, active_modifiers, scroll_multiplier=1, la
     return None
 
 
-def run_rotation_action(shortcuts, direction, modifiers, scroll_multiplier, function_title, show_value, value_source=None):
+def run_rotation_action(shortcuts, direction, modifiers, scroll_multiplier, function_title, show_value, value_source):
     if not state.dialpad:
         # It was switched off while this step waited behind a slow command.
         return
-    shortcut = run_shortcut(shortcuts, direction, modifiers, scroll_multiplier)
-    if not shortcut or not show_value or not publish.overlay_enabled():
+    if not run_shortcut(shortcuts, direction, modifiers, scroll_multiplier) or not show_value or not publish.overlay_enabled():
         return
-
-    value_source = value_source if value_source is not None else shortcuts
-    value = get_current_value(shortcut)
-    unit = get_current_value_unit(shortcut)
-    if value is None:
-        value = get_current_value(value_source)
-    if unit is None:
-        unit = get_current_value_unit(value_source)
-
+    value = get_current_value(value_source)
     if function_is_shown(function_title):
-        shown = {} if value is None else {"value": value, "unit": unit}
-        publish.send_to_socket({"input": direction, "title": shortcut.get("title", function_title), **shown})
+        shown = {} if value is None else {"value": value, "unit": get_current_value_unit(value_source)}
+        publish.send_to_socket({"input": direction, "title": function_title, **shown})
 
 
 def queue_rotation_action(shortcuts, direction, scroll_multiplier, function_title, show_value, value_source):

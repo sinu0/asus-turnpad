@@ -136,7 +136,10 @@ class ReservedTitleTest(DialCase):
         dial.highlight_menu_slice(0)
         self.assertTrue(dial.select_multifunction_segment())
         self.assertTrue(state.center_activated)
-        self.assertNotIn("Menu", [sent.get("title") for sent in self.sent[-2:]])
+        # Nor may a turn show it by that name.
+        self.replace(actions, run_shortcut=lambda shortcuts, direction, *_args, **_kwargs: shortcuts[direction][0])
+        actions.run_rotation_action(state.app_specific_shortcuts[state.title], "clockwise", set(), 1, state.title, True, {})
+        self.assertNotIn("Menu", [sent.get("title") for sent in self.sent[-3:]])
         # By the name the user gave it, from Control and the SpaceMouse buttons.
         dial.return_to_multifunction_menu()
         self.assertTrue(dial.enter_named_function("Menu"))
