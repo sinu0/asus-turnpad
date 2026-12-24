@@ -1,10 +1,11 @@
 """The virtual keyboard and wheel: enabling, sending and holding keys, replacing the device."""
 
 import logging
+import sys
 import threading
 from time import sleep
 
-from libevdev import EV_KEY, EV_REL, EV_SYN, InputEvent
+from libevdev import Device, EV_KEY, EV_REL, EV_SYN, InputEvent
 
 from config.identity import SLUG
 from config.runtime import MacroExecutionError
@@ -16,6 +17,26 @@ log = logging.getLogger(SLUG)
 
 # How long keys held for scroll steps stay pressed after the last one.
 SCROLL_MODIFIER_RELEASE_SECONDS = 0.35
+
+
+def describe_virtual_device():
+    """What the virtual keyboard will be, before the keyboard layout adds its keys."""
+    state.dev = Device()
+    # Other makes' touchpads may have a one-word name. The suffix keeps
+    # the mouse finder (find_mouse) from taking this device for a mouse.
+    state.dev.name = " ".join((state.touchpad_name or "Mouse").split(" ")[:2]) + " DialPad"
+    enable_config_macro_capabilities()
+
+
+def create_virtual_device():
+    """Make the described device; ends the driver when it cannot be made."""
+    try:
+        state.udev = state.dev.create_uinput_device()
+        log.info("Virtual device initialized successfully.")
+        sleep(0.5)
+    except Exception as e:
+        log.error(f"Error initializing virtual device: {e}")
+        sys.exit(1)
 
 
 def isEvent(event):

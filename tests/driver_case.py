@@ -15,13 +15,13 @@ sys.path.insert(0, ROOT)
 import dialpad  # noqa: E402
 from config.legacy_adapter import shortcuts_from_config  # noqa: E402
 from driver import (  # noqa: E402
-    actions, calibration, config_file, config_sync, dial, hardware, keymap, loops, profile, publish, remote, sources,
-    spacemouse, updates, virtual_device, window, worker,
+    actions, calibration, config_file, config_sync, dial, hardware, keymap, loops, pointer_hold, profile, publish, remote,
+    sources, spacemouse, updates, virtual_device, window, worker,
 )
 from driver.state import state  # noqa: E402
 
-MODULES = (dialpad, actions, calibration, config_file, config_sync, dial, hardware, keymap, loops, profile, publish, remote,
-           sources, spacemouse, updates, virtual_device, window, worker)
+MODULES = (dialpad, actions, calibration, config_file, config_sync, dial, hardware, keymap, loops, pointer_hold, profile, publish,
+           remote, sources, spacemouse, updates, virtual_device, window, worker)
 
 
 def set_state(**values):
@@ -44,7 +44,7 @@ class DriverTestCase(unittest.TestCase):
         files = Path(directory.name)
         self.replace(config_sync, CONFIG_FILE=files / "config.json")
         self.replace(spacemouse, SPACENAV_RESTORE_FILE=str(files / "spacenav-restore.json"))
-        self.replace(hardware, TOUCHPAD_OFF_FILE=str(files / "touchpad-off.json"))
+        self.replace(pointer_hold, STATE_DIR=str(files))
         self.replace(publish, SOCKET_PATH=str(files / "socket"))
         self.replace(subprocess, Popen=mock.Mock(side_effect=OSError("tests start no programs")))
 

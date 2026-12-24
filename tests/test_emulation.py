@@ -4,7 +4,6 @@ detection, configuration and the driver's switching, without hardware."""
 import math
 import os
 import sys
-import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -13,9 +12,8 @@ sys.path.insert(0, ROOT)
 import layout_detect  # noqa: E402
 from config.schema import DialPadConfig, EmulationConfig, _decoder, _encoder  # noqa: E402
 from dial_gesture import EMULATED_CORNER_MM, emulated_dial  # noqa: E402
-from driver import config_file, dial, hardware, publish, remote, worker  # noqa: E402
+from driver import config_file, dial, hardware, pointer_hold, publish, remote, worker  # noqa: E402
 from driver.state import state  # noqa: E402
-from spacenav_client import RestoreFile  # noqa: E402
 from tests.driver_case import DriverTestCase, set_state  # noqa: E402
 
 
@@ -115,8 +113,8 @@ class DriverSwitchingTest(DriverTestCase):
             hardware,
             send_value_to_touchpad_via_hidraw=lambda value: sent.append(value) or True,
             send_value_to_touchpad_via_i2c=lambda value: sent.append(value) or True,
-            set_touchpad_prop_send_events=send_events.append,
         )
+        self.replace(pointer_hold, hold=lambda: send_events.append(0), release=lambda: send_events.append(1))
         self.replace(worker, enqueue_action=lambda job, required=False: queued.append(job))
         return sent, queued, send_events
 
@@ -193,55 +191,6 @@ class DriverSwitchingTest(DriverTestCase):
         self.assertIsNone(state.pending_calibration)
         self.load_switching(emulation=False)
         self.assertTrue(remote.on_dbus_start_calibration())
-
-
-class TouchpadSwitchTest(DriverTestCase):
-    """Who switched the touchpad off, and which program is asked."""
-
-    def setUp(self):
-        super().setUp()
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.path = os.path.join(directory.name, "touchpad-off.json")
-        self.asked = []
-
-    def start_driver(self, kde=False):
-        def program(name):
-            return lambda value: self.asked.append((name, value)) or True
-
-        self.fresh_state()
-        set_state(touchpad_off_file=RestoreFile(self.path))
-        self.replace(
-            hardware,
-            kwin_script=type("KWin", (), {"is_kde": staticmethod(lambda: kde)}),
-            gsettingsSetTouchpadSendEvents=program("gsettings"),
-            qdbusSetTouchpadEnabled=program("kwin"),
-        )
-
-    def test_a_killed_run_is_undone_at_the_next_start(self):
-        self.start_driver()
-        hardware.set_touchpad_prop_send_events(0)
-        self.assertTrue(state.touchpad_switched_off)
-        self.start_driver()
-        hardware.restore_touchpad_at_start()
-        self.assertEqual(self.asked, [("gsettings", 0), ("gsettings", 1)])
-        self.assertFalse(os.path.exists(self.path))
-
-    def test_a_touchpad_the_user_switched_off_stays_off(self):
-        self.start_driver()
-        hardware.set_touchpad_prop_send_events(0)
-        hardware.set_touchpad_prop_send_events(1)
-        self.assertFalse(state.touchpad_switched_off)
-        self.asked.clear()
-        self.start_driver()
-        hardware.restore_touchpad_at_start()
-        self.assertEqual(self.asked, [])
-
-    def test_kwin_is_asked_on_kde(self):
-        # gsettings would succeed there too, and change nothing.
-        self.start_driver(kde=True)
-        hardware.set_touchpad_prop_send_events(0)
-        self.assertEqual(self.asked, [("kwin", 0)])
 
 
 if __name__ == "__main__":

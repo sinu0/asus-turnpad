@@ -6,6 +6,7 @@ import glob
 import importlib
 import logging
 import os
+import shutil
 import signal
 import sys
 import threading
@@ -14,8 +15,8 @@ import layout_detect
 from backlight import KeyboardBacklight
 from config.identity import SLUG
 from desktop.active_window import ActiveWindow, Context as ActiveWindowContext
+from desktop.touchpad_events import switches_for
 from dir_watch import DirectoryWatcher
-from spacenav_client import RestoreFile
 from driver import (
     config_file,
     config_sync,
@@ -23,6 +24,7 @@ from driver import (
     hardware,
     keymap,
     loops,
+    pointer_hold,
     publish,
     remote,
     sources,
@@ -130,15 +132,13 @@ def prepare():
     hardware.open_touchpad()
     if state.emulation:
         hardware.apply_emulated_geometry()
-    state.touchpad_off_file = RestoreFile(hardware.TOUCHPAD_OFF_FILE)
-    if hardware.QDBUS is None:
-        state.qdbus_failure_count = hardware.qdbus_max_failure_count
+    state.touchpad_switches = switches_for(state.xdg_session_type, state.touchpad_name, f"event{state.touchpad}")
 
     # Desktop-specific lookups of the focused window live in desktop/active_window.py.
     state.active_window = ActiveWindow(ActiveWindowContext(
         session_type=state.xdg_session_type,
         x11_display=lambda: state.display,
-        qdbus=hardware.QDBUS,
+        qdbus=shutil.which("qdbus") or shutil.which("qdbus6") or shutil.which("qdbus-qt6"),
     ))
 
 
@@ -160,7 +160,7 @@ def run():
     if state.dialpad:
         worker.enqueue_action(hardware.apply_backlight)
 
-    keymap.initialize_virtual_device()
+    virtual_device.describe_virtual_device()
 
     # Before the keymap listeners start: they end the driver with it.
     signal.signal(signal.SIGUSR1, stop_on_keymap_loss)
@@ -180,8 +180,9 @@ def run():
         start_thread(keymap.load_keymap_listener_x11)
 
     keymap.wait_for_keymap()
+    virtual_device.create_virtual_device()
 
-    hardware.restore_touchpad_at_start()
+    pointer_hold.restore_at_start()
     # A stopped service must not leave the touchpad switched off or the mouse grabbed.
     signal.signal(signal.SIGTERM, stop_on_sigterm)
 
@@ -209,7 +210,7 @@ def run():
         state.config_watcher = None
 
     start_thread(keymap.listen_keyboard_events)
-    start_thread(keymap.check_gnome_layout)
+    start_thread(keymap.follow_gnome_layout)
 
     desktop_by_pyatspi = window.connect_pyatspi()
 
@@ -269,10 +270,7 @@ def cleanup():
             dial.deactivate_dialpad(stay_enabled=state.stopping)
             log.info("DialPad deactivated")
 
-        # The finger may be on the dial, and the action thread may not get to it
-        # before the driver exits.
-        if state.touchpad_switched_off:
-            hardware.set_touchpad_prop_send_events(1)
+        pointer_hold.restore_at_exit()
 
         # then clean up
         state.stop_threads=True
@@ -314,9 +312,6 @@ def cleanup():
 
         if state.sock:
             state.sock.close()
-
-        if os.path.exists(publish.SOCKET_PATH):
-            os.unlink(publish.SOCKET_PATH)
 
         log.info("Clean up finished")
     except Exception:

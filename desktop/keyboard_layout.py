@@ -16,6 +16,7 @@ import os
 import subprocess
 
 from config.identity import SLUG
+from desktop.gnome_settings import open_settings
 
 log = logging.getLogger(SLUG)
 
@@ -90,6 +91,31 @@ def gnome_names():
     if sources is None:
         return None
     return from_gnome(sources, _output(["gsettings", "get", GNOME_SCHEMA, "xkb-options"]) or "")
+
+
+def follow_gnome_sources(on_change):
+    """Call ``on_change(sources, mru_sources, current)`` now and at every change of
+    GNOME's input sources, on this thread, for ever. Returns at once on a desktop
+    without them. ``mru_sources`` starts with the source in use; it is empty until
+    the user switches for the first time."""
+    from gi.repository import GLib
+
+    # Changes arrive in the context the settings were opened in.
+    context = GLib.MainContext.new()
+    context.push_thread_default()
+    settings = open_settings(GNOME_SCHEMA)
+    if settings is None:
+        return
+
+    def report(*_change):
+        try:
+            on_change(*(settings.get_value(key).unpack() for key in ("sources", "mru-sources", "current")))
+        except Exception:
+            log.exception("Following GNOME's keyboard layout failed")
+
+    settings.connect("changed", report)
+    report()
+    GLib.MainLoop.new(context, False).run()
 
 
 def rule_names(environ=None):

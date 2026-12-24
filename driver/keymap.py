@@ -1,6 +1,5 @@
 """Characters and modifiers as keys of the keyboard layout in use, and the keys held on real keyboards."""
 
-import ast
 import logging
 import mmap
 import os
@@ -15,8 +14,8 @@ from libevdev import Device, EV_KEY, device
 import xkb
 from config.identity import SLUG
 from desktop import keyboard_layout
-from keyboards import keyboard_nodes
-from driver import hardware, virtual_device
+from keyboards import input_devices_text, keyboard_nodes
+from driver import virtual_device
 from driver.state import state
 
 # X11 libraries are only needed in X11 sessions (python-xlib, xcffib from the distribution).
@@ -84,71 +83,6 @@ def connect_display():
             except Exception as e:
                 state.display_wayland = None
                 log.warning(f"Failed to connect to Wayland display: {e}; the keyboard layout comes from the desktop settings")
-
-
-def initialize_virtual_device():
-    try:
-        # create the virtual device
-        state.dev = Device()
-        # Other makes' touchpads may have a one-word name. The suffix keeps
-        # the mouse finder (find_mouse) from taking this device for a mouse.
-        state.dev.name = " ".join((state.touchpad_name or "Mouse").split(" ")[:2]) + " DialPad"
-
-        # aggregate all shortcuts to enable
-        shortcuts_to_enable = {}
-
-        shortcuts_to_enable = state.app_shortcuts
-
-        def process_config(config):
-            if not isinstance(config, dict):
-                return
-
-            field = config.get("key")
-            if field is None:
-                return
-
-            # single key
-            if virtual_device.isEvent(field):
-                virtual_device.enable_key(field)
-            # list of keys (EV_KEY or EV_REL)
-            elif virtual_device.isEventList(field):
-                for k in field:
-                    virtual_device.enable_key(k)
-            # otherwise treat as character
-            else:
-                set_evdev_key_for_char(field, '')
-
-            # add modifier if present
-            mod = config.get("modifier")
-            if mod is not None:
-                state.modifiers.add(mod)
-
-        # enable all keys from the aggregated configuration
-        for shortcuts in shortcuts_to_enable.values():
-            for action, configs in shortcuts.items():
-                if isinstance(configs, dict):
-                    for sublist in configs.values():
-                        if not isinstance(sublist, list):
-                            sublist = [sublist]
-                        for config in sublist:
-                            process_config(config)
-                else:
-                    if not isinstance(configs, list):
-                        configs = [configs]
-                    for config in configs:
-                        process_config(config)
-
-        virtual_device.enable_config_macro_capabilities()
-
-        # create the uinput device
-        state.udev = state.dev.create_uinput_device()
-        log.info("Virtual device initialized successfully.")
-
-        sleep(0.5)
-
-    except Exception as e:
-        log.error(f"Error initializing virtual device: {e}")
-        sys.exit(1)
 
 
 def mod_name_to_specific_keysym_name(mod_name):
@@ -428,9 +362,8 @@ def wl_load_keymap_state():
         load_evdev_key_for_wayland(char, state.keyboard_state)
 
     # one or more changed to something not enabled yet to send using udev device? -> udev device has to be re-created
-    #
-    # BUT only reset if event is not first one - driver is starting and keymap is not loaded yet
-    if len(state.enabled_evdev_keys) > enabled_keys and state.keymap_loaded and state.udev:
+    # (at the start there is none yet)
+    if len(state.enabled_evdev_keys) > enabled_keys and state.udev:
         virtual_device.reset_udev_device()
 
     state.keymap_loaded = True
@@ -454,6 +387,7 @@ def wl_keyboard_keymap_handler(keyboard, format_, fd, size):
     keymap_data.close()
 
     state.keyboard_state = keymap.state_new()
+    state.keymap_from_names = False
 
     wl_load_keymap_state()
 
@@ -510,7 +444,6 @@ def wait_for_wayland():
 def load_keymap_from_rule_names():
     """Wayland without pywayland: compile the keymap from the layouts the
     desktop is set to (GNOME input sources, localectl, XKB_DEFAULT_*)."""
-    state.keymap_rule_names_sources = hardware.gsettingsGet('org.gnome.desktop.input-sources', 'sources')
     names, source = keyboard_layout.rule_names()
     context = xkb.Context(no_environment_names=True)
     try:
@@ -522,6 +455,7 @@ def load_keymap_from_rule_names():
     log.info("Keyboard layout %s from %s", names, source)
 
     state.keyboard_state = keymap.state_new()
+    state.keymap_from_names = True
 
     wl_load_keymap_state()
 
@@ -575,9 +509,8 @@ def load_evdev_keys_for_x11():
     load_evdev_key_for_x11(char)
 
   # one or more changed to something not enabled yet to send using udev device? -> udev device has to be re-created
-  #
-  # BUT only reset if event is not first one - driver is starting and keymap is not loaded yet
-  if len(state.enabled_evdev_keys) > enabled_keys_count and state.keymap_loaded and state.udev:
+  # (at the start there is none yet)
+  if len(state.enabled_evdev_keys) > enabled_keys_count and state.udev:
     virtual_device.reset_udev_device()
 
   state.keymap_loaded = True
@@ -607,79 +540,48 @@ def load_keymap_listener_x11():
       os.kill(os.getpid(), signal.SIGUSR1)
 
 
-def check_gnome_layout():
-    while not state.stop_threads:
+def follow_gnome_layout():
+    """GNOME switches layouts without a new keymap: its settings tell the one in use."""
+    keyboard_layout.follow_gnome_sources(take_gnome_layout)
 
-        mru_sources = hardware.gsettingsGet('org.gnome.desktop.input-sources', 'mru-sources')
-        try:
-          mru_sources_evaluated = ast.literal_eval(mru_sources.decode())
-        except Exception:
-          mru_sources_evaluated = []
 
-        sources = hardware.gsettingsGet('org.gnome.desktop.input-sources', 'sources')
-        try:
-          sources_evaluated = ast.literal_eval(sources.decode())
-        except Exception:
-          sources_evaluated = []
+def take_gnome_layout(sources, mru_sources, current):
+    """Use the layout GNOME has switched to: the input source used last, else number ``current``."""
+    if state.stop_threads:
+        return
+    used = mru_sources[0] if mru_sources and mru_sources[0] in sources else None
+    if state.display is not None:
+        if used is None and current < len(sources):
+            used = sources[current]
+            if state.gnome_current_layout is None:
+                # The X server started with it.
+                state.gnome_current_layout = xkb_layout(used)
+        if used is not None:
+            set_x11_layout(xkb_layout(used))
+        return
 
-        if len(mru_sources_evaluated) > 0 and mru_sources_evaluated[0] in sources_evaluated:
+    sources_changed = state.gnome_sources not in (None, sources)
+    state.gnome_sources = sources
+    if sources_changed and state.keymap_from_names:
+        load_keymap_from_rule_names()
+    if used is not None and sources.index(used) != state.gnome_current_layout_index and state.keyboard_state:
+        state.gnome_current_layout_index = sources.index(used)
+        wl_load_keymap_state()
 
-            mru_layout_index = sources_evaluated.index(mru_sources_evaluated[0])
-            mru_layout = mru_sources_evaluated[0][1].split("+")[0]
 
-            if state.display_wayland_var or state.keyboard_state:
-                if state.keymap_rule_names_sources is not None and state.keymap_rule_names_sources != sources:
-                    # the keymap is ours (no pywayland): the layouts changed
-                    load_keymap_from_rule_names()
-                if state.keyboard_state and state.gnome_current_layout_index is not mru_layout_index:
+def xkb_layout(source):
+    """"de" of the input source ("xkb", "de+nodeadkeys")."""
+    return source[1].split("+")[0]
 
-                    state.gnome_current_layout_index =  mru_layout_index
-                    state.gnome_current_layout = mru_layout
-                    wl_load_keymap_state()
 
-            elif state.gnome_current_layout != mru_layout:
-
-                    try:
-                        cmd = ['setxkbmap', mru_layout, '-display', state.display_var]
-
-                        log.debug(cmd)
-                        subprocess.call(cmd)
-
-                        state.gnome_current_layout = mru_layout
-                        state.gnome_current_layout_index =  mru_layout_index
-                    except Exception:
-                        log.exception('setxkbmap set failed')
-
-        else:
-
-            current = hardware.gsettingsGet('org.gnome.desktop.input-sources', 'current')
-
-            current_evaluated = None
-            try:
-              current_evaluated = ast.literal_eval(current.decode().split(" ")[1])
-            except (AttributeError, IndexError, SyntaxError, ValueError):
-              pass
-
-            if current_evaluated is not None and current_evaluated < len(sources_evaluated):
-                layout = sources_evaluated[current_evaluated][1].split("+")[0]
-
-                # first run, would be unnecessary duplicated loading x11 keymap because X.org server notify all clients at start about Mapping and setxkbmap would trigger new second notify
-                if state.gnome_current_layout == None:
-                    state.gnome_current_layout = layout
-
-                elif state.gnome_current_layout != layout:
-
-                    try:
-                        cmd = ['setxkbmap', layout, '-display', state.display_var]
-
-                        log.debug(cmd)
-                        subprocess.call(cmd)
-
-                        state.gnome_current_layout = layout
-                    except Exception:
-                        log.exception('setxkbmap set failed')
-
-        sleep(0.5)
+def set_x11_layout(layout):
+    if layout == state.gnome_current_layout:
+        return
+    try:
+        subprocess.call(['setxkbmap', layout, '-display', state.display_var])
+        state.gnome_current_layout = layout
+    except Exception:
+        log.exception('setxkbmap set failed')
 
 
 def listen_keyboard_events():
@@ -721,8 +623,7 @@ def listen_keyboard_events():
 
 def open_new_keyboards(opened, problems):
     try:
-        with open('/proc/bus/input/devices', 'r') as devices:
-            present = keyboard_nodes(devices.read())
+        present = keyboard_nodes(input_devices_text())
     except OSError:
         return
     if not present and "" not in problems:

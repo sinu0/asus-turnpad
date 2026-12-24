@@ -11,7 +11,7 @@ from libevdev import EV_ABS, EV_SYN, device
 import physical_dial
 from config.identity import SLUG
 from dial_gesture import RotationTracker, select_dial_touch, slice_index, touch_angle
-from driver import calibration, dial, hardware, keymap, profile, publish, sources, spacemouse, updates, worker
+from driver import calibration, dial, keymap, pointer_hold, profile, publish, sources, spacemouse, updates, worker
 from driver.state import state
 
 log = logging.getLogger(SLUG)
@@ -314,7 +314,7 @@ def listen_touchpad_events():
 
                             # The emulated dial keeps the pointer off while on.
                             if not tap_disabled and not state.emulation:
-                                hardware.set_touchpad_prop_send_events(0)
+                                pointer_hold.hold()
                                 tap_disabled = True
 
                             if not touching_sent:
@@ -445,7 +445,7 @@ def listen_touchpad_events():
                                 publish.send_to_socket({"touching": False})
 
                         if tap_disabled:
-                            hardware.set_touchpad_prop_send_events(1)
+                            pointer_hold.release()
                             tap_disabled = False
 
                         # Configuration and focus changes that came while the

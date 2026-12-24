@@ -14,7 +14,7 @@ from libevdev import EV_ABS, EV_SYN, InputEvent  # noqa: E402
 from config.presets import brightness, mute, tracks, vertical_scroll, volume, zoom_wheel  # noqa: E402
 from config.schema import DialPadConfig, Profile, Segment  # noqa: E402
 from driver import (  # noqa: E402
-    actions, config_sync, dial, hardware, loops, profile, publish, remote, updates, window,
+    actions, config_sync, dial, loops, profile, publish, remote, updates, window,
 )
 from driver.state import state  # noqa: E402
 from tests.driver_case import DialCase, set_state  # noqa: E402
@@ -393,7 +393,6 @@ class TouchTest(MenuCase):
         )
         self.replace_everywhere(time=lambda: self.clock)
         self.replace(loops, select=SimpleNamespace(select=self.select))
-        self.replace(hardware, set_touchpad_prop_send_events=lambda _value: None)
         self.replace(dial, toggle_top_right_icon=self.toggled.append)
         self.focus("org.kde.krita.desktop")
 

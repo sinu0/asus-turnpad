@@ -351,15 +351,6 @@ class KeyboardListenerTest(DriverTestCase):
                 yield event(shift, 1)
 
         class File(str):
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_error):
-                pass
-
-            def read(self):
-                return "".join(keyboard_block(node, node) for node in present)
-
             def fileno(self):
                 return 0
 
@@ -397,6 +388,7 @@ class KeyboardListenerTest(DriverTestCase):
             keymap,
             EV_KEY="EV_KEY", Device=Keyboard, device=SimpleNamespace(EventsDroppedException=Dropped),
             os=SimpleNamespace(set_blocking=lambda *_args: None), select=SimpleNamespace(select=wait),
+            input_devices_text=lambda: "".join(keyboard_block(node, node) for node in present),
             keyboard_nodes=lambda text: keyboard_nodes(text, word_bits=64), KEYBOARD_SEARCH_SECONDS=2,
         )
         with mock.patch.object(keymap, "open", lambda path, _mode: File(path), create=True):

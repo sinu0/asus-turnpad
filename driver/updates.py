@@ -14,7 +14,8 @@ def driver_updates_pending():
     """Whether process_pending_driver_updates() has something to do."""
     with state.driver_state_lock:
         return bool(state.gesture_running or state.pending_active_application is not None or state.pending_config_reload
-                    or state.pending_file_reload or state.pending_controls or state.pending_context_refresh or dial_is_idle())
+                    or state.pending_file_reload or state.pending_controls or state.pending_context_refresh or state.pending_calibration
+                    or dial_is_idle() or calibration.calibration_expired())
 
 
 def dial_is_idle():
@@ -67,6 +68,7 @@ def process_pending_driver_updates(gesture_idle=True):
         calibration.start_calibration()
     elif calibration_request == "cancel":
         calibration.stop_calibration(cancelled=True)
+    calibration.end_expired_calibration()
 
     if reload_file:
         try:
