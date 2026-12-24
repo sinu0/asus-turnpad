@@ -377,6 +377,14 @@ class DistributionPackagesTest(unittest.TestCase):
             with self.subTest(service=unit.name):
                 self.assertRegex(unit.read_text(), r"(?m)^ExecStart=/usr/bin/python3 /usr/share/asus-turnpad/")
 
+    def test_a_crash_at_import_reaches_the_journal(self):
+        for unit in (*sorted(ROOT.glob("*.service")), *sorted((ROOT / "packaging").glob("*.service"))):
+            with self.subTest(service=str(unit.relative_to(ROOT))):
+                self.assertNotRegex(unit.read_text(), r"(?m)^StandardError=(?!journal$)")
+                # Without the line it follows StandardOutput.
+                if "\nStandardOutput=null\n" in unit.read_text():
+                    self.assertIn("\nStandardError=journal\n", unit.read_text())
+
     def test_layer_shell_dial_service(self):
         # Exit status 3 = no layer-shell here (GNOME, X11): never restarted.
         for unit in (ROOT / "asus-turnpad-overlay.service", ROOT / "packaging" / "asus-turnpad-overlay.service"):
