@@ -2,14 +2,15 @@
 
 Only entries of catalog.CATALOG run, with the properties written there. An
 operator needs a window, screen, area and region (a timer has none), so the
-call is wrapped in `bpy.context.temp_override` of the largest area of the type
-the entry needs. Without a window (`blender -b`) the entries that need one
+call is wrapped in `bpy.context.temp_override` of the area of the type the
+entry needs that is under the pointer, else the largest one. Without a window (`blender -b`) the entries that need one
 fail with a readable error."""
 
 import bpy
 
 from . import catalog
 from . import context
+from . import pointer
 from . import protocol
 
 # What an operator returns that counts as done: it ran, or a modal operator /
@@ -26,12 +27,14 @@ def _window_region(area):
 
 def find_override(area_type):
     """Keyword arguments for temp_override of the best area, None when there is
-    no such area. "ANY" takes any area but prefers a 3D view; the largest wins."""
+    no such area. The one under the pointer wins, as for Blender's own shortcuts,
+    then the largest; "ANY" takes any area but prefers a 3D view to a larger one."""
     best = None
     for window in bpy.context.window_manager.windows:
         screen = window.screen
         if screen is None:
             continue
+        point = pointer.position(window)
         for area in screen.areas:
             if area_type == "ANY":
                 preferred = 1 if area.type == "VIEW_3D" else 0
@@ -42,7 +45,7 @@ def find_override(area_type):
             region = _window_region(area)
             if region is None:
                 continue
-            rank = (preferred, area.width * area.height)
+            rank = (pointer.is_over(area, point), preferred, area.width * area.height)
             if best is None or rank > best[0]:
                 best = (rank, {"window": window, "screen": screen, "area": area, "region": region})
     return None if best is None else best[1]
@@ -59,7 +62,10 @@ def _execute(command):
     if command.kind == "menu":
         return bpy.ops.wm.call_menu("INVOKE_DEFAULT", name=command.target)
     mode = "INVOKE_DEFAULT" if command.kind == "op" else "EXEC_DEFAULT"
-    return _operator(command.target)(mode, **command.props)
+    # An undo step of its own, which operators called from Python leave out by default.
+    # Not in a background session: Blender 5.3 crashes there.
+    undo = not bpy.app.background
+    return _operator(command.target)(mode, undo, **command.props)
 
 
 def _judge(command, result):

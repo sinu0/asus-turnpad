@@ -8,14 +8,18 @@ import types
 
 
 class Area:
-    def __init__(self, type, width=100, height=100):
+    def __init__(self, type, width=100, height=100, x=0, y=0):
         self.type = type
+        self.x = x
+        self.y = y
         self.width = width
         self.height = height
         self.regions = [types.SimpleNamespace(type="HEADER"), types.SimpleNamespace(type="WINDOW")]
 
 
 class Window:
+    pointer = (-1, -1)      # outside
+
     def __init__(self, *areas):
         self.screen = types.SimpleNamespace(areas=list(areas))
         self.workspace = types.SimpleNamespace(tools=types.SimpleNamespace(
@@ -23,8 +27,9 @@ class Window:
 
 
 class Ops:
-    """bpy.ops: every operator is recorded as (path, execution context,
-    properties); `results` and `errors` script the answers by operator path."""
+    """bpy.ops: every operator is recorded as (path, execution context, undo,
+    properties); `results` and `errors` script the answers by operator path. The
+    add-on's own operators run."""
 
     def __init__(self):
         self.calls = []
@@ -39,8 +44,12 @@ class Ops:
             def __getattr__(self, name):
                 path = "%s.%s" % (category, name)
 
-                def call(exec_context, /, **props):
-                    ops.calls.append((path, exec_context, props))
+                def call(exec_context, undo=False, /, **props):
+                    for own in Operator.__subclasses__():
+                        if own.bl_idname == path:
+                            x, y = FakeBpy.current_override["window"].pointer
+                            return own().invoke(None, types.SimpleNamespace(mouse_x=x, mouse_y=y))
+                    ops.calls.append((path, exec_context, undo, props))
                     ops.overrides_seen.append(dict(FakeBpy.current_override))
                     if path in ops.errors:
                         raise ops.errors[path]
@@ -67,6 +76,10 @@ class AddonPreferences:
     pass
 
 
+class Operator:
+    pass
+
+
 class FakeBpy(types.ModuleType):
     current_override = {}
 
@@ -83,7 +96,7 @@ class FakeBpy(types.ModuleType):
         self.props = types.ModuleType("bpy.props")
         self.props.BoolProperty = lambda **kw: ("bool", kw)
         self.props.StringProperty = lambda **kw: ("string", kw)
-        self.types = types.SimpleNamespace(AddonPreferences=AddonPreferences)
+        self.types = types.SimpleNamespace(AddonPreferences=AddonPreferences, Operator=Operator)
         self.registered = []
         self.utils = types.SimpleNamespace(
             register_class=self.registered.append,

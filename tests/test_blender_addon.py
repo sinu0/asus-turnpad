@@ -17,6 +17,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "integrations", "blender"))
@@ -26,7 +27,7 @@ import fake_bpy                                  # noqa: E402
 
 BPY = fake_bpy.install()
 
-from turnpad import catalog, client, context, protocol, runner   # noqa: E402
+from turnpad import catalog, client, context, pointer, protocol, runner   # noqa: E402
 import turnpad                                                   # noqa: E402
 from turnpad import service as service_module                    # noqa: E402
 
@@ -310,6 +311,18 @@ class ClientTests(unittest.TestCase):
         self.assertFalse(self.client.connected)
         self.assertIn("Cannot reach", self.client.status())
 
+    def test_a_flatpak_says_what_to_do(self):
+        # Any file that exists stands in for the one of a Flatpak.
+        with mock.patch.object(client, "FLATPAK_INFO", __file__):
+            self.driver.server.close()
+            self.client.tick()
+            self.assertIn("restart Blender", self.client.status())
+            os.unlink(self.driver.path)
+            self.clock.now += client.RECONNECT_S
+            self.client.last_error = ""
+            self.client.tick()
+            self.assertIn("INSTALL.md", self.client.status())
+
     def test_no_socket_path(self):
         c = client.AppLinkClient(lambda: None, {}, {}, self._on_run, clock=self.clock)
         c.tick()
@@ -369,6 +382,25 @@ class RunnerTests(unittest.TestCase):
         self.assertIs(override["screen"], window.screen)
         self.assertEqual(override["region"].type, "WINDOW")
 
+    def test_the_view_under_the_pointer_wins_over_a_larger_one(self):
+        small, big = fake_bpy.Area("VIEW_3D", 100, 600), fake_bpy.Area("VIEW_3D", 800, 600, x=100)
+        timeline = fake_bpy.Area("DOPESHEET_EDITOR", 900, 100, y=600)
+        window = window_with(small, big, timeline)
+        for point, command, area in (
+            ((99, 5), "view.top", small), ((100, 5), "view.top", big), ((50, 650), "view.top", big),
+            ((50, 650), "ui.maximize_area", timeline), ((50, 700), "ui.maximize_area", big),
+        ):
+            with self.subTest(point=point, command=command):
+                window.pointer = point
+                self.assertEqual(runner.run(command), (True, ""))
+                self.assertIs(BPY.ops.overrides_seen[-1]["area"], area)
+
+    def test_without_events_the_pointer_is_unknown(self):
+        window = window_with(fake_bpy.Area("VIEW_3D"))
+        window.pointer = None
+        self.assertIsNone(pointer.position(window))
+        self.assertEqual(runner.run("view.top"), (True, ""))
+
     def test_call_op_pie_and_menu_use_their_execution_context(self):
         window_with(fake_bpy.Area("VIEW_3D"))
         runner.run("view.front")
@@ -376,11 +408,17 @@ class RunnerTests(unittest.TestCase):
         runner.run("view.pie_shading")
         runner.run("object.add_menu")
         self.assertEqual(BPY.ops.calls, [
-            ("view3d.view_axis", "EXEC_DEFAULT", {"type": "FRONT"}),
-            ("transform.translate", "INVOKE_DEFAULT", {}),
-            ("wm.call_menu_pie", "INVOKE_DEFAULT", {"name": "VIEW3D_MT_shading_pie"}),
-            ("wm.call_menu", "INVOKE_DEFAULT", {"name": "VIEW3D_MT_add"}),
+            ("view3d.view_axis", "EXEC_DEFAULT", True, {"type": "FRONT"}),
+            ("transform.translate", "INVOKE_DEFAULT", True, {}),
+            ("wm.call_menu_pie", "INVOKE_DEFAULT", False, {"name": "VIEW3D_MT_shading_pie"}),
+            ("wm.call_menu", "INVOKE_DEFAULT", False, {"name": "VIEW3D_MT_add"}),
         ])
+
+    def test_save_opens_the_file_browser_for_a_new_file(self):
+        window_with(fake_bpy.Area("PROPERTIES"))
+        runner.run("ui.save")
+        self.assertEqual(BPY.ops.calls, [("wm.save_mainfile", "INVOKE_DEFAULT", True, {})])
+        self.assertIn("window", BPY.ops.overrides_seen[-1])     # the browser opens in one
 
     def test_a_renamed_menu_is_called_by_the_name_this_blender_has(self):
         command = catalog.BY_ID["sculpt.pie_automasking"]
@@ -392,7 +430,7 @@ class RunnerTests(unittest.TestCase):
         window_with(fake_bpy.Area("VIEW_3D"))
         runner.run("mode.toggle_edit")
         self.assertEqual(BPY.ops.calls[-1],
-                         ("object.mode_set", "EXEC_DEFAULT", {"mode": "EDIT", "toggle": True}))
+                         ("object.mode_set", "EXEC_DEFAULT", True, {"mode": "EDIT", "toggle": True}))
 
     def test_no_window_fails_gracefully(self):
         self.assertEqual(runner.run("view.frame_all"), (False, "no 3D view"))
@@ -430,6 +468,12 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("window", error)
         self.assertEqual(BPY.ops.calls, [])
+
+    def test_no_undo_step_in_a_background_session(self):
+        window_with(fake_bpy.Area("VIEW_3D"))
+        BPY.app.background = True
+        runner.run("object.delete")
+        self.assertEqual(BPY.ops.calls[-1][:3], ("object.delete", "EXEC_DEFAULT", False))
 
     def test_operator_results(self):
         window_with(fake_bpy.Area("VIEW_3D"))
@@ -581,13 +625,13 @@ class RegistrationTests(unittest.TestCase):
         turnpad.register()
         self.assertTrue(BPY.app.timers.is_registered(turnpad._tick))
         self.assertIn(turnpad._on_load_post, BPY.app.handlers.load_post)
-        self.assertIn(turnpad.TurnpadPreferences, BPY.registered)
+        self.assertEqual(BPY.registered, [turnpad.TurnpadPreferences, pointer.TURNPAD_OT_read_pointer])
         self.assertIsNotNone(turnpad._state["service"])
         turnpad.register()                               # twice is harmless
         turnpad.unregister()
         self.assertFalse(BPY.app.timers.is_registered(turnpad._tick))
         self.assertNotIn(turnpad._on_load_post, BPY.app.handlers.load_post)
-        self.assertNotIn(turnpad.TurnpadPreferences, BPY.registered)
+        self.assertEqual(BPY.registered, [])
         self.assertIsNone(turnpad._state["service"])
         turnpad.unregister()                             # and so is a second unregister
 

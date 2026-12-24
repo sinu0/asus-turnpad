@@ -8,9 +8,10 @@ import bpy
 from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, StringProperty
 
+from . import pointer as _pointer
 from . import service as _service
 
-_state = {"service": None, "class": False}
+_state = {"service": None, "classes": []}
 
 
 def _log(where):
@@ -50,6 +51,9 @@ class TurnpadPreferences(bpy.types.AddonPreferences):
         layout.label(text="Status: " + (service.status() if service else "not running"))
 
 
+_CLASSES = (TurnpadPreferences, _pointer.TURNPAD_OT_read_pointer)
+
+
 def _tick():
     service = _state["service"]
     if service is None:
@@ -71,11 +75,12 @@ def _on_load_post(*_args):
 
 
 def register():
-    if _state["class"]:
+    if _state["classes"]:
         return
     try:
-        bpy.utils.register_class(TurnpadPreferences)
-        _state["class"] = True
+        for item in _CLASSES:
+            bpy.utils.register_class(item)
+            _state["classes"].append(item)
         _state["service"] = _service.Service(_settings)
         if _on_load_post not in bpy.app.handlers.load_post:
             bpy.app.handlers.load_post.append(_on_load_post)
@@ -102,9 +107,8 @@ def unregister():
             service.stop()
         except Exception:
             _log("unregister service")
-    if _state["class"]:
-        _state["class"] = False
+    while _state["classes"]:
         try:
-            bpy.utils.unregister_class(TurnpadPreferences)
+            bpy.utils.unregister_class(_state["classes"].pop())
         except Exception:
             _log("unregister class")
