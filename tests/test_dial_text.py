@@ -57,7 +57,37 @@ class DialTextTest(unittest.TestCase):
             with self.subTest(language=language):
                 if not has_font(language):
                     continue
-                self.assertEqual(text.Line(context(), sample, 16, True)._layout.get_unknown_glyphs_count(), 0)
+                self.assertEqual(text.Line(sample, 16, True)._layout.get_unknown_glyphs_count(), 0)
+
+    def test_latin_text_is_as_heavy_as_cairo_draws_it(self):
+        # Cairo's "normal" is Pango's medium; Pango's normal is a sixth thinner.
+        def ink(draw):
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 40)
+            draw(cairo.Context(surface))
+            surface.flush()
+            return sum(bytes(surface.get_data())[3::4])
+
+        def with_cairo(cr):
+            cr.select_font_face(text.FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+            cr.set_font_size(13)
+            cr.move_to(5, 25)
+            cr.show_text("Undo / Redo")
+
+        expected = ink(with_cairo)
+        self.assertAlmostEqual(ink(lambda cr: text.Line("Undo / Redo", 13).show(cr, 5, 25)), expected, delta=expected * 0.05)
+
+    def test_text_is_the_same_at_every_pixel_density(self):
+        # A compositor's surface has a device scale, dial.js on GNOME at 200 % draws twice as large.
+        def painted(device_scale, drawing_scale):
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 300, 60)
+            surface.set_device_scale(device_scale, device_scale)
+            cr = cairo.Context(surface)
+            cr.scale(drawing_scale, drawing_scale)
+            text.draw(cr, "Undo / Redo", 75, 15, 18, (1, 1, 1, 1), 140)
+            surface.flush()
+            return bytes(surface.get_data())
+
+        self.assertEqual(painted(2, 1), painted(1, 2))
 
     def views(self):
         cases = [

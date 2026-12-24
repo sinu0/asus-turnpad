@@ -123,7 +123,7 @@ class Pen:
         return round(base * self.k * 2) / 2
 
     def width(self, text, size, bold=False, scaled=True):
-        return Line(self.cr, text, self.size(size) if scaled else size, bold).width
+        return Line(text, self.size(size) if scaled else size, bold).width
 
     def fit(self, text, max_w, size, bold=False, scaled=True):
         """The text, cut with "…" to fit max_w."""
@@ -138,7 +138,7 @@ class Pen:
         """Draw text with its baseline at y; returns the width drawn."""
         px = self.size(size) if scaled else size
         text = self.fit(text, max_w, size, bold, scaled)
-        line = Line(self.cr, text, px, bold)
+        line = Line(text, px, bold)
         width = line.width
         self.cr.set_source_rgb(*color[:3])
         line.show(self.cr, x - {"l": 0, "c": width / 2, "r": width}[anchor], y)

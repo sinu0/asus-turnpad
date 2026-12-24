@@ -20,6 +20,8 @@ APP_NOTICE_SECONDS = 6
 def init_socket():
     try:
         state.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        # A window that hangs must not hold up the dial: its messages are dropped.
+        state.sock.setblocking(False)
         log.info("DialPad socket initialized at %s", SOCKET_PATH)
 
     except Exception as e:
@@ -63,7 +65,7 @@ def send_to_socket(payload: dict):
             SOCKET_PATH
         )
     except OSError:
-        # The legacy window is not running.
+        # The legacy window is not running, or its queue is full.
         pass
 
 
