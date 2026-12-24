@@ -106,11 +106,14 @@ def read_config_file():
 
 
 def config_dir_event(name):
-    """A file in the config dir was written or moved in (config watcher thread).
+    """Whether a file written or moved into the config dir means new values (config
+    watcher thread): only this module's own file, programs keep others there too.
 
     The driver's own saves hold config_lock while the event arrives
     (config_set() keeps it 0.1 s after saving), so they are not read back.
     """
+    if name != CONFIG_FILE_NAME:
+        return False
     if state.config_lock.locked():
         log.info("check_config_values_changes: detected internal change of config file -> do nothing -> would be deadlock")
         return False

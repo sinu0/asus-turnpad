@@ -1,7 +1,7 @@
 """What other threads asked for, applied by the input loop between gestures."""
 
 import logging
-from time import time
+from time import monotonic as time
 
 from config.identity import SLUG
 from driver import calibration, config_sync, dial, publish, spacemouse, window

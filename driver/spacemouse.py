@@ -2,7 +2,7 @@
 
 import logging
 import os
-from time import time
+from time import monotonic as time
 
 from libevdev import EV_KEY
 

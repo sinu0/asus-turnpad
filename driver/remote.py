@@ -3,7 +3,7 @@
 import json
 import logging
 import threading
-from time import time
+from time import monotonic as time
 
 import app_suggest
 from app_link import AppLink
