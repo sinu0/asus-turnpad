@@ -9,7 +9,7 @@ dial alike. tests/test_overlay_look.py runs the JavaScript originals in gjs
 and compares; keep both in sync.
 
 A view is a dict like the one in dial.js: {"state", "details", "appearance",
-"accent", "skin"}. "state" keeps the camelCase keys of extension.js.
+"accent", "skin", "textScale"}. "state" keeps the camelCase keys of extension.js.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ POINTER_GLOW_R = _DIAL["POINTER_GLOW_R"]
 POINTER_SIZE = 2 * POINTER_GLOW_R
 ICON_SIZE = _DIAL["ICON_SIZE"]
 CENTER_ICON_SIZE = _DIAL["CENTER_ICON_SIZE"]
+TEXT_SCALE_MAX = _DIAL["TEXT_SCALE_MAX"]
 DEFAULT_ACCENT = tuple(_DIAL["DEFAULT_ACCENT"])
 # A group's list beside the dial.
 LIST_W = _LIST["LIST_W"]
@@ -275,9 +276,17 @@ def pill_placement(monitor, scale, look, width, height, pointer=None) -> dict:
     return {"x": clamp(cx - width / 2, monitor["width"] - width), "y": clamp(cy - height / 2, monitor["height"] - height)}
 
 
-def pill_sizes(scale) -> dict:
-    """pillSizes(): the pill's text, icon and frame at a scale."""
-    return {name: js_round(size * scale) for name, size in SPEC["pill"].items()}
+def pill_sizes(scale, text_scale=1) -> dict:
+    """pillSizes(): the pill's text, icon and frame at a scale; only the
+    text grows with the desktop's text size."""
+    sizes = {**SPEC["pill"], "font": SPEC["pill"]["font"] * bound_text_scale(text_scale)}
+    return {name: js_round(size * scale) for name, size in sizes.items()}
+
+
+def bound_text_scale(factor) -> float:
+    """boundTextScale(): the desktop's text scaling factor as far as the
+    dial follows it; it never makes the text smaller than designed."""
+    return max(1, min(TEXT_SCALE_MAX, factor or 1))
 
 
 # --- driver state -----------------------------------------------------------
@@ -347,14 +356,16 @@ def merge_details(details: dict, text: str) -> None:
         details.update(update)
 
 
-def make_view(state: dict, details: dict, appearance: dict, skin: dict) -> dict:
-    """A view as dial.js expects it; skin from config.skins.resolve_skin()."""
+def make_view(state: dict, details: dict, appearance: dict, skin: dict, text_scale: float = 1) -> dict:
+    """A view as dial.js expects it; skin from config.skins.resolve_skin(),
+    text_scale: the desktop's text scaling factor."""
     return {
         "state": state,
         "details": details,
         "appearance": appearance,
         "accent": parse_color(appearance.get("accent"), DEFAULT_ACCENT),
         "skin": skin,
+        "textScale": text_scale,
     }
 
 
@@ -562,13 +573,15 @@ def pointer_placement(view):
 
 def content_key(view) -> str:
     """contentKey(): everything the content layer depends on besides the
-    skin and the overlay settings; equal keys paint equal content."""
+    skin and the overlay settings; equal keys paint equal content. Unlike in
+    the Shell, where icons are actors, they are part of this layer."""
     state, details = view["state"], view["details"]
     return json.dumps([
         state["enabled"], state["title"], state["titles"], state["menuTitles"], state["value"],
         state["valueAngleStart"], state["unit"], state["centerPressed"], state["valueShowOnlyProgress"],
         details.get("profile"), details.get("mode"), details.get("colors"), details.get("color"),
         details.get("hints"), details.get("parent"), details.get("submenu"),
+        state["icons"], state["menuIcons"], details.get("icon"),
     ], default=str)
 
 

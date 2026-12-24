@@ -7,6 +7,7 @@ use the same icon files, so the pictures differ only by rendering noise
 """
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -29,10 +31,41 @@ try:
 except (ImportError, ValueError):
     cairo = None
 
-from dial_cases import CASES, MIN_PIXELS, case_view, changed_pixels, list_placement, reference_cases  # noqa: E402
+from dial_cases import (  # noqa: E402
+    CASES, COLORS, MENU, MIN_PIXELS, NO_TITLES, case_view, changed_pixels, list_placement, reference_cases, signal,
+)
+from config.skins import builtin_skins, resolve_skin  # noqa: E402
 from overlay import look  # noqa: E402
 
 ICON_THEMES = ["/usr/share/icons/Adwaita", "/usr/share/icons/AdwaitaLegacy", "/usr/share/icons/hicolor"]
+
+# States a compositor test does not need: other scripts, long names, a large
+# text size and more functions than fit at full size.
+TEXT_CASES = [
+    {
+        "name": "scripts",
+        "overlay": {"skin": "glass"},
+        "signal": signal("בהירות 🎨", ["בהירות 🎨", "ระดับเสียง", "音量"]),
+        "details": {"profile": "日本語", "colors": COLORS,
+                    "submenu": {"title": "音量", "items": ["静かにする", "🔊", "A name that is far too long for a row"],
+                                "selected": 2}},
+    },
+    {
+        "name": "large-text",
+        "overlay": {"skin": "frost"},
+        "textScale": 1.25,
+        "signal": signal("音量を調整する機能の名前", NO_TITLES, value=64, unit="%"),
+        "details": {"profile": "Default", "colors": COLORS, "color": "#f4c95d",
+                    "hints": {"ccw": "A very long description of it", "cw": "大きくする", "center": "Mute"}},
+    },
+    {
+        "name": "sixteen-functions",
+        "overlay": {"skin": "glass"},
+        "signal": signal("Menu", [f"Function {n}" for n in range(16)]),
+        "details": {"profile": "A profile with a long name", "colors": COLORS},
+    },
+]
+ALL_CASES = [*CASES, *TEXT_CASES]
 
 
 def find_icon(name, cache={}):  # noqa: B006 (a cache on purpose)
@@ -92,7 +125,7 @@ class LivePainterTest(unittest.TestCase):
         cls.directory = tempfile.TemporaryDirectory(prefix="turnpad-live-painter-")
         cls.output = Path(cls.directory.name)
         cases = cls.output / "cases.json"
-        cases.write_text(json.dumps(reference_cases()))
+        cases.write_text(json.dumps(reference_cases(ALL_CASES)))
         subprocess.run(["gjs", "-m", str(ROOT / "tests" / "render_dial_reference.js"), str(cases),
                         str(cls.output / "reference")], check=True, capture_output=True, timeout=120)
 
@@ -101,7 +134,7 @@ class LivePainterTest(unittest.TestCase):
         cls.directory.cleanup()
 
     def test_every_case_matches_dial_js(self):
-        for case in CASES:
+        for case in ALL_CASES:
             with self.subTest(case=case["name"]):
                 python = self.output / f"{case['name']}.png"
                 paint_python(case_view(case), python)
@@ -113,7 +146,7 @@ class LivePainterTest(unittest.TestCase):
         from overlay.painter import paint_live_submenu
 
         lists = 0
-        for case in CASES:
+        for case in ALL_CASES:
             view = case_view(case)
             placed = list_placement(view)
             reference = self.output / "reference" / f"{case['name']}-list.png"
@@ -127,7 +160,7 @@ class LivePainterTest(unittest.TestCase):
                 python = self.output / f"{case['name']}-list.png"
                 surface.write_to_png(str(python))
                 self.assertEqual(changed_pixels(reference, python), 0)
-        self.assertEqual(lists, 2)
+        self.assertEqual(lists, 3)
 
     def test_layers_paint_like_the_whole_dial(self):
         # The layer-shell dial paints three layers; together they are the dial.
@@ -147,6 +180,49 @@ class LivePainterTest(unittest.TestCase):
         surface.write_to_png(str(self.output / "layers.png"))
         paint_python(view, self.output / "whole.png")
         self.assertLess(changed_pixels(self.output / "whole.png", self.output / "layers.png"), MIN_PIXELS)
+
+    def test_the_preview_paints_like_the_live_dial(self):
+        # paint_dial() of the settings app has a gauge, centre and pointer of its own.
+        from overlay.painter import PAINTED_D, DialView, paint_dial, paint_live_dial
+
+        submenu = {"title": "Brightness", "items": ["Size", "Opacity"], "colors": COLORS, "selected": 1}
+        states = [
+            ("menu", signal("Menu"), {}, {}),
+            ("highlighted", signal("Zoom"), {"pointer": 228}, {"title": "Zoom", "pointer": 228}),
+            ("level", signal("Volume", NO_TITLES, value=64, unit="%"), {"color": COLORS[0], "pointer": 118},
+             {"title": "Volume", "selected": True, "value": 64, "unit": "%", "pointer": 118}),
+            ("endless", signal("Zoom", NO_TITLES), {"color": COLORS[3]}, {"title": "Zoom", "selected": True}),
+            ("group", signal("Opacity"), {"submenu": submenu}, {"title": "Opacity", "submenu": submenu}),
+        ]
+        skins = builtin_skins()
+        for skin_id in skins:
+            for name, overlay_state, details, shown in states:
+                with self.subTest(skin=skin_id, state=name):
+                    live, preview = (cairo.ImageSurface(cairo.FORMAT_ARGB32, PAINTED_D, PAINTED_D) for _ in range(2))
+                    cr = cairo.Context(live)
+                    cr.translate(PAINTED_D / 2 - look.DIAL_R, PAINTED_D / 2 - look.DIAL_R)
+                    view = case_view({"overlay": {"skin": skin_id, "show_hints": False}, "signal": overlay_state,
+                                      "details": {"profile": "Krita", "colors": COLORS, "pointer": -1, **details}})
+                    paint_live_dial(cr, view)
+                    paint_dial(cairo.Context(preview), DialView(resolve_skin(skins, skin_id), MENU, COLORS,
+                                                                profile="Krita", **shown), 0, 0, PAINTED_D)
+                    live.write_to_png(str(self.output / "live.png"))
+                    preview.write_to_png(str(self.output / "preview.png"))
+                    self.assertLess(changed_pixels(self.output / "live.png", self.output / "preview.png"), MIN_PIXELS)
+
+    def test_many_functions_keep_apart(self):
+        from overlay import painter
+
+        for count, tile_size in ((8, 1.25), (12, 1), (14, 1), (16, 1.25), (24, 1)):
+            view = case_view({"overlay": {}, "signal": signal("Menu", [f"F{n}" for n in range(count)]), "details": {}})
+            view["skin"] = {**view["skin"], "tileSize": tile_size}
+            with self.subTest(count=count, tile_size=tile_size), \
+                    mock.patch.object(painter, "_tile_path", wraps=painter._tile_path) as tiles:
+                painter.paint_content(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 360, 406)), view)
+                radius = tiles.call_args.args[3]
+                self.assertLess(2 * radius, 2 * look.ICON_R * math.sin(math.pi / count))
+                if count <= 12 and tile_size == 1:
+                    self.assertEqual(radius, painter.BUBBLE_R)
 
     def test_twice_the_pixels(self):
         # HiDPI outputs: the cached centre disc follows the pixel density.

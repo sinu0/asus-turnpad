@@ -6,7 +6,7 @@
 //   gjs -m tests/render_dial_reference.js cases.json output-directory
 //
 // cases.json: [{name, skin, accent, appearance, state, details,
-// pixelScale?, monitor?}], state and details as in extension.js. Writes
+// textScale?, pixelScale?, monitor?}], state and details as in extension.js. Writes
 // <name>.png, transparent around the dial, overlayPlacement() size at the
 // given pixel scale, and with a group's list open <name>-list.png, its
 // submenuPlacement() beside the dial on monitor ({width, height}, logical).
@@ -101,6 +101,7 @@ for (const entry of readJson(casesPath)) {
         appearance: entry.appearance,
         state: entry.state,
         details: entry.details,
+        textScale: entry.textScale,
     };
     const scale = view.appearance.scale;
     const pixels = entry.pixelScale ?? 1;

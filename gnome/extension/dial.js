@@ -1,7 +1,10 @@
 // Painting of the on-screen dial. Shared by the Shell extension and the
 // preview renderer in tools/, so it imports nothing from GNOME Shell.
 import Cairo from 'cairo';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Pango from 'gi://Pango';
+import PangoCairo from 'gi://PangoCairo';
 
 // Sizes, names and rules this file shares with the Python dial (overlay/,
 // config/skins.py, config/labels.py): dial_spec.json next to it. Read once
@@ -14,10 +17,12 @@ export const SPEC = JSON.parse(new TextDecoder().decode(SPEC_BYTES));
 // Logical geometry; everything is multiplied by the configured scale.
 export const { DIAL_D, HINT_H, DEFAULT_ACCENT } = SPEC.dial;
 export const DIAL_R = DIAL_D / 2;
-// OUTER_R leaves room around the disc for its symmetric shadow.
+// OUTER_R leaves room around the disc for its symmetric shadow. NOTE_SIZE is
+// the size of the small texts, TITLE_W and NOTE_W the room for a name and a
+// small text inside the centre disc.
 const {
     OUTER_R, ICON_R, BUBBLE_R, HIGHLIGHT_R, GAUGE_R, GAUGE_W, GAUGE_STEPS, CENTER_R, POINTER_GLOW_R,
-    ICON_SIZE, CENTER_ICON_SIZE, HINT_W, FONT,
+    ICON_SIZE, CENTER_ICON_SIZE, HINT_W, HINT_TEXT_W, FONT, NOTE_SIZE, TITLE_W, NOTE_W, TEXT_SCALE_MAX, TEXT_FIT_MIN,
 } = SPEC.dial;
 // Half the size of the square around the centre disc and its halo.
 const CENTER_EXTENT = CENTER_R + 12;
@@ -52,7 +57,7 @@ export const DEFAULT_SKIN = DEFAULT_APPEARANCE.skin;
 // dark glass look, used when skins.json cannot be read.
 const {
     MENU_STYLES, DIAL_SHAPES, TILE_SHAPES, TILE_SIZE_MIN, TILE_SIZE_MAX,
-    OUTLINE_POINTS_MIN, OUTLINE_POINTS_MAX, OUTLINE_RADIUS_MIN, OUTLINE_BOX, FALLBACK_SKIN,
+    OUTLINE_POINTS_MIN, OUTLINE_POINTS_MAX, OUTLINE_RADIUS_MIN, OUTLINE_BOX, IMAGE_PIXELS_MAX, FALLBACK_SKIN,
 } = SPEC.skins;
 
 // Farthest a point at this position may go, as a fraction of the radius.
@@ -250,9 +255,11 @@ export function pillPlacement(monitor, scale, look, width, height, pointer = nul
     };
 }
 
-// Sizes of the pill's text, icon and frame at a scale.
-export function pillSizes(scale) {
-    return Object.fromEntries(Object.entries(SPEC.pill).map(([name, size]) => [name, Math.round(size * scale)]));
+// Sizes of the pill's text, icon and frame at a scale; only the text grows
+// with the desktop's text size (textScale).
+export function pillSizes(scale, textScale = 1) {
+    const sizes = { ...SPEC.pill, font: SPEC.pill.font * boundTextScale(textScale) };
+    return Object.fromEntries(Object.entries(sizes).map(([name, size]) => [name, Math.round(size * scale)]));
 }
 
 // Function names map to GNOME (Adwaita) symbolic icons, the same set the
@@ -353,16 +360,12 @@ function resolveOutline(outline) {
     };
 }
 
-function truncate(text, length) {
-    text = String(text || '');
-    return text.length > length ? `${text.slice(0, length - 1)}…` : text;
-}
-
 // --- state helpers ------------------------------------------------------
 //
-// A view is { state, details, appearance, accent, skin }: the driver's
-// overlay state and details, the overlay section of config.json, the parsed
-// accent colour and a resolved skin.
+// A view is { state, details, appearance, accent, skin, textScale }: the
+// driver's overlay state and details, the overlay section of config.json,
+// the parsed accent colour, a resolved skin and the desktop's text scaling
+// factor (optional).
 
 export function segmentState(state) {
     const menu = state.titles.some(label => Boolean(label));
@@ -665,10 +668,13 @@ function drawSubmenu(cr, view, submenu, side) {
     cr.stroke();
 
     const headerY = top + LIST_HEADER_H / 2 + 1;
-    drawAlignedText(cr, truncate(submenu.title.toUpperCase(), 22), left + 18, headerY, 9.5, palette.muted, 'left', true);
-    if (submenu.items.length > submenu.rows) {
-        drawAlignedText(cr, `${submenu.selected + 1} / ${submenu.items.length}`,
-            left + panelW - 18, headerY, 9.5, palette.muted, 'right');
+    const scrolls = submenu.items.length > submenu.rows;
+    drawText(cr, view, submenu.title.toUpperCase(), left + 18, headerY, {
+        size: NOTE_SIZE, color: palette.muted, align: 'left', bold: true, room: panelW - (scrolls ? 98 : 36),
+    });
+    if (scrolls) {
+        drawText(cr, view, `${submenu.selected + 1} / ${submenu.items.length}`, left + panelW - 18, headerY,
+            { size: NOTE_SIZE, color: palette.muted, align: 'right', room: 56 });
     }
 
     for (let row = 0; row < submenu.rows; row++) {
@@ -693,15 +699,18 @@ function drawSubmenu(cr, view, submenu, side) {
             cr.setSourceRGBA(color[0], color[1], color[2], 0.75);
             cr.stroke();
         }
-        drawAlignedText(cr, truncate(submenu.items[position], 20), box.x + 44, middle, 13,
-            selected ? palette.iconOnColor : palette.text, 'left', selected);
+        drawText(cr, view, submenu.items[position], box.x + 44, middle, {
+            size: 13, color: selected ? palette.iconOnColor : palette.text, align: 'left', bold: selected,
+            room: box.width - 54,
+        });
         cr.popGroupToSource();
         cr.paintWithAlpha(listRowFaded(submenu, row) ? 0.4 : 1);
     }
 
     if (hints) {
         const footerY = top + LIST_HEADER_H + submenu.rows * LIST_ROW_H + LIST_FOOTER_H / 2;
-        drawCenteredText(cr, LIST_FOOTER, left + panelW / 2, footerY, 8.5, palette.muted, false);
+        drawText(cr, view, LIST_FOOTER, left + panelW / 2, footerY,
+            { size: NOTE_SIZE, color: palette.muted, room: panelW - 16 });
     }
     cr.restore();
 }
@@ -716,11 +725,21 @@ export function clearImageCache() {
     images.clear();
 }
 
+// Width times height from the head of a PNG file: a small file can hold a
+// picture that takes gigabytes once it is read.
+function pngPixels(path) {
+    const stream = Gio.File.new_for_path(path).read(null);
+    const head = new DataView(stream.read_bytes(24, null).toArray().slice().buffer);
+    stream.close(null);
+    return head.getUint32(16) * head.getUint32(20);
+}
+
 function loadImage(path) {
     if (!images.has(path)) {
         let image = null;
         try {
-            image = Cairo.ImageSurface.createFromPNG(path);
+            if (pngPixels(path) <= IMAGE_PIXELS_MAX)
+                image = Cairo.ImageSurface.createFromPNG(path);
         } catch (_) {
             // A missing or broken picture leaves the plain disc.
         }
@@ -885,10 +904,13 @@ function wedge(cr, cx, cy, inner, outer, start, end) {
 
 function drawBubbleMenu(cr, view, cx, cy) {
     const palette = view.skin.palette;
+    const slices = menuSlices(view);
+    // Many functions get smaller bubbles, which never touch their neighbours.
+    const radius = Math.min(BUBBLE_R * view.skin.tileSize, ICON_R * Math.sin(Math.PI / slices.length) - 1);
     cr.save();
     cr.setLineCap(Cairo.LineCap.ROUND);
 
-    for (const { index, label, active, start, end, mid } of menuSlices(view)) {
+    for (const { index, label, active, start, end, mid } of slices) {
         const x = cx + Math.cos(mid) * ICON_R;
         const y = cy + Math.sin(mid) * ICON_R;
 
@@ -913,7 +935,6 @@ function drawBubbleMenu(cr, view, cx, cy) {
             cr.stroke();
         }
 
-        const radius = BUBBLE_R * view.skin.tileSize;
         tilePath(cr, x, y, radius, view.skin.tile);
         if (active) {
             cr.setSourceRGBA(...color);
@@ -1089,22 +1110,26 @@ function drawCenter(cr, view, cx, cy, cache) {
 
     const title = state.title;
     const profile = (details.profile || '').toUpperCase();
+    const name = (text, y, [large, small]) => drawText(cr, view, text, cx, y,
+        { size: [...text].length > 10 ? small : large, color: palette.text, bold: true, room: TITLE_W });
+    const note = (text, y, room = NOTE_W) => drawText(cr, view, text, cx, y,
+        { size: NOTE_SIZE, color: palette.muted, room });
     if (selectedMode) {
         const value = !state.valueShowOnlyProgress && state.unit
             ? `${state.value}${state.unit}`
             : '';
-        drawCenteredText(cr, truncate(title, 14), cx, cy + 2, title.length > 10 ? 13 : 16, palette.text, true);
+        name(title, cy + 2, [16, 13]);
+        // In the text's colour: the function's own can be hard to read.
         if (value)
-            drawCenteredText(cr, value, cx, cy + 27, 18, accent, true);
+            drawText(cr, view, value, cx, cy + 27, { size: 18, color: palette.text, bold: true, room: NOTE_W });
         else if (profile)
-            drawCenteredText(cr, truncate(profile, 16), cx, cy + 26, 8.5, palette.muted, false);
+            note(profile, cy + 26);
     } else if (title && title !== 'Menu') {
-        drawCenteredText(cr, truncate(title, 14), cx, cy + 10, title.length > 10 ? 13 : 16, palette.text, true);
-        const action = openSubmenu(view) ? 'Tap to choose' : 'Release to select';
-        drawCenteredText(cr, action, cx, cy + 32, 8.5, palette.muted, false);
+        name(title, cy + 10, [16, 13]);
+        note(openSubmenu(view) ? 'Tap to choose' : 'Release to select', cy + 32);
     } else {
-        drawCenteredText(cr, truncate(profile || 'DIAL', 14), cx, cy - 8, profile.length > 10 ? 11 : 13, palette.text, true);
-        drawCenteredText(cr, 'Choose a function', cx, cy + 14, 9, palette.muted, false);
+        name(profile || 'DIAL', cy - 8, [13, 11]);
+        note('Choose a function', cy + 14, TITLE_W);
     }
     cr.restore();
 }
@@ -1115,14 +1140,13 @@ function drawHints(cr, view, cx, cy) {
     const palette = view.skin.palette;
     const hints = view.details.hints || {};
     const multi = view.details.mode !== 'single';
-    const ccw = truncate(hints.ccw, 20);
-    const cw = truncate(hints.cw, 20);
+    const ccw = String(hints.ccw || '');
+    const cw = String(hints.cw || '');
     // A function of a group goes back to the group's list.
     const back = view.details.parent ? 'back' : 'menu';
     let center = '';
     if (hints.center) {
-        const action = truncate(hints.center, 26);
-        center = multi ? `Tap: ${action}  ·  Hold: ${back}` : `Tap: ${action}`;
+        center = multi ? `Tap: ${hints.center}  ·  Hold: ${back}` : `Tap: ${hints.center}`;
     } else if (multi) {
         center = `Tap centre: ${back}`;
     }
@@ -1141,24 +1165,25 @@ function drawHints(cr, view, cx, cy) {
     const arrowColor = functionColor(view);
     if (ccw) {
         drawTurnArrow(cr, cx - HINT_W / 2 + 18, top + 12, false, arrowColor);
-        drawAlignedText(cr, ccw, cx - HINT_W / 2 + 30, top + 12, 11, palette.text, 'left');
+        drawText(cr, view, ccw, cx - HINT_W / 2 + 30, top + 12,
+            { size: 11, color: palette.text, align: 'left', room: HINT_TEXT_W });
     }
     if (cw) {
         drawTurnArrow(cr, cx + HINT_W / 2 - 18, top + 12, true, arrowColor);
-        drawAlignedText(cr, cw, cx + HINT_W / 2 - 30, top + 12, 11, palette.text, 'right');
+        drawText(cr, view, cw, cx + HINT_W / 2 - 30, top + 12,
+            { size: 11, color: palette.text, align: 'right', room: HINT_TEXT_W });
     }
     if (center)
-        drawCenteredText(cr, center, cx, top + 29, 9, palette.muted, false);
+        drawText(cr, view, center, cx, top + 29, { size: NOTE_SIZE, color: palette.muted, room: HINT_W - 24 });
     cr.restore();
 }
 
 function drawTurnArrow(cr, x, y, clockwise, color) {
-    // Drawn instead of ↺/↻, which the Cairo toy font cannot render.
+    // Drawn instead of ↺/↻, which look different in every font.
     const radius = 5.5;
     const start = clockwise ? -Math.PI * 0.85 : -Math.PI * 0.15;
     const end = clockwise ? Math.PI * 0.45 : Math.PI * 0.55;
     cr.save();
-    // showText() leaves a current point; start a fresh path.
     cr.newPath();
     cr.setLineWidth(1.6);
     cr.setLineCap(Cairo.LineCap.ROUND);
@@ -1189,28 +1214,48 @@ function roundedRect(cr, x, y, width, height, radius) {
     cr.closePath();
 }
 
-function setFont(cr, size, bold) {
-    cr.setFontSize(size);
-    cr.selectFontFace(FONT, Cairo.FontSlant.NORMAL, bold ? Cairo.FontWeight.BOLD : Cairo.FontWeight.NORMAL);
+// The desktop's text scaling factor as far as the dial follows it: it never
+// makes the text smaller than designed.
+function boundTextScale(factor) {
+    return Math.max(1, Math.min(TEXT_SCALE_MAX, factor || 1));
 }
 
-function drawCenteredText(cr, text, x, y, size, color, bold) {
+// One line of text, vertically centred on y. Pango takes letters FONT lacks
+// (Chinese, Hebrew, emoji…) from other fonts. The text grows with the
+// desktop's text size as far as the room (a width) allows, gets a little
+// smaller to fit and ends in "…" only when that is not enough.
+function drawText(cr, view, text, x, y, { size, color, room, align = 'center', bold = false }) {
+    const layout = PangoCairo.create_layout(cr);
+    // Letters keep their distance at every scale instead of whole pixels.
+    layout.get_context().set_round_glyph_positions(false);
+    layout.set_single_paragraph_mode(true);
+    layout.set_text(text, -1);
+    const font = new Pango.FontDescription();
+    font.set_family(FONT);
+    font.set_weight(bold ? Pango.Weight.BOLD : Pango.Weight.NORMAL);
+    const setSize = pixels => {
+        font.set_absolute_size(pixels * Pango.SCALE);
+        layout.set_font_description(font);
+        return layout.get_extents()[1].width / Pango.SCALE;
+    };
+    const wanted = size * boundTextScale(view.textScale);
+    const width = setSize(wanted);
+    if (width > room) {
+        const smallest = size * TEXT_FIT_MIN;
+        const fitting = wanted * room / width;
+        setSize(Math.max(smallest, fitting));
+        if (fitting < smallest) {
+            layout.set_width(room * Pango.SCALE);
+            layout.set_ellipsize(Pango.EllipsizeMode.END);
+        }
+    }
+    const [ink] = layout.get_extents();
+    const shift = { left: 0, center: 0.5, right: 1 }[align] * ink.width + ink.x;
     cr.save();
     cr.setSourceRGBA(...color);
-    setFont(cr, size, bold);
-    const extents = cr.textExtents(text);
-    cr.moveTo(x - extents.width / 2 - extents.xBearing, y + extents.height / 2);
-    cr.showText(text);
-    cr.restore();
-}
-
-function drawAlignedText(cr, text, x, y, size, color, align, bold = false) {
-    cr.save();
-    cr.setSourceRGBA(...color);
-    setFont(cr, size, bold);
-    const extents = cr.textExtents(text);
-    const left = align === 'right' ? x - extents.width - extents.xBearing : x - extents.xBearing;
-    cr.moveTo(left, y + extents.height / 2);
-    cr.showText(text);
+    cr.moveTo(x - shift / Pango.SCALE, y + (ink.height / 2 - layout.get_baseline()) / Pango.SCALE);
+    PangoCairo.show_layout(cr, layout);
+    // Without a current point the next path starts afresh.
+    cr.newPath();
     cr.restore();
 }

@@ -22,6 +22,7 @@ from config.schema import DialPadConfig, Profile
 from config.skins import DEFAULT_SKIN, parse_color, resolve_skin
 from overlay import look
 from overlay.painter import DialView, paint_dial
+from overlay.text import Line
 from screen import icons
 from screen.canvas import WIDTH
 from screen.content import (
@@ -39,7 +40,6 @@ from screen.ui import PAGE_NAMES, UIView
 
 log = logging.getLogger("turnpad-screen")
 
-FONT = "Adwaita Sans"
 SAFE_BOTTOM = 238
 BAR_H = 26
 TOP = 27
@@ -122,13 +122,8 @@ class Pen:
     def size(self, base: float) -> float:
         return round(base * self.k * 2) / 2
 
-    def set_font(self, size, bold):
-        self.cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
-        self.cr.set_font_size(size)
-
     def width(self, text, size, bold=False, scaled=True):
-        self.set_font(self.size(size) if scaled else size, bold)
-        return self.cr.text_extents(text).x_advance
+        return Line(self.cr, text, self.size(size) if scaled else size, bold).width
 
     def fit(self, text, max_w, size, bold=False, scaled=True):
         """The text, cut with "…" to fit max_w."""
@@ -143,12 +138,10 @@ class Pen:
         """Draw text with its baseline at y; returns the width drawn."""
         px = self.size(size) if scaled else size
         text = self.fit(text, max_w, size, bold, scaled)
-        self.set_font(px, bold)
-        width = self.cr.text_extents(text).x_advance
-        left = x - {"l": 0, "c": width / 2, "r": width}[anchor]
-        self.cr.move_to(left, y)
+        line = Line(self.cr, text, px, bold)
+        width = line.width
         self.cr.set_source_rgb(*color[:3])
-        self.cr.show_text(text)
+        line.show(self.cr, x - {"l": 0, "c": width / 2, "r": width}[anchor], y)
         return width
 
     def wrap(self, text, width, size, bold, lines):

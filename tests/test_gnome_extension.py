@@ -22,7 +22,7 @@ from overlay import look  # noqa: E402
 
 EXTENSION = ROOT / "gnome" / "extension"
 # Available in plain gjs; every other library belongs to the Shell.
-REAL_MODULES = ("gi://GLib", "gi://Gio")
+REAL_MODULES = ("gi://GLib", "gi://Gio", "gi://Pango", "gi://PangoCairo")
 IMPORT = re.compile(r"^import ([^;]+?) from '((?:gi|resource):[^']+)';", re.M)
 
 SCRIPT = """

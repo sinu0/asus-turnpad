@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from config.labels import segment_icon  # noqa: E402
 from config.presets import (  # noqa: E402
     APP_PACKS,
     BRIGHTNESS_QUERY,
@@ -59,6 +60,14 @@ class VariantsTest(unittest.TestCase):
                 self.assertLessEqual(len(advanced), 8, "sectors stay large enough to hit")
                 count = len([item for _group, item in all_functions(advanced)])
                 self.assertGreater(count, len(basic), "the advanced variant offers more")
+
+    def test_functions_of_a_menu_have_different_icons(self):
+        # The menu shows icons only; the names come up one at a time.
+        for pack in APP_PACKS:
+            for advanced in (False, True):
+                with self.subTest(pack=pack.name, advanced=advanced):
+                    icons = [segment_icon(segment) for segment in profile_for_pack(pack, advanced).segments]
+                    self.assertEqual(len(icons), len(set(icons)), icons)
 
     def test_groups_are_one_level_and_titles_unique(self):
         for pack, advanced, profile in variants():
