@@ -1,7 +1,8 @@
 name: Release
 
 # A pushed tag v0.r<number of commits> builds the .deb and the .rpm, tests
-# those very files and publishes them with SHA256SUMS as a GitHub release.
+# those very files and publishes them with SHA256SUMS as a GitHub release, when
+# the workflow Tests passes for the same commit.
 # Started by hand it publishes nothing; the files are the artifact "release".
 
 on:
@@ -17,6 +18,9 @@ defaults:
     shell: bash
 
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   build:
     strategy:
       matrix:
@@ -24,13 +28,13 @@ jobs:
           # The oldest supported release, so nothing newer slips in.
           - kind: deb
             image: ubuntu:24.04
-            tools: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates build-essential debhelper dh-python
+            tools: apt-get update && apt-get install -y --no-install-recommends git ca-certificates build-essential debhelper dh-python
           - kind: rpm
             image: fedora:latest
-            tools: dnf -y -q install git rpm-build python3-devel systemd-rpm-macros desktop-file-utils
+            tools: dnf -y install git rpm-build python3-devel systemd-rpm-macros desktop-file-utils
     name: build the .${{ matrix.kind }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     container: ${{ matrix.image }}
     steps:
       - name: Install the build tools
@@ -43,12 +47,17 @@ jobs:
 
       - run: git config --global --add safe.directory '*'
 
-      - name: The tag names the version of the packages
+      - name: The tag names the version of the packages and its section of CHANGELOG.md
         if: github.ref_type == 'tag'
         run: |
           version="v0.r$(git rev-list --count HEAD)"
           if [ "$GITHUB_REF_NAME" != "$version" ]; then
               echo "::error::this commit is $version, not $GITHUB_REF_NAME"
+              exit 1
+          fi
+          heading=$(grep -m 1 '^## ' CHANGELOG.md)
+          if ! grep -qwF "$GITHUB_REF_NAME" <<< "$heading"; then
+              echo "::error::the top section of CHANGELOG.md does not name $GITHUB_REF_NAME in its heading"
               exit 1
           fi
 
@@ -73,7 +82,7 @@ jobs:
           - {kind: rpm, image: "fedora:latest"}
     name: test the .${{ matrix.kind }} on ${{ matrix.image }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v7
@@ -93,10 +102,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # By name: the tests leave artifacts in this run too.
       - uses: actions/download-artifact@v8
         with:
+          name: deb
           path: release
-          merge-multiple: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: rpm
+          path: release
 
       - name: Checksums, and the notes from the top section of CHANGELOG.md
         run: |
@@ -112,7 +127,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: collect
+    needs: [collect, tests]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5

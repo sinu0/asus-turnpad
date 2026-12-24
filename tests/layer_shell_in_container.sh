@@ -41,7 +41,7 @@ if [ -z "${TURNPAD_SKIP_PACKAGES:-}" ]; then
     echo "== packages"
     pacman -Syu --noconfirm --needed "${compositor_packages[@]}" gtk4 gtk4-layer-shell \
         python python-gobject python-cairo python-pillow librsvg gjs dbus \
-        adwaita-icon-theme adwaita-fonts >/tmp/pacman.log 2>&1 || { tail -30 /tmp/pacman.log; exit 1; }
+        adwaita-icon-theme adwaita-fonts
 fi
 pacman -Q "${compositor_packages[@]}" gtk4 gtk4-layer-shell 2>/dev/null || true
 
