@@ -2,6 +2,7 @@
 list, key capture helpers, what is found, the suggested modes and which pages
 are useful, all from texts and temporary folders (no hardware)."""
 
+import dataclasses
 import sys
 import tempfile
 import unittest
@@ -291,6 +292,34 @@ class ModesTest(unittest.TestCase):
         config.emulation.enabled = True
         self.assertFalse(hw.apply_modes(config, "", False))
         self.assertTrue(config.emulation.enabled)
+
+
+    def test_dial_modes_of_this_computer(self):
+        config = _default_config()
+        dialpad, knob, nothing = hw.Detected(dialpad="ASUE"), hw.Detected(knob="/dev/hidraw0"), hw.Detected()
+        for main, spacemouse, found, modes in (
+            (hw.MODE_DIALPAD, False, dialpad, [hw.MODE_DIALPAD]),
+            # The driver ignores a SpaceMouse next to a touchpad or the knob.
+            (hw.MODE_DIALPAD, True, dialpad, [hw.MODE_DIALPAD]),
+            (hw.MODE_DIALPAD, True, knob, [hw.MODE_KNOB]),
+            (hw.MODE_TOUCHPAD, True, nothing, [hw.MODE_TOUCHPAD]),
+            (hw.MODE_DIALPAD, True, nothing, [hw.MODE_SPACEMOUSE]),
+            (hw.MODE_MOUSE, True, nothing, [hw.MODE_MOUSE, hw.MODE_SPACEMOUSE]),
+            (hw.MODE_DIALPAD, False, nothing, [hw.MODE_DIALPAD]),
+        ):
+            with self.subTest(main=main, spacemouse=spacemouse, found=found):
+                hw.apply_modes(config, main, spacemouse)
+                self.assertEqual(hw.dial_modes(config, found), modes)
+
+    def test_restart_only_for_what_the_driver_reads_at_start(self):
+        config = _default_config()
+        other = dataclasses.replace(config.mouse, toggle_key="BTN_SIDE")
+        self.assertFalse(hw.needs_restart(config, hw.MODE_DIALPAD, False, other))
+        self.assertTrue(hw.needs_restart(config, hw.MODE_MOUSE, False, config.mouse))
+        self.assertFalse(config.mouse.enabled)
+        hw.apply_modes(config, hw.MODE_MOUSE, False)
+        self.assertFalse(hw.needs_restart(config, hw.MODE_MOUSE, False, config.mouse))
+        self.assertTrue(hw.needs_restart(config, hw.MODE_MOUSE, False, other))
 
 
 class PageVisibilityTest(unittest.TestCase):

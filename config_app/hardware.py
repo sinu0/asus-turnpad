@@ -8,6 +8,7 @@ The setup assistant, the page visibility, the mouse picker and the key capture
 of the Driver page build on it. Also here: the app-only preferences file.
 """
 
+import copy
 import json
 import os
 import re
@@ -34,6 +35,9 @@ REL_X, REL_Y = 0, 1
 
 MODE_DIALPAD, MODE_TOUCHPAD, MODE_MOUSE = "dialpad", "touchpad", "mouse"
 MAIN_MODES = (MODE_DIALPAD, MODE_TOUCHPAD, MODE_MOUSE)
+# What else can open the dial: a SpaceMouse beside the main mode, and the knob
+# of the StudioBook, which DialPad mode uses when it is there.
+MODE_SPACEMOUSE, MODE_KNOB = "spacemouse", "knob"
 
 
 # --- /proc/bus/input/devices -----------------------------------------------------------
@@ -459,8 +463,8 @@ def mode_notes(found, main, spacemouse):
             notes.append("The driver ignores a SpaceMouse next to a touchpad: use Mouse-only mode to use both.")
         elif found.spacemice:
             notes.append(
-                "A SpaceMouse is connected, but the driver ignores it next to a touchpad: "
-                "switch it on yourself to use it without one."
+                "A SpaceMouse is connected, but the driver ignores it while a touchpad is the dial. "
+                "To use it, choose Mouse-only mode and switch SpaceMouse mode on."
             )
     if main == MODE_MOUSE and not found.mice:
         notes.append("No mouse with a wheel was found: plug one in, or pick another mode.")
@@ -474,6 +478,26 @@ def current_main_mode(config):
     if config.emulation.enabled:
         return MODE_TOUCHPAD
     return MODE_DIALPAD
+
+
+def dial_modes(config, found):
+    """The modes that open the dial on this computer, MODE_KNOB and MODE_SPACEMOUSE included."""
+    main = current_main_mode(config)
+    if main == MODE_DIALPAD and found.knob:
+        main = MODE_KNOB
+    if not config.spacemouse.enabled or main in (MODE_TOUCHPAD, MODE_KNOB):
+        return [main]
+    if main == MODE_DIALPAD:
+        return [MODE_DIALPAD] if found.dialpad else [MODE_SPACEMOUSE]
+    return [main, MODE_SPACEMOUSE]
+
+
+def needs_restart(config, main, spacemouse, mouse):
+    """Whether the driver must start again for these modes and this MouseConfig (it reads them at start)."""
+    after = copy.deepcopy(config)
+    changed = apply_modes(after, main, spacemouse)
+    return changed or after.mouse.enabled and (
+        (mouse.device, mouse.toggle_key) != (config.mouse.device, config.mouse.toggle_key))
 
 
 def apply_modes(config, main, spacemouse):
