@@ -3,11 +3,12 @@ preview of its dial."""
 
 import math
 
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, GLib, Gtk, Pango
 
 from config.labels import describe_macro, segment_icon
 from config.presets import pack_for_app, segment_color, variant_summary
 from config_app.context_dialogs import contexts_group
+from config_app.kept_focus import kept_focus
 from config_app.widgets import (
     DEFAULT_ACCENT,
     _clear_children,
@@ -73,7 +74,7 @@ class ActionsPage:
         label = Gtk.Label(label="Profile")
         label.add_css_class("caption-heading")
         switcher.append(label)
-        self._profile_dropdown = Gtk.DropDown.new(Gtk.StringList.new([]), None)
+        self._profile_dropdown = self._shortening_dropdown()
         self._profile_dropdown_handler = self._profile_dropdown.connect(
             "notify::selected", self._on_profile_dropdown
         )
@@ -96,6 +97,19 @@ class ActionsPage:
         self._actions_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         content.append(self._actions_box)
         return self._scrolled_content(content)
+
+    @staticmethod
+    def _shortening_dropdown():
+        """A drop-down that shortens a long entry on its button (else the window
+        cannot be narrower than the text) and shows it whole in the list."""
+        dropdown = Gtk.DropDown.new(Gtk.StringList.new([]), None)
+        dropdown.set_list_factory(dropdown.get_factory())
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", lambda _factory, item: item.set_child(
+            Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=32)))
+        factory.connect("bind", lambda _factory, item: item.get_child().set_label(item.get_item().get_string()))
+        dropdown.set_factory(factory)
+        return dropdown
 
     def _on_profile_dropdown(self, dropdown, _param):
         index = dropdown.get_selected()
@@ -122,6 +136,10 @@ class ActionsPage:
     def _rebuild_actions_page(self):
         if self._actions_box is None or self._actions_heading is None:
             return
+        with kept_focus(self._actions_box):
+            self._fill_actions_page()
+
+    def _fill_actions_page(self):
         _clear_children(self._actions_box)
         self._sync_profile_dropdown()
         profile = self._current_profile()
@@ -251,6 +269,7 @@ class ActionsPage:
         """A function of the menu, or of group (refresh then redraws the
         group's editor after a change)."""
         row = Adw.ActionRow(title=GLib.markup_escape_text(segment.title))
+        row.item = segment
         parts = []
         if segment.is_group:
             titles = [item.title for item in segment.active_items()]
@@ -334,15 +353,17 @@ class ActionsPage:
                 refresh()
 
     def _remove_segment(self, profile, segment, group=None, refresh=None):
+        bound = group is None and profile.single_function == segment.title
+        if bound:
+            profile.single_function = None
+
+        def restored():
+            segment.title = self._unique_title(profile, segment.title, ignore=segment, group=group)
+            if bound and profile.single_function is None:
+                profile.single_function = segment.title
+
         siblings = group.items if group is not None else profile.segments
-        if segment in siblings:
-            siblings.remove(segment)
-            if group is None and profile.single_function == segment.title:
-                profile.single_function = None
-            self._changed()
-            if refresh is not None:
-                refresh()
-            self._toast(f"Removed “{segment.title}”")
+        self._remove_with_undo(siblings, segment, segment.title, refresh, restored)
 
     def _apply_pack(self, profile, pack, advanced=False):
         for segment in pack.segments(advanced):

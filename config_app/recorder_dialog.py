@@ -10,25 +10,28 @@ from gi.repository import Adw, GLib, Gtk
 from config.labels import describe_step
 from config_app import hardware as hw
 from config_app import recorder as rec
+from config_app.editor_dialog import EditorDialog
+from config_app.key_names import layout_key
 from keyboards import keyboard_nodes
 
 COUNTDOWN = 3
 
 
-class MacroRecorderDialog:
+class MacroRecorderDialog(EditorDialog):
     """``on_done(steps, replace)`` gets the recorded steps; ``existing`` is how many
     steps the macro has (with some, the dialog offers Append and Replace).
     ``nodes`` are the keyboards to read (default: the ones /proc lists)."""
 
-    def __init__(self, window, existing, on_done, nodes=None):
-        self.window = window
+    def __init__(self, app, existing, on_done, nodes=None):
+        super().__init__(app, "Record keys", 480, 560)
         self.existing = existing
         self.on_done = on_done
+        # A key was pressed that no key name stands for.
+        self.unnamed = False
         self.state = "countdown"
         self.recording = rec.Recording()
         self.remaining = COUNTDOWN
         self.timer = 0
-        self.closed = False
         if nodes is None:
             nodes = keyboard_nodes(hw.input_devices_text())
         self.reader = rec.KeyReader(nodes, self._from_device)
@@ -41,15 +44,11 @@ class MacroRecorderDialog:
     # --- the dialog ------------------------------------------------------------------
 
     def _build(self):
-        self.dialog = Adw.Dialog(title="Record keys", content_width=480, content_height=560)
-        self.view = Adw.ToolbarView()
-        header = Adw.HeaderBar()
-        header.set_show_end_title_buttons(False)
-        header.set_show_start_title_buttons(False)
+        self.header.set_show_end_title_buttons(False)
+        self.header.set_show_start_title_buttons(False)
         cancel = Gtk.Button(label="Cancel")
         cancel.connect("clicked", lambda _button: self.dialog.close())
-        header.pack_start(cancel)
-        self.view.add_top_bar(header)
+        self.header.pack_start(cancel)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         for setter in (box.set_margin_top, box.set_margin_bottom, box.set_margin_start, box.set_margin_end):
@@ -87,7 +86,6 @@ class MacroRecorderDialog:
         self.buttons.set_halign(Gtk.Align.END)
         box.append(self.buttons)
         self.view.set_content(box)
-        self.dialog.set_child(self.view)
 
         # The keys must not press this window's buttons or close it while they are
         # being recorded; the GTK fallback records them from here.
@@ -96,7 +94,6 @@ class MacroRecorderDialog:
         keys.connect("key-pressed", self._on_gtk_key, True)
         keys.connect("key-released", self._on_gtk_key, False)
         self.view.add_controller(keys)
-        self.dialog.connect("closed", self._on_closed)
 
     @staticmethod
     def _placeholder():
@@ -105,9 +102,6 @@ class MacroRecorderDialog:
         label.set_margin_top(24)
         label.set_margin_bottom(24)
         return label
-
-    def present(self):
-        self.dialog.present(self.window)
 
     # --- states ------------------------------------------------------------------------
 
@@ -146,7 +140,10 @@ class MacroRecorderDialog:
         else:
             count = len(self.recording.steps())
             self.big.set_label("Recorded" if count else "No keys recorded")
-            self.note.set_label("Check the steps below, then use them." if count else "Nothing was pressed.")
+            note = "Check the steps below, then use them." if count else "Nothing was pressed."
+            if self.unnamed:
+                note = "A key was left out: its character cannot be part of a shortcut. " + (note if count else "")
+            self.note.set_label(note)
             specs = [("Record again", None, self._again)]
             if count and self.existing:
                 specs += [("Append", None, lambda: self._finish(False)),
@@ -189,10 +186,16 @@ class MacroRecorderDialog:
         return GLib.SOURCE_CONTINUE
 
     def _from_device(self, name, value, when):
-        if self.state == "recording":
-            self.recording.add(name, value, when)
-            if value == 1:
-                self._refresh_steps()
+        if self.state != "recording":
+            return
+        if self.app.config.shortcuts_by_character:
+            name = layout_key(name)
+            if name is None:
+                self.unnamed = True
+                return
+        self.recording.add(name, value, when)
+        if value == 1:
+            self._refresh_steps()
 
     def _on_gtk_key(self, _controller, _keyval, keycode, _state, pressed):
         if self.state not in ("countdown", "recording"):
@@ -213,6 +216,7 @@ class MacroRecorderDialog:
 
     def _again(self):
         self.recording = rec.Recording()
+        self.unnamed = False
         self.remaining = COUNTDOWN
         self._next_second = time.monotonic() + 1
         self.state = "countdown"
@@ -225,8 +229,7 @@ class MacroRecorderDialog:
         if steps:
             self.on_done(steps, replace)
 
-    def _on_closed(self, _dialog):
-        self.closed = True
+    def _on_closed(self):
         self.reader.stop()
         if self.timer:
             GLib.source_remove(self.timer)

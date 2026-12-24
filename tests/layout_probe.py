@@ -32,7 +32,7 @@ from config.profile_share import profile_json  # noqa: E402
 from config.schema import MacroStep, Profile, Segment, SpaceMouseAction, SpaceMouseButton, StepType  # noqa: E402
 from config_app import blender_addon, diagnostics_report, hardware  # noqa: E402
 from config_app import spacemouse_extra as sx  # noqa: E402
-from config_app.function_dialogs import ACTION_TYPES  # noqa: E402
+from config_app.step_dialog import ACTION_TYPES  # noqa: E402
 from spacemouse_devices import SPACEPILOT_PRO, PresentScreen  # noqa: E402
 
 # Window sizes in logical pixels: monitors minus the GNOME top bar.
@@ -289,7 +289,7 @@ def context_dialogs(app, profile):
     editor.present()
     yield "context editor of a context without conditions"
     demo.close_dialogs(app)
-    recorder = MacroRecorderDialog(app._window, 2, lambda _steps, _replace: None, nodes=[])
+    recorder = MacroRecorderDialog(app, 2, lambda _steps, _replace: None, nodes=[])
     recorder.present()
     yield "macro recorder: countdown without a readable keyboard"
     recorder.recording.events.clear()

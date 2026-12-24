@@ -25,8 +25,9 @@ class ActionExtras:
     ``sync()`` shows the working action in them. The editor owns the working
     action and ``commit``; ``resync`` redraws the whole section."""
 
-    def __init__(self, app, group, working, slot, commit, syncing, resync=None):
+    def __init__(self, app, group, working, slot, commit, syncing, resync):
         self.app = app
+        self.closed = False
         self.working = working
         self.slot = slot
         self.commit = commit
@@ -121,6 +122,8 @@ class ActionExtras:
                                 and not self.catalog.known)
 
     def _catalog_arrived(self, catalog):
+        if self.closed:
+            return
         self.catalog = catalog
         action = self.working[self.slot]
         if action is not None and action.type == "app":
@@ -155,8 +158,7 @@ class ActionExtras:
         if action is not None and action.type == "layer":
             action.layer = name
             self.commit()
-            if self.resync:
-                self.resync()
+            self.resync()
 
     def _mode_changed(self, row, _param):
         action = self._action("layer")
@@ -183,8 +185,7 @@ class ActionExtras:
             return
         action.command = row.get_text().strip()[:128] or None
         self._show_command()
-        if self.resync:
-            self.resync()
+        self.resync()
         if sm.is_valid(action):
             self.commit()
 
@@ -199,8 +200,7 @@ class ActionExtras:
         if not action.keys:
             action.keys = sx.fallback_keys(command)
         self._show_command()
-        if self.resync:
-            self.resync()
+        self.resync()
         self.commit()
 
 
@@ -343,8 +343,11 @@ class SpaceMouseExtras:
             row.set_subtitle("A layer of All applications: change a key to give this application its own binding")
 
     def _on_spacemouse_layer(self, row, _param):
+        # After the signal: the refresh gives the row another list, and GTK still works on this one.
+        GLib.idle_add(self._choose_spacemouse_layer, row.get_selected())
+
+    def _choose_spacemouse_layer(self, position):
         names = sx.layer_names(self.config, self._sm_scope)
-        position = row.get_selected()
         if position == len(names) + 1:
             # New layer…: back to the layer in use while the name is asked.
             self._refresh_layer_row()
@@ -688,8 +691,3 @@ class SpaceMouseExtras:
         # Not a selectable label: GtkLabel may touch the freed last focus then.
         dialog.set_focus(text)
         dialog.present(self._window)
-
-    # --- the action editor ---------------------------------------------------------------------
-
-    def _sm_extra_action_rows(self, group, working, slot, commit, syncing):
-        return ActionExtras(self, group, working, slot, commit, syncing)

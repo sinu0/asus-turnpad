@@ -58,13 +58,17 @@ def _owner_maps(owner):
     return [buttons, *layers.values()]
 
 
+def _owner_actions(owner):
+    for buttons in _owner_maps(owner):
+        for button in buttons.values():
+            for action in (button.press, button.hold):
+                if action is not None:
+                    yield action
+
+
 def _actions(config, profile):
     for owner in owners(config, profile):
-        for buttons in _owner_maps(owner):
-            for button in buttons.values():
-                for action in (button.press, button.hold):
-                    if action is not None:
-                        yield action
+        yield from _owner_actions(owner)
 
 
 def layer_names(config, profile):
@@ -168,6 +172,24 @@ def remove_layer(config, profile, name):
                             setattr(button, slot, SpaceMouseAction("none"))
                             cleared += 1
     return cleared
+
+
+# --- functions named by buttons ----------------------------------------------------
+
+
+def rename_function(profile, old, segment):
+    """Let the buttons that open the function or group ``segment`` of ``profile``'s
+    menu by its ``old`` title follow the new one. Those of All applications
+    stay: they name a function of any profile."""
+    titles, kind = (sm.group_titles, "group") if segment.is_group else (sm.function_titles, "function")
+    if old in titles([profile]):
+        # Another function has the title: the buttons open that one.
+        return
+    # A context with a menu of its own means the functions of that menu.
+    for owner in [profile, *(context for context in profile.contexts if context.segments is None)]:
+        for action in _owner_actions(owner):
+            if action.type == kind and getattr(action, kind) == old:
+                setattr(action, kind, segment.title)
 
 
 # --- the button of a scope and layer ----------------------------------------------

@@ -6,12 +6,16 @@ and wires them. ``app`` is the settings Application: the dialog reuses its
 function rows, function library and editor for a context's own dial menu, and
 sends the SpaceMouse page to the context's buttons."""
 
+import copy
+
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH
 from config.schema import SCREEN_PAGES, context_title_error
 from config_app import contexts as cx
 from config_app import screen_page as sp
+from config_app.editor_dialog import EditorDialog
+from config_app.kept_focus import kept_focus
 from config_app.widgets import _icon_button
 
 STATUS_CSS = {"match": "success", "nomatch": "warning", "invalid": "error"}
@@ -67,6 +71,7 @@ def contexts_group(app, profile):
 
 def _context_row(app, profile, context, index, last):
     row = Adw.ActionRow(title=GLib.markup_escape_text(context.name))
+    row.item = context
     row.set_subtitle(GLib.markup_escape_text(cx.context_summary(context)))
     row.set_subtitle_lines(2)
     row.add_prefix(Gtk.Image.new_from_icon_name("view-list-symbolic"))
@@ -86,11 +91,11 @@ def _context_row(app, profile, context, index, last):
     down.set_sensitive(index < last)
     row.add_suffix(down)
 
+    def restored():
+        context.name = cx.unique_name(profile, context.name, ignore=context)
+
     def remove():
-        if context in profile.contexts:
-            profile.contexts.remove(context)
-            app._changed()
-            app._toast(f"Removed “{context.name}”")
+        app._remove_with_undo(profile.contexts, context, context.name, restored=restored)
 
     row.add_suffix(_icon_button("user-trash-symbolic", "Remove context", remove, "error"))
     return row
@@ -98,12 +103,11 @@ def _context_row(app, profile, context, index, last):
 
 # --- the dialog ---------------------------------------------------------------------------
 
-class ContextEditor:
+class ContextEditor(EditorDialog):
     def __init__(self, app, profile, context):
-        self.app = app
+        super().__init__(app, context.name, 620, 760)
         self.profile = profile
         self.context = context
-        self.closed = False
         self.catalog = {}
         self.mode_rows = []
         self.menu_rows = []
@@ -111,7 +115,7 @@ class ContextEditor:
         self._build()
 
     def present(self):
-        self.dialog.present(self.app._window)
+        super().present()
         self._ask_driver()
 
     def _save(self):
@@ -120,14 +124,6 @@ class ContextEditor:
     # --- layout ------------------------------------------------------------------------
 
     def _build(self):
-        context = self.context
-        self.dialog = Adw.Dialog(title=context.name, content_width=620, content_height=760)
-        view = Adw.ToolbarView()
-        view.add_top_bar(Adw.HeaderBar())
-        self.page = Adw.PreferencesPage()
-        view.set_content(self.page)
-        self.dialog.set_child(view)
-
         self._build_general()
         self._build_when()
         self._build_modes()
@@ -135,22 +131,12 @@ class ContextEditor:
         self._build_buttons()
         self._build_screen()
         self._update_status()
-        self.dialog.connect("closed", self._on_closed)
 
     def _build_general(self):
         group = Adw.PreferencesGroup(title="Context")
         name = Adw.EntryRow(title="Name")
         name.set_text(self.context.name)
-        name.set_show_apply_button(True)
-
-        def apply(entry):
-            text = cx.unique_name(self.profile, entry.get_text(), ignore=self.context)
-            self.context.name = text
-            entry.set_text(text)
-            self.dialog.set_title(text)
-            self._save()
-
-        name.connect("apply", apply)
+        name.connect("changed", self._rename)
         group.add(name)
         self.status_row = Adw.ActionRow(title="Status")
         self.status_row.set_title_lines(1)
@@ -158,6 +144,12 @@ class ContextEditor:
         self.status_row.add_prefix(Gtk.Image.new_from_icon_name("dialog-information-symbolic"))
         group.add(self.status_row)
         self.page.add(group)
+
+    def _rename(self, entry):
+        if entry.get_text().strip():
+            self.context.name = cx.unique_name(self.profile, entry.get_text(), ignore=self.context)
+            self.dialog.set_title(self.context.name)
+            self._save()
 
     def _build_when(self):
         group = Adw.PreferencesGroup(
@@ -406,6 +398,13 @@ class ContextEditor:
         self.app._changed()
 
     def _refill_menu(self):
+        # An Undo may come after the editor was closed.
+        if self.closed:
+            return
+        with kept_focus(self.menu_group):
+            self._fill_menu()
+
+    def _fill_menu(self):
         for row in self.menu_rows:
             self.menu_group.remove(row)
         self.menu_rows = []
@@ -432,14 +431,21 @@ class ContextEditor:
         self.menu_rows = rows
 
     def _copy_profile_menu(self):
-        self.context.segments = None
-        cx.set_own_menu(self.profile, self.context, True)
-        self._refill_menu()
-        self.app._changed()
+        app, context, before = self.app, self.context, self.context.segments
+
+        def use(segments):
+            context.segments = segments
+            self._refill_menu()
+            app._changed()
+
+        use(copy.deepcopy(self.profile.segments))
+        app._toast("The functions are the profile's again", undo=lambda: use(before))
 
     # --- the buttons -------------------------------------------------------------------
 
     def _refresh_buttons_row(self):
+        if self.closed:
+            return
         context = self.context
         count = len(context.spacemouse_buttons)
         layers = len(context.spacemouse_layers)
@@ -462,15 +468,20 @@ class ContextEditor:
         self.app.edit_context_buttons(scope)
 
     def _clear_buttons(self):
-        self.context.spacemouse_buttons = {}
-        self.context.spacemouse_layers = {}
-        self._refresh_buttons_row()
-        self.app._changed()
+        app, context = self.app, self.context
+        before = context.spacemouse_buttons, context.spacemouse_layers
+
+        def use(buttons, layers):
+            context.spacemouse_buttons, context.spacemouse_layers = buttons, layers
+            self._refresh_buttons_row()
+            app._changed()
+
+        use({}, {})
+        app._toast("The buttons are the profile's again", undo=lambda: use(*before))
 
     # --- closing -----------------------------------------------------------------------
 
-    def _on_closed(self, _dialog):
-        self.closed = True
+    def _on_closed(self):
         if self.title_error:
             self.app._toast(f"The window title condition was not saved: {self.title_error}")
         self.app._changed()

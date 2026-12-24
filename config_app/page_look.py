@@ -159,6 +159,8 @@ class LookPage:
         """The dial look rows of a profile or function, folded."""
         expander = Adw.ExpanderRow(title="On-screen dial")
         expander.set_tooltip_text(tooltip)
+        # The rows' handlers must not hold the row around them: it would never be freed.
+        around = expander.weak_ref()
 
         def summary():
             parts = []
@@ -166,7 +168,7 @@ class LookPage:
                 parts.append(POSITION_LABELS[get("position")])
             if get("visibility") is not None:
                 parts.append(VISIBILITY_LABELS[get("visibility")])
-            expander.set_subtitle(" · ".join(parts) or inherit_label)
+            around().set_subtitle(" · ".join(parts) or inherit_label)
 
         def changed(key, value):
             set_value(key, value)
