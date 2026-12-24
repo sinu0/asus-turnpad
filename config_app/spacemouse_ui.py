@@ -11,39 +11,12 @@ from config.identity import DBUS_INTERFACE, DBUS_NAME, DBUS_PATH
 from config_app import blender_addon
 from config_app import spacemouse as sm
 from config_app import spacemouse_extra as sx
+from config_app.widgets import _button_row, _clear_children, _switch_row
 
 POLL_MS = 2000
 NEW_LAYER = "New layer…"
 BASE_LAYER = "Base (no layer)"
 LAYER_HINT = "Turn a layer on with a button set to Switch layer"
-
-
-def _clear(widget):
-    child = widget.get_first_child()
-    while child is not None:
-        following = child.get_next_sibling()
-        widget.remove(child)
-        child = following
-
-
-def _switch_row(title, subtitle, active, changed):
-    row = Adw.SwitchRow(use_markup=False)
-    row.set_title(title)
-    if subtitle:
-        row.set_subtitle(subtitle)
-    row.set_active(active)
-    row.connect("notify::active", lambda row, _param: changed(row.get_active()))
-    return row
-
-
-def _button_row(title, icon_name):
-    if hasattr(Adw, "ButtonRow"):
-        row = Adw.ButtonRow(use_markup=False, start_icon_name=icon_name)
-    else:
-        row = Adw.ActionRow(use_markup=False, activatable=True)
-        row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
-    row.set_title(title)
-    return row
 
 
 class ActionExtras:
@@ -529,7 +502,7 @@ class SpaceMouseExtras:
         box = self._sm_motion_box
         if box is None or self.config is None:
             return
-        _clear(box)
+        _clear_children(box)
         config, profile = self.config, self._sm_scope
         if getattr(profile, "parent", None) is not None:
             # A context of a profile (contexts.ContextScope) shares its cap motion.

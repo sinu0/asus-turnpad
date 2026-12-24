@@ -21,14 +21,6 @@ FINDING_ICONS = {
 }
 
 
-def _clear_children(widget):
-    child = widget.get_first_child()
-    while child is not None:
-        next_child = child.get_next_sibling()
-        widget.remove(child)
-        child = next_child
-
-
 def _wrapped_label(text, *css):
     label = Gtk.Label(label=text, xalign=0, wrap=True)
     for name in css:
